@@ -372,6 +372,8 @@ impl Workspace {
             | A::ShowUsages
             | A::GotoImplementation
             | A::GotoSuperMethod
+            | A::TypeHierarchy
+            | A::CallHierarchy
             | A::Rename => {}
             _ => return false,
         }
@@ -406,6 +408,8 @@ impl Workspace {
             A::Rename => self.start_rename(ed, window, cx),
             A::GotoImplementation => self.goto_implementation(ed, window, cx),
             A::GotoSuperMethod => self.goto_super(ed, window, cx),
+            A::TypeHierarchy => self.hierarchy(ed, false, window, cx),
+            A::CallHierarchy => self.hierarchy(ed, true, window, cx),
             _ => {}
         }
         true

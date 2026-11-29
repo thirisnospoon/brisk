@@ -985,9 +985,11 @@ impl Server {
         self.call("textDocument/implementation", at(path, p), parse_locations)
     }
 
-    /// The function or method at `p`, for the call hierarchy.
-    pub fn prepare_call_hierarchy(&self, path: &Path, p: Pos) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
-        self.call("textDocument/prepareCallHierarchy", at(path, p), parse_hier_items)
+    /// The function or method at `p` for the call hierarchy (`calls`), else the class for
+    /// the type hierarchy.
+    pub fn prepare_hierarchy(&self, path: &Path, p: Pos, calls: bool) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
+        let method = if calls { "textDocument/prepareCallHierarchy" } else { "textDocument/prepareTypeHierarchy" };
+        self.call(method, at(path, p), parse_hier_items)
     }
 
     /// Who calls `item` (`incoming`), or what it calls.
@@ -1005,11 +1007,6 @@ impl Server {
                 })
                 .collect()
         })
-    }
-
-    /// The class at `p`, for the type hierarchy.
-    pub fn prepare_type_hierarchy(&self, path: &Path, p: Pos) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
-        self.call("textDocument/prepareTypeHierarchy", at(path, p), parse_hier_items)
     }
 
     /// The direct base classes of `item` (`supertypes`), or its direct subclasses.

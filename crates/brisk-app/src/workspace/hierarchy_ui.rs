@@ -11,6 +11,12 @@ use std::path::{Path, PathBuf};
 
 /// How deep Go to Super Method looks through base classes for the method.
 const SUPER_DEPTH: usize = 6;
+/// Type Hierarchy: levels of base classes and of subclasses.
+const TYPE_DEPTH: usize = 8;
+/// Call Hierarchy: levels of callers (each level is one request per caller).
+const CALL_DEPTH: usize = 3;
+/// Rows per section of a hierarchy popup.
+const MAX_ROWS: usize = 150;
 
 impl Workspace {
     /// Ctrl+Alt+B: the subclasses of a class, the overrides of a method. One goes straight
@@ -65,7 +71,7 @@ impl Workspace {
             Pos { line: class.line, col }
         };
         let Some((ty, path, _)) = self.ty_at_caret(&ed, cx) else { return self.no_ty("Go to Super Method") };
-        let prep = ty.prepare_type_hierarchy(&path, at);
+        let prep = ty.prepare_hierarchy(&path, at, false);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(start)) = prep.await.map(|v| v.into_iter().next()) else {
                 let _ = this.update(cx, |this, cx| {
@@ -124,6 +130,149 @@ impl Workspace {
         .detach();
     }
 
+    /// Ctrl+H (`calls` false): the base classes of the class at the caret and its
+    /// subclasses, as trees. Ctrl+Alt+H: the callers of the function at the caret and what it
+    /// calls. A popup like PyCharm's hierarchy view, built when asked and then dropped.
+    pub(super) fn hierarchy(&mut self, ed: Entity<Editor>, calls: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let what = if calls { "Call Hierarchy" } else { "Type Hierarchy" };
+        let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else { return self.no_ty(what) };
+        // Without a name under the caret: the enclosing class or function.
+        let fallback = {
+            let (outline, chain) = ed.update(cx, |e, _| e.caret_scope());
+            let want = |o: &&brisk_syntax::OutlineItem| if calls { o.kind != OutlineKind::Class } else { o.kind == OutlineKind::Class };
+            chain.iter().map(|&i| &outline[i]).rev().find(want).map(|o| {
+                let line = ed.read(cx).buffer.line(o.line);
+                let kw = if o.kind == OutlineKind::Class { "class" } else { "def" };
+                Pos { line: o.line, col: name_col(&line, kw, &o.name).unwrap_or(0) }
+            })
+        };
+        let prep = move |at: Pos| ty.prepare_hierarchy(&path, at, calls);
+        let (first, second) = (prep(p), fallback.map(prep));
+        let ty = self.lsp.ty.clone();
+        let ty = match ed.read(cx).path.as_deref().and_then(|f| self.server_for(f)).or(ty) {
+            Some(t) => t,
+            None => return self.no_ty(what),
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let mut root = first.await.ok().and_then(|v| v.into_iter().next());
+            if root.is_none() {
+                if let Some(f) = second {
+                    root = f.await.ok().and_then(|v| v.into_iter().next());
+                }
+            }
+            let Some(root) = root else {
+                let _ = this.update(cx, |this, cx| {
+                    this.status = if calls { "No function or method at the caret".into() } else { "No class at the caret".into() };
+                    cx.notify();
+                });
+                return;
+            };
+            // Subclasses: ty's typeHierarchy/subtypes goes through every module of the
+            // environment (seconds, and ty keeps some 170 MB more for good), while its
+            // implementations of a class are found from the project at no visible cost. Each
+            // one's own base classes then say where it goes in the tree.
+            let mut subs: Vec<(HierItem, Vec<(PathBuf, usize)>)> = Vec::new();
+            if !calls {
+                let locs = ty.implementation(&root.path, root.at).await.unwrap_or_default();
+                for l in locs.into_iter().filter(|l| !(l.path == root.path && l.start.line == root.at.line)).take(MAX_ROWS) {
+                    let Some(item) = ty.prepare_hierarchy(&l.path, l.start, false).await.ok().and_then(|v| v.into_iter().next()) else { continue };
+                    let parents = ty.types(&item, true).await.unwrap_or_default().into_iter().map(|p| (p.path, p.at.line)).collect();
+                    subs.push((item, parents));
+                }
+            }
+            // Depth-first, so each node is followed by its children.
+            let mut sections: Vec<(String, Vec<(usize, HierItem)>)> = Vec::new();
+            let specs: &[(bool, usize)] = if calls { &[(true, CALL_DEPTH), (false, 1)] } else { &[(true, TYPE_DEPTH), (false, TYPE_DEPTH)] };
+            for &(up, depth) in specs {
+                let mut rows: Vec<(usize, HierItem)> = Vec::new();
+                let mut seen: Vec<(PathBuf, usize)> = vec![(root.path.clone(), root.at.line)];
+                let mut stack: Vec<(usize, HierItem)> = vec![(0, root.clone())];
+                while let Some((d, item)) = stack.pop() {
+                    if d > 0 {
+                        rows.push((d - 1, item.clone()));
+                    }
+                    if d >= depth || rows.len() >= MAX_ROWS {
+                        continue;
+                    }
+                    let kids: Vec<HierItem> = if calls {
+                        ty.calls(&item, up).await.unwrap_or_default().into_iter().map(|c| c.item).collect()
+                    } else if up {
+                        ty.types(&item, true).await.unwrap_or_default()
+                    } else {
+                        let key = (item.path.clone(), item.at.line);
+                        subs.iter().filter(|(_, ps)| ps.contains(&key)).map(|(s, _)| s.clone()).collect()
+                    };
+                    for k in kids.into_iter().rev() {
+                        if k.name == "object" || seen.contains(&(k.path.clone(), k.at.line)) {
+                            continue;
+                        }
+                        seen.push((k.path.clone(), k.at.line));
+                        stack.push((d + 1, k));
+                    }
+                }
+                let title = match (calls, up) {
+                    (true, true) => format!("Callers of '{}'", root.name),
+                    (true, false) => format!("Callees of '{}'", root.name),
+                    (false, true) => format!("Supertypes of '{}'", root.name),
+                    (false, false) => format!("Subtypes of '{}'", root.name),
+                };
+                sections.push((title, rows));
+            }
+            let _ = this.update(cx, |this, cx| {
+                let mut items = Vec::new();
+                for (title, rows) in sections {
+                    let empty = rows.is_empty();
+                    items.push(PopupItem {
+                        label: title,
+                        detail: if empty { "none".into() } else { String::new() },
+                        hint: String::new(),
+                        target: Target::Heading,
+                    });
+                    for (depth, item) in rows {
+                        items.push(this.hier_row(depth + 1, &item, cx));
+                    }
+                }
+                this.problems.intents = items;
+                this.problems.intents_title = Some(what);
+                this.open_popup(PopupKind::Intentions);
+                // The first real row, not the heading.
+                if let Some(p) = &mut this.popup {
+                    p.selected = this.problems.intents.iter().position(|i| !matches!(i.target, Target::Heading)).unwrap_or(0);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn hier_row(&self, depth: usize, item: &HierItem, cx: &gpui::App) -> PopupItem {
+        let text = self.text_of(&item.path, cx).unwrap_or_default();
+        let (mut label, kind) = qualified_at(&text, item.at.line);
+        if kind == OutlineKind::Variable {
+            label = item.name.clone();
+        }
+        let kind = match item.kind {
+            5 => OutlineKind::Class,
+            6 => OutlineKind::Method,
+            _ if kind == OutlineKind::Variable => OutlineKind::Function,
+            _ => kind,
+        };
+        PopupItem {
+            label: format!("{}{label}", "    ".repeat(depth.saturating_sub(1))),
+            detail: format!("{}:{}", self.short_path(&item.path), item.at.line + 1),
+            hint: String::new(),
+            target: Target::Symbol(item.path.clone(), item.at.line, item.at.col, kind),
+        }
+    }
+
+    /// A path relative to the project, or just the file name for one outside it (a library,
+    /// typeshed).
+    fn short_path(&self, path: &Path) -> String {
+        path.strip_prefix(&self.root)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    }
+
     /// The text of a file: the open editor's, else from disk.
     pub(super) fn text_of(&self, f: &Path, cx: &gpui::App) -> Option<String> {
         match self.editors().find(|e| e.read(cx).path.as_deref() == Some(f)) {
@@ -147,11 +296,7 @@ impl Workspace {
                 }
                 let text = &texts.iter().find(|t| t.0 == path).expect("just added").1;
                 let (label, kind) = qualified_at(text, p.line);
-                // Outside the project (a library, typeshed): the file name is enough.
-                let rel = path
-                    .strip_prefix(&self.root)
-                    .map(|r| r.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|_| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                let rel = self.short_path(&path);
                 PopupItem { label, detail: format!("{rel}:{}", p.line + 1), hint: String::new(), target: Target::Symbol(path, p.line, p.col, kind) }
             })
             .collect();

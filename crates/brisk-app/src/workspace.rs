@@ -273,6 +273,8 @@ impl SeTab {
 enum Target {
     /// A row that only explains (a name that cannot be used): Enter keeps the popup open.
     Note,
+    /// A section title in a list (Type Hierarchy's Supertypes): Enter does nothing.
+    Heading,
     File(PathBuf),
     /// A folder in the folder-crumb popup: Enter or → steps into it.
     Dir(PathBuf),
@@ -1887,7 +1889,7 @@ impl Workspace {
                     cx.notify();
                     return;
                 }
-                if let Some(Target::Note) = target {
+                if let Some(Target::Note | Target::Heading) = target {
                     return;
                 }
                 self.popup = None;
@@ -1926,7 +1928,7 @@ impl Workspace {
                         self.run_pending(p, cx);
                     }
                     Some(Target::Cancel) => self.focus_after_popup(window, cx),
-                    Some(Target::Note) => {}
+                    Some(Target::Note | Target::Heading) => {}
                     Some(Target::StopAndRerun(c)) => self.stop_and_rerun(*c, window, cx),
                     Some(t @ (Target::RunConfig(..) | Target::EditRunConfigs | Target::SaveRunConfig(_) | Target::Interpreter(_))) => {
                         self.run_popup_pick(t, window, cx)
@@ -3035,6 +3037,7 @@ impl Workspace {
             Target::Confirm(_) => ("✓", Theme::file_added()),
             Target::Cancel => ("×", Theme::text_muted()),
             Target::Note => ("✗", Theme::error()),
+            Target::Heading => ("", Theme::text_muted()),
             Target::Task => ("◷", Theme::accent()),
             Target::Tab(_) => file_icon(&it.label, false),
             Target::RunConfig(None, _) => ("▤", Theme::text_muted()),
