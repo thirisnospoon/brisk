@@ -66,6 +66,8 @@ pub(super) enum Intent {
     MoveTo(String),
     /// Introduce Parameter (`false`) or Field (`true`) for this expression (chars).
     PickIntroduce(std::ops::Range<usize>, bool),
+    /// Install these packages (requirement specs) into the project interpreter.
+    Install(Vec<String>),
 }
 
 /// ty's action titles the way PyCharm words them: "import collections.defaultdict" ->
@@ -274,7 +276,12 @@ impl Workspace {
         cx.observe(ed, |this: &mut Self, ed, cx| {
             let v = ed.read(cx).buffer.version();
             let checked = ed.read(cx).is_python()
-                || ed.read(cx).path.as_deref().is_some_and(|p| super::ts_ui::is_ts_path(p) || this.biome_wanted(p) || super::spell_ui::spell_wanted(p));
+                || ed.read(cx).path.as_deref().is_some_and(|p| {
+                    super::ts_ui::is_ts_path(p)
+                        || this.biome_wanted(p)
+                        || super::spell_ui::spell_wanted(p)
+                        || brisk_run::env::installed::is_requirements_file(p)
+                });
             if ed.read(cx).lint_sent != v && checked {
                 this.schedule_lint(ed.clone(), LINT_DELAY, cx);
             }
@@ -308,7 +315,7 @@ impl Workspace {
         self.schedule_lint(ed.clone(), Duration::ZERO, cx);
     }
 
-    fn schedule_lint(&mut self, ed: Entity<Editor>, delay: Duration, cx: &mut Context<Self>) {
+    pub(super) fn schedule_lint(&mut self, ed: Entity<Editor>, delay: Duration, cx: &mut Context<Self>) {
         // Forget closed editors so the map does not grow with every tab ever opened.
         let open: std::collections::HashSet<_> = self.editors().map(|e| e.entity_id()).collect();
         self.problems.lint_gen.retain(|id, _| open.contains(id) || *id == ed.entity_id());
@@ -330,6 +337,7 @@ impl Workspace {
                 let path = ed.read(cx).path.clone()?;
                 let (v, t) = ed.update(cx, |e, _| e.take_lint_request())?;
                 this.spell_check(ed.clone(), v, &t, cx);
+                this.requirements_check(ed.clone(), v, &t, cx);
                 if ed.read(cx).is_python() || super::ts_ui::is_ts_path(&path) {
                     this.ty_check(ed.clone(), path.clone(), v, &t, cx);
                 }
@@ -689,7 +697,10 @@ impl Workspace {
     // --- Alt+Enter, F2 ------------------------------------------------------------
 
     pub(super) fn show_intentions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typos = self.focused_editor(window, cx).map(|ed| self.typo_items(&ed, cx)).unwrap_or_default();
+        let mut typos = self.focused_editor(window, cx).map(|ed| self.typo_items(&ed, cx)).unwrap_or_default();
+        if let Some(ed) = self.focused_editor(window, cx) {
+            typos.splice(0..0, self.requirement_items(&ed, cx));
+        }
         if !typos.is_empty() && !self.focused_editor(window, cx).is_some_and(|e| e.read(cx).is_python()) {
             return self.open_intentions(&[], Vec::new(), typos, Vec::new());
         }
@@ -711,6 +722,10 @@ impl Workspace {
             p
         };
         let (mut front, back, hint) = self.syntax_intentions(&ed, &probs, cx);
+        // Create class comes before Create function, as in PyCharm.
+        let created = self.create_items(&ed, &probs, cx);
+        let at = front.iter().position(|i| i.label.starts_with("Create function")).unwrap_or(front.len());
+        front.splice(at..at, created);
         front.splice(0..0, typos);
         let hint = hint.and_then(|h| self.ty_at_caret(&ed, cx).map(|(ty, path, _)| (h, ty, path)));
         if probs.is_empty() && front.is_empty() && back.is_empty() && hint.is_none() {
@@ -1007,6 +1022,7 @@ impl Workspace {
             Intent::ChangeSignature(q) => self.apply_signature(q, window, cx),
             Intent::MoveTo(q) => self.apply_move(q, window, cx),
             Intent::PickIntroduce(r, field) => self.introduce_at(&ed, r, field, cx),
+            Intent::Install(specs) => self.install_specs(specs, cx),
             Intent::FixAll | Intent::FixAllOfCode(_) => {
                 let only = match &intent {
                     Intent::FixAllOfCode(c) => Some(c.clone()),

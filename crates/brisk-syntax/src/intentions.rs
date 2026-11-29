@@ -398,6 +398,31 @@ fn top_statement(n: Node) -> Option<Node> {
 /// "Create function 'name'" for a call of an unknown plain name at `byte`: `def name(…):` with
 /// parameters named after the arguments, put before the top-level statement using it.
 pub fn create_function(tree: &Tree, text: &str, byte: usize) -> Option<(String, Edit)> {
+    let (name, params, at, gap) = for_call(tree, text, byte)?;
+    let def = format!("{gap}def {name}({}):\n    pass\n\n\n", params.join(", "));
+    Some((name, (at..at, def)))
+}
+
+/// "Create class 'Name'" for a call of an unknown capitalized name at `byte`: a class whose
+/// `__init__` takes the arguments, put where Create function puts a function.
+pub fn create_class(tree: &Tree, text: &str, byte: usize) -> Option<(String, Edit)> {
+    let (name, params, at, gap) = for_call(tree, text, byte)?;
+    if !name.starts_with(|c: char| c.is_uppercase()) {
+        return None;
+    }
+    let def = if params.is_empty() {
+        format!("{gap}class {name}:\n    pass\n\n\n")
+    } else {
+        let sets: String = params.iter().filter(|p| !p.starts_with('*')).map(|p| format!("        self.{p} = {p}\n")).collect();
+        let body = if sets.is_empty() { "        pass\n".to_string() } else { sets };
+        format!("{gap}class {name}:\n    def __init__(self, {}):\n{body}\n\n", params.join(", "))
+    };
+    Some((name, (at..at, def)))
+}
+
+/// The unknown name called at `byte`, parameters named after the call's arguments, and where
+/// a new top-level definition goes (with the blank lines before it).
+fn for_call(tree: &Tree, text: &str, byte: usize) -> Option<(String, Vec<String>, usize, &'static str)> {
     let n = node_at(tree, text, byte);
     let id = if n.kind() == "identifier" { n } else { return None };
     let call = id.parent().filter(|c| c.kind() == "call" && c.child_by_field_name("function") == Some(id))?;
@@ -429,8 +454,7 @@ pub fn create_function(tree: &Tree, text: &str, byte: usize) -> Option<(String, 
     // Two blank lines around it, as PEP 8 (and PyCharm) puts them.
     let blank = text[..at].split('\n').rev().skip(1).take_while(|l| l.trim().is_empty()).count();
     let gap = if at == 0 { "" } else { &"\n\n"[blank.min(2)..] };
-    let def = format!("{gap}def {name}({}):\n    pass\n\n\n", params.join(", "));
-    Some((name, (at..at, def)))
+    Some((name, params, at, gap))
 }
 
 /// Where `line` (an import statement) goes: after the imports at the top of the module (or
@@ -558,6 +582,22 @@ mod tests {
         assert_eq!(apply(t, vec![import_edit(&tr, t, "from x import y")]), "import os\nfrom x import y\n\n\ndef main():\n    total = compute(os, 3, key=1)\n");
         let t = "print(1)\n";
         assert_eq!(apply(t, vec![import_edit(&tree(t), t, "import os")]), "import os\n\nprint(1)\n");
+    }
+
+    #[test]
+    fn create_class_from_call() {
+        let t = "def main():\n    p = Point(x, 2, *rest)\n    q = Empty()\n";
+        let tr = tree(t);
+        let (name, e) = create_class(&tr, t, t.find("Point").unwrap()).unwrap();
+        assert_eq!(name, "Point");
+        assert_eq!(
+            apply(t, vec![e]),
+            "class Point:\n    def __init__(self, x, param, *args):\n        self.x = x\n        self.param = param\n\n\ndef main():\n    p = Point(x, 2, *rest)\n    q = Empty()\n"
+        );
+        let (_, e) = create_class(&tr, t, t.find("Empty").unwrap()).unwrap();
+        assert!(apply(t, vec![e]).starts_with("class Empty:\n    pass\n\n\ndef main"));
+        let t2 = "go(1)\n";
+        assert!(create_class(&tree(t2), t2, 0).is_none());
     }
 
     #[test]

@@ -449,6 +449,63 @@ pub fn init_insertion(tree: &Tree, text: &str, byte: usize) -> Option<(usize, St
     Some((at, indent, true))
 }
 
+/// The edit adding `new` (`x=1`) to the parameters of `d`: before `*args`, a bare `*` or the
+/// keyword-only ones, else last.
+pub fn add_param(d: &Definition, new: &str) -> Option<Edit> {
+    let pr = d.params_range.clone()?;
+    let before = d
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, ParamKind::Star | ParamKind::DoubleStar | ParamKind::KeywordOnly) || (p.kind == ParamKind::Separator && p.name == "*"));
+    Some(match (before, d.params.last()) {
+        (Some(p), _) => (p.range.start..p.range.start, format!("{new}, ")),
+        (None, Some(last)) => (last.range.end..last.range.end, format!(", {new}")),
+        (None, None) => (pr.start..pr.start, new.to_string()),
+    })
+}
+
+/// The edit putting `set` (`self.x = 1`) at the end of `__init__` of the class around `byte`,
+/// writing an `__init__` when the class has none. `None` outside a class, or when `byte` is in
+/// `__init__` itself (the caller sets it where it is used).
+pub fn init_set(tree: &Tree, text: &str, byte: usize, set: &str) -> Option<Edit> {
+    let (at, ind, create) = init_insertion(tree, text, byte)?;
+    if !create {
+        let in_init = definition_at(tree, text, byte).is_some_and(|d| d.name == "__init__");
+        return (!in_init).then(|| (at..at, format!("{ind}{set}\n")));
+    }
+    let unit = if ind.contains('\t') { "\t" } else { "    " };
+    let def = format!("{ind}def __init__(self):\n{ind}{unit}{set}\n");
+    let after_doc = text[..at].ends_with('\n') && !text[at..].starts_with(ind.as_str());
+    Some((at..at, if after_doc { format!("\n{def}") } else { format!("{def}\n") }))
+}
+
+/// `self.name` around `range` in a method (the object being the method's first parameter):
+/// the object, the attribute and where the statement using it starts (its line).
+pub fn self_attribute(tree: &Tree, text: &str, range: Range<usize>) -> Option<(String, String, usize)> {
+    let mut n = tree.root_node().descendant_for_byte_range(range.start, range.end.max(range.start));
+    while let Some(c) = n {
+        if c.kind() == "attribute" {
+            break;
+        }
+        n = c.parent();
+    }
+    let attr = n?;
+    let obj = attr.child_by_field_name("object").filter(|o| o.kind() == "identifier")?;
+    let name = attr.child_by_field_name("attribute")?;
+    let d = definition_at(tree, text, attr.start_byte()).filter(|d| d.method)?;
+    if d.params.first().map(|p| p.name.as_str()) != Some(src(obj, text)) {
+        return None;
+    }
+    let mut stmt = attr;
+    while let Some(p) = stmt.parent() {
+        if matches!(p.kind(), "block" | "module") {
+            break;
+        }
+        stmt = p;
+    }
+    Some((src(obj, text).to_string(), src(name, text).to_string(), line_start(text, stmt.start_byte())))
+}
+
 /// Where a new import line goes: after the module's last top-level import, else after its
 /// docstring, else at the start.
 pub fn import_row_byte(tree: &Tree, text: &str) -> usize {
@@ -562,6 +619,31 @@ mod tests {
         assert_eq!(&s[..import_row_byte(&t, s)], "\"\"\"Doc.\"\"\"\nimport os.path\nfrom shapes import Square, Circle as C\nfrom x import y\n");
         let names = names_in(&t, s, s.find("print").unwrap()..s.len());
         assert!(names.contains("Square") && !names.contains("os"));
+    }
+
+    #[test]
+    fn new_params_and_fields() {
+        let ap = |t: &str, new: &str| {
+            let tr = tree(t);
+            let d = definition_at(&tr, t, t.find("pass").unwrap()).unwrap();
+            let (r, s) = add_param(&d, new).unwrap();
+            format!("{}{s}{}", &t[..r.start], &t[r.end..])
+        };
+        assert_eq!(ap("def f(a, *args):\n    pass\n", "x=None"), "def f(a, x=None, *args):\n    pass\n");
+        assert_eq!(ap("def f(a):\n    pass\n", "x=None"), "def f(a, x=None):\n    pass\n");
+        assert_eq!(ap("def f():\n    pass\n", "x=None"), "def f(x=None):\n    pass\n");
+        let set = |t: &str, at: &str| {
+            let tr = tree(t);
+            init_set(&tr, t, t.find(at).unwrap(), "self.v = None").map(|(r, s)| format!("{}{s}{}", &t[..r.start], &t[r.end..]))
+        };
+        let t = "class A:\n    def __init__(self):\n        self.a = 1\n\n    def g(self):\n        return self.v\n";
+        assert_eq!(
+            set(t, "return").unwrap(),
+            "class A:\n    def __init__(self):\n        self.a = 1\n        self.v = None\n\n    def g(self):\n        return self.v\n"
+        );
+        assert_eq!(set(t, "self.a"), None);
+        let t = "class A:\n    def g(self):\n        return self.v\n";
+        assert_eq!(set(t, "return").unwrap(), "class A:\n    def __init__(self):\n        self.v = None\n\n    def g(self):\n        return self.v\n");
     }
 
     #[test]

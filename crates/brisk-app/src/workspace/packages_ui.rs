@@ -380,6 +380,9 @@ impl Workspace {
                 }
                 this.status = msg.clone();
                 this.show_toast(msg, !ok, cx);
+                if ok && matches!(op, Op::Install(..)) {
+                    this.after_install(cx);
+                }
                 if more {
                     this.start_next_package_op(cx);
                 } else {
@@ -389,6 +392,18 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Install `spec` from elsewhere (a quick fix): the window need not be open.
+    pub(super) fn queue_install(&mut self, spec: String, cx: &mut Context<Self>) {
+        if self.packages.is_none() {
+            self.packages = Some(Packages::new(cx));
+        }
+        let python = self.interpreter(cx).map(|i| i.path);
+        if self.packages.as_ref().is_some_and(|p| p.python != python) {
+            self.refresh_packages(cx);
+        }
+        self.package_op(Op::Install(spec, String::new()), cx);
     }
 
     fn install_package(&mut self, cx: &mut Context<Self>) {

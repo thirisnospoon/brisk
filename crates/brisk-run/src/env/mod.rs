@@ -3,6 +3,7 @@
 //! Terminal's activation of it (`terminal`). Calls that start a process block: run them in the
 //! background.
 
+pub mod installed;
 pub mod manager;
 pub mod packages;
 pub mod terminal;

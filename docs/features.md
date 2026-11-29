@@ -215,18 +215,28 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 Next to ruff's fixes, `Alt+Enter` offers PyCharm's intentions. Without ty only the purely syntactic ones are available. Each is one undo step.
 
 - Import `'pkg.mod.name'` from the project's own symbol index, when ty did not already offer the same import.
-- Create function `'name'` on a call to an unknown name: `def name(arg, …): pass` before the current top-level statement, with PEP 8 blank lines.
+- Create function `'name'` on a call to an unknown name: `def name(arg, …): pass` before the current top-level statement, with PEP 8 blank lines. For a capitalized name, Create class `'Name'` comes first: a class whose `__init__` takes the arguments and stores them.
+- Create parameter `'x'` for an unknown name inside a function: `x=None` is added to its parameters (before `*args` and keyword-only ones), so existing calls keep working.
+- Create attribute `'x'` for an unknown `self.x` in a method: `self.x = None` at the end of `__init__`, which is written if the class has none.
+- Install package `'name'` on an import ty cannot resolve. The package name is the import's, or the known distribution for common ones (`cv2` → `opencv-python`, `PIL` → `Pillow`, `yaml` → `PyYAML` and others). It goes through the Python Packages queue (into `pyproject.toml` for a uv or Poetry project), and ty sees the package as soon as it is installed.
 - Add type hint for variable `'x'` (the type from ty's inlay hint).
 - Specify return type using annotation: the type from ty, or, when ty cannot infer it, the union of the types of the `return` statements (`X | None`).
 - Convert to f-string literal for `'…'.format(…)` and `'…' % (…)`. Not offered when an argument cannot go inside the braces before Python 3.12.
 - Invert 'if' condition for an `if` with an `else` (`==` ↔ `!=`, `in` ↔ `not in`, `not x` → `x`).
 - Split into 2 'if' statements for `if a and b`, and Merge nested 'if's for an `if` directly inside another without an `else`.
 
+### Requirements files
+
+- In `requirements.txt` (and `requirements-*.txt`, `constraints.txt`), a requirement that the project interpreter does not have is underlined: "Package requirement 'x' is not satisfied". Brisk reads the interpreter's `site-packages` folder for this; no Python is started.
+- `Alt+Enter` there offers Install requirement `'x'` and, when several are missing, Install all missing requirements.
+- Only missing packages are reported, not version mismatches. Interpreters whose `site-packages` folder Brisk cannot find (conda, Linux system Pythons) are not checked.
+
 ### Spelling
 
 - Words in comments, strings and docstrings (and in whole Markdown, `.txt` and `.rst` files) are checked with the system's spell checker, in English and the Windows display language, so Brisk ships no dictionary. A typo gets a green wavy underline. It is not counted as a problem and `F2` skips it.
 - Code is never checked, and neither are words that look like code (`snake_case`, `camelCase`, `ALL_CAPS`, paths, URLs, words with digits) or words the file also uses as names.
 - `Alt+Enter` on a typo offers the checker's suggestions (Typo: Change to '…') and Save to dictionary, which adds the word to `dictionary.txt` in the settings folder for every project.
+- Requirements files are not spell-checked.
 - Settings → Editor › Natural Languages → Check spelling turns it off. On Linux and macOS nothing is checked yet.
 
 ### Without ty
@@ -449,6 +459,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Toolbar above the tree: Show Passed and Show Ignored (hide passed / skipped), Sort by Duration (slowest first), Rerun Failed Tests First (the next run starts with the tests that failed last time; the plugin changes the order, the set of tests stays the same).
 - Test History: the last 10 runs of each configuration (`.brisk/test-history`). Selecting one opens the saved tree and output in a pinned tab.
 - Export Test Results: an HTML report (summary, tree with status and time, errors and output of failed tests) in `.brisk/test-results/<name>.html`, opened in the browser.
+- Fixtures: `Ctrl+B` on a test's parameter (or on a name in `@pytest.mark.usefixtures("…")`) goes to the fixture, in the test file or the nearest `conftest.py` above it. On a fixture's name, `Ctrl+B` or `Alt+F7` lists the tests and fixtures that ask for it: in its own file, or under the folder of its `conftest.py`. Completion in a test's parameter list offers the fixtures it can use, then pytest's built-in ones. Fixtures from plugins are not known.
 - The command is a plain `python -m pytest …`. Progress is reported by a small plugin loaded through `PYTEST_PLUGINS`; nothing is written into the project. If pytest is missing from the venv, Brisk says so before running.
 
 ### unittest and doctest

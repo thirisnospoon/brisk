@@ -204,7 +204,9 @@ fn dict_path() -> PathBuf {
 
 /// Files whose whole text is prose.
 fn prose_file(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt" | "rst"))
+    // Requirements files list package names, not prose.
+    !brisk_run::env::installed::is_requirements_file(path)
+        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt" | "rst"))
 }
 
 /// Files whose comments and strings are checked.

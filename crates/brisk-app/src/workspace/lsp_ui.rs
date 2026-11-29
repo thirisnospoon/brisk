@@ -502,6 +502,9 @@ impl Workspace {
     /// Ctrl+B / Ctrl+Click; on the declaration itself it shows usages (PyCharm's
     /// "Go to Declaration or Usages"). Ctrl+Shift+B goes to the type's declaration.
     fn goto_declaration(&mut self, ed: Entity<Editor>, at: Option<usize>, type_def: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !type_def && self.fixture_goto(&ed, at, window, cx) {
+            return;
+        }
         let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else {
             // No ty: a `def`, `class` or first assignment of the name in this file.
             let found = ed.read(cx).local_declaration(at.unwrap_or_else(|| ed.read(cx).buffer.primary().head));
@@ -797,6 +800,13 @@ impl Workspace {
 
     /// Ctrl+Space (`explicit`), or automatically while typing an identifier or after `.`.
     fn complete(&mut self, ed: Entity<Editor>, explicit: bool, cx: &mut Context<Self>) {
+        // A test's parameters: the fixtures it can ask for (ty knows nothing of them).
+        if let Some(items) = self.fixture_completions(&ed, cx) {
+            self.nav.completion_gen += 1;
+            let start = ed.read(cx).word_start_before_caret();
+            ed.update(cx, |e, cx| e.show_completion_list(items, start, false, cx));
+            return;
+        }
         let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else {
             // No ty (yet): words of the file, keywords and builtins.
             self.nav.completion_gen += 1;
@@ -864,6 +874,9 @@ impl Workspace {
 
     /// Alt+F7: usages in the Find tool window, like PyCharm's Find Usages.
     fn find_usages(&mut self, ed: Entity<Editor>, at: Option<Pos>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fixture_find_usages(&ed, at, window, cx) {
+            return;
+        }
         let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else { return self.local_usages(ed, window, cx) };
         let p = at.unwrap_or(p);
         let name = {

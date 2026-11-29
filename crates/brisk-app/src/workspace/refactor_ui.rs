@@ -9,7 +9,7 @@ use super::{PopupItem, PopupKind, Target, Workspace};
 use crate::editor::Editor;
 use brisk_keymap::Action;
 use brisk_lint::{Edit, Pos};
-use brisk_syntax::signature::{self as sig, Definition, ParamKind};
+use brisk_syntax::signature::{self as sig, Definition};
 use gpui::{Context, Entity, Window};
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -26,13 +26,13 @@ pub(super) struct Refactor {
 /// A usage for the Find window: file, line, columns.
 pub(super) type Usage = (PathBuf, usize, Range<usize>);
 
-fn pos_of(text: &str, b: usize) -> Pos {
+pub(super) fn pos_of(text: &str, b: usize) -> Pos {
     let b = b.min(text.len());
     let start = text[..b].rfind('\n').map_or(0, |i| i + 1);
     Pos { line: text[..b].matches('\n').count(), col: text[start..b].chars().count() }
 }
 
-fn byte_of(text: &str, p: Pos) -> Option<usize> {
+pub(super) fn byte_of(text: &str, p: Pos) -> Option<usize> {
     let mut start = 0;
     for _ in 0..p.line {
         start += text[start..].find('\n')? + 1;
@@ -42,7 +42,7 @@ fn byte_of(text: &str, p: Pos) -> Option<usize> {
     Some(start + line[..end].char_indices().nth(p.col).map_or(end, |(i, _)| i))
 }
 
-fn parse(text: &str) -> Option<brisk_syntax::Tree> {
+pub(super) fn parse(text: &str) -> Option<brisk_syntax::Tree> {
     brisk_syntax::parse_full(brisk_syntax::Lang::Python, text, None)
 }
 
@@ -104,7 +104,7 @@ impl Workspace {
     }
 
     /// A file's text: the open editor's (with unsaved changes), else the disk's.
-    fn file_text(&self, path: &Path, cx: &gpui::App) -> Option<String> {
+    pub(super) fn file_text(&self, path: &Path, cx: &gpui::App) -> Option<String> {
         if let Some(e) = self.editors().find(|e| e.read(cx).path.as_deref().is_some_and(|p| same_file(p, path))) {
             return Some(e.read(cx).text_string());
         }
@@ -612,27 +612,12 @@ impl Workspace {
         if field {
             edits.push((br.clone(), format!("{me}.{name}")));
             let set = format!("{me}.{name} = {expr}");
-            match sig::init_insertion(&tree, &text, br.start) {
-                Some((at, ind, false)) if locals.is_empty() && d.name != "__init__" => edits.push((at..at, format!("{ind}{set}\n"))),
-                Some((at, ind, true)) if locals.is_empty() => {
-                    let unit = if ind.contains('\t') { "\t" } else { "    " };
-                    let def = format!("{ind}def __init__(self):\n{ind}{unit}{set}\n");
-                    let after_doc = text[..at].ends_with('\n') && !text[at..].starts_with(ind.as_str());
-                    edits.push((at..at, if after_doc || at == line_start { format!("\n{def}") } else { format!("{def}\n") }));
-                }
-                _ => edits.push((line_start..line_start, format!("{indent}{set}\n"))),
+            match sig::init_set(&tree, &text, br.start, &set).filter(|_| locals.is_empty()) {
+                Some(e) => edits.push(e),
+                None => edits.push((line_start..line_start, format!("{indent}{set}\n"))),
             }
         } else {
-            let Some(pr) = d.params_range.clone() else { return };
-            let new = format!("{name}={expr}");
-            let before = d.params.iter().find(|p| {
-                matches!(p.kind, ParamKind::Star | ParamKind::DoubleStar | ParamKind::KeywordOnly) || (p.kind == ParamKind::Separator && p.name == "*")
-            });
-            let ins = match (before, d.params.last()) {
-                (Some(p), _) => (p.range.start..p.range.start, format!("{new}, ")),
-                (None, Some(last)) => (last.range.end..last.range.end, format!(", {new}")),
-                (None, None) => (pr.start..pr.start, new),
-            };
+            let Some(ins) = sig::add_param(&d, &format!("{name}={expr}")) else { return };
             edits.push(ins);
             edits.push((br.clone(), name.clone()));
         }
