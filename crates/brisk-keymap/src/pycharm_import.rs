@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn imports_a_keymap_with_its_parent() {
         let base = r#"<keymap version="1" name="Team" parent="$default">
-  <action id="ReformatCode"><keyboard-shortcut first-keystroke="ctrl alt F" /></action>
+  <action id="ReformatCode"><keyboard-shortcut first-keystroke="ctrl alt shift F" /></action>
   <action id="EditorDuplicate"><keyboard-shortcut first-keystroke="ctrl shift D" /></action>
 </keymap>"#;
         let mine = r#"<keymap version="1" name="Mine" parent="Team">
@@ -316,13 +316,13 @@ mod tests {
         let got = import_xml(mine, &others).unwrap();
         assert_eq!((got.name.as_str(), got.foreign_parent.clone(), got.skipped), ("Mine", None, 2));
         let b = &got.keymap.bindings;
-        assert_eq!(b["ReformatCode"], ["ctrl-alt-f"]);
+        assert_eq!(b["ReformatCode"], ["ctrl-alt-shift-f"]);
         assert_eq!(b["DuplicateLine"], ["ctrl-d"]);
         assert_eq!(b["CommentLine"], ["ctrl-k ctrl-c"]);
         assert!(b["DeleteLine"].is_empty());
         let mut r = KeyResolver::new(got.keymap.apply(&pycharm_keymap()));
         let k = |s| Keystroke::parse(s).unwrap();
-        assert_eq!(r.key_down(k("ctrl-alt-f"), &[KeyContext::Editor]), Resolution::Action(Action::ReformatCode));
+        assert_eq!(r.key_down(k("ctrl-alt-shift-f"), &[KeyContext::Editor]), Resolution::Action(Action::ReformatCode));
         assert_eq!(r.key_down(k("ctrl-y"), &[KeyContext::Editor]), Resolution::Unhandled);
 
         let eclipse = r#"<keymap version="1" name="Mine" parent="Eclipse copy"></keymap>"#;

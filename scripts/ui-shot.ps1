@@ -3,6 +3,8 @@ param([string]$Exe, [string]$Project, [string]$AppData, [string]$OutDir, [string
 # Starts brisk on $Project (optionally with "NAME=value,NAME2=value" in $Env), waits $StartWait ms,
 # then runs $Steps against its window like debug-mouse-smoke.ps1: "shot:name; click:x,y; dbl:x,y;
 # rclick:x,y; key:vk; skey:vk; mkey:SCA,vk; char:text; move:x,y; drag:x1,y1,x2,y2; wait:ms".
+# char: posts WM_CHAR, which reaches the focused editor but not a popup's query; type:text
+# presses the keys of the US layout instead (layout:00000409 first if the window's layout differs).
 # Shots are PrintWindow captures of the whole window, for checking layout pixel by pixel.
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -20,6 +22,8 @@ public class W {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("user32.dll")] public static extern bool GetKeyboardState(byte[] s);
   [DllImport("user32.dll")] public static extern bool SetKeyboardState(byte[] s);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+  [DllImport("user32.dll")] public static extern short VkKeyScanEx(char c, IntPtr hkl);
   public struct RECT { public int L, T, R, B; }
   public struct POINT { public int X, Y; }
 }
@@ -51,6 +55,18 @@ function L($x, $y) { [IntPtr](($y -shl 16) -bor ($x -band 0xffff)) }
 function MMove($x, $y) { [void][W]::PostMessage($h, 0x200, [IntPtr]0, (L $x $y)) }
 function Click($x, $y) { MMove $x $y; Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x201, [IntPtr]1, (L $x $y)); Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x202, [IntPtr]0, (L $x $y)) }
 function RClick($x, $y) { MMove $x $y; Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x204, [IntPtr]2, (L $x $y)); Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x205, [IntPtr]0, (L $x $y)) }
+function Press($mods, $vk) {
+  # A key with modifiers held: they are set in the key state shared with brisk's thread
+  # while the key is posted (S, C, A for Shift, Ctrl, Alt).
+  $vks = @(); if ($mods -match 'S') { $vks += 0x10, 0xA0 }; if ($mods -match 'C') { $vks += 0x11, 0xA2 }; if ($mods -match 'A') { $vks += 0x12, 0xA4 }
+  $me = [W]::GetCurrentThreadId(); $them = [W]::GetWindowThreadProcessId($h, [IntPtr]0)
+  [void][W]::AttachThreadInput($me, $them, $true)
+  $ks = New-Object byte[] 256; [void][W]::GetKeyboardState($ks); foreach ($m in $vks) { $ks[$m] = 0x80 }; [void][W]::SetKeyboardState($ks)
+  [void][W]::PostMessage($h, 0x100, [IntPtr]([int]$vk), [IntPtr]1); Start-Sleep -Milliseconds 40; [void][W]::PostMessage($h, 0x101, [IntPtr]([int]$vk), [IntPtr]0xC0000001)
+  Start-Sleep -Milliseconds 120
+  foreach ($m in $vks) { $ks[$m] = 0 }; [void][W]::SetKeyboardState($ks)
+  [void][W]::AttachThreadInput($me, $them, $false)
+}
 function Mark($text) { Add-Content (Join-Path $OutDir "steps.txt") ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $text) }
 
 $c = New-Object W+RECT
@@ -78,17 +94,18 @@ foreach ($s in ($Steps -split ';')) {
     'move' { $x, $y = $v -split ','; MMove ([int]$x) ([int]$y) }
     'char' { foreach ($ch in $v.ToCharArray()) { [void][W]::PostMessage($h, 0x102, [IntPtr][int]$ch, [IntPtr]1); Start-Sleep -Milliseconds 40 } }
     { $_ -in 'skey', 'mkey' } {
-      # A key with modifiers held: they are set in the key state shared with brisk's thread
-      # while the key is posted. skey:vk = Shift; mkey:SCA,vk = any of Shift, Ctrl, Alt.
+      # skey:vk = Shift; mkey:SCA,vk = any of Shift, Ctrl, Alt.
       if ($k -eq 'skey') { $mods = 'S'; $vk = $v } else { $mods, $vk = $v -split ',' }
-      $vks = @(); if ($mods -match 'S') { $vks += 0x10, 0xA0 }; if ($mods -match 'C') { $vks += 0x11, 0xA2 }; if ($mods -match 'A') { $vks += 0x12, 0xA4 }
-      $me = [W]::GetCurrentThreadId(); $them = [W]::GetWindowThreadProcessId($h, [IntPtr]0)
-      [void][W]::AttachThreadInput($me, $them, $true)
-      $ks = New-Object byte[] 256; [void][W]::GetKeyboardState($ks); foreach ($m in $vks) { $ks[$m] = 0x80 }; [void][W]::SetKeyboardState($ks)
-      [void][W]::PostMessage($h, 0x100, [IntPtr]([int]$vk), [IntPtr]1); Start-Sleep -Milliseconds 40; [void][W]::PostMessage($h, 0x101, [IntPtr]([int]$vk), [IntPtr]0xC0000001)
-      Start-Sleep -Milliseconds 300
-      foreach ($m in $vks) { $ks[$m] = 0 }; [void][W]::SetKeyboardState($ks)
-      [void][W]::AttachThreadInput($me, $them, $false)
+      Press $mods $vk
+      Start-Sleep -Milliseconds 180
+    }
+    'layout' { [void][W]::PostMessage($h, 0x50, [IntPtr]0, [W]::LoadKeyboardLayout($v, 0)); Start-Sleep -Milliseconds 300 }
+    'type' {
+      $us = [W]::LoadKeyboardLayout("00000409", 0)
+      foreach ($ch in $v.ToCharArray()) {
+        $r = [W]::VkKeyScanEx($ch, $us)
+        Press ($(if ($r -band 0x100) { 'S' } else { '' })) ($r -band 0xff)
+      }
     }
     'key' { [void][W]::PostMessage($h, 0x100, [IntPtr]([int]$v), [IntPtr]1); Start-Sleep -Milliseconds 40; [void][W]::PostMessage($h, 0x101, [IntPtr]([int]$v), [IntPtr]0xC0000001) }
   }

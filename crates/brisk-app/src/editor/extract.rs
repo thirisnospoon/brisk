@@ -125,6 +125,11 @@ impl Editor {
         occurrences(&text, &text[r.clone()], self.extract_scope(r.start)).len().max(1)
     }
 
+    /// The selected expression (chars, trimmed) for Introduce Parameter / Field.
+    pub fn introduce_target(&self) -> Option<Range<usize>> {
+        self.extract_target()
+    }
+
     /// Without a selection: the expressions around the caret (char ranges), innermost first.
     pub fn expression_choices(&mut self) -> Vec<Range<usize>> {
         let byte = self.buffer.rope().char_to_byte(self.buffer.primary().head);

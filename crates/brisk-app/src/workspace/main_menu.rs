@@ -8,10 +8,6 @@ use brisk_keymap::{Action, ALL_ACTIONS};
 use gpui::{Context, PathPromptOptions, Window};
 use std::rc::Rc;
 
-/// Actions with a PyCharm shortcut but no implementation yet: listed, greyed out, so the
-/// menu does not offer what only answers "not implemented yet".
-const NOT_YET: &[Action] = &[Action::RefactorThis, Action::ChangeSignature, Action::Move, Action::SafeDelete];
-
 impl Workspace {
     pub(super) fn main_menu_entries(&self) -> Vec<Entry> {
         use Action as A;
@@ -52,7 +48,7 @@ impl Workspace {
                 if n > 0 {
                     v.push(Entry::Separator);
                 }
-                v.extend(ALL_ACTIONS.iter().filter(|x| x.info().group == *g).map(|x| self.action_entry(x.info().title, *x, !NOT_YET.contains(x), editor)));
+                v.extend(ALL_ACTIONS.iter().filter(|x| x.info().group == *g).map(|x| self.action_entry(x.info().title, *x, true, editor)));
             }
             v
         };

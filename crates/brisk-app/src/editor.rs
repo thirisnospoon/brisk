@@ -31,6 +31,7 @@ mod complete_statement;
 mod disk;
 pub(crate) mod doc_view;
 mod extract;
+pub use extract::suggest_name;
 mod find;
 mod fold;
 mod guides;

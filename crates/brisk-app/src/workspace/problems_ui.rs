@@ -58,6 +58,14 @@ pub(super) enum Intent {
     CreateTest(PathBuf, Option<(String, bool)>),
     /// A typo's Save to dictionary (the word, lowercased).
     SaveWord(String),
+    /// Show these usages in the Find window under this title.
+    ShowUsages(String, Vec<super::refactor_ui::Usage>),
+    /// Change Signature with this parameter list.
+    ChangeSignature(String),
+    /// Move the function or class to this module (a project path).
+    MoveTo(String),
+    /// Introduce Parameter (`false`) or Field (`true`) for this expression (chars).
+    PickIntroduce(std::ops::Range<usize>, bool),
 }
 
 /// ty's action titles the way PyCharm words them: "import collections.defaultdict" ->
@@ -993,6 +1001,12 @@ impl Workspace {
             Intent::BiomeFixAll => self.biome_fix_all(ed, false, cx),
             Intent::CreateTest(src, sym) => self.create_test(src, sym, window, cx),
             Intent::SaveWord(w) => self.save_word(w, cx),
+            Intent::ShowUsages(title, usages) => {
+                self.show_usages(title, usages, window, cx);
+            }
+            Intent::ChangeSignature(q) => self.apply_signature(q, window, cx),
+            Intent::MoveTo(q) => self.apply_move(q, window, cx),
+            Intent::PickIntroduce(r, field) => self.introduce_at(&ed, r, field, cx),
             Intent::FixAll | Intent::FixAllOfCode(_) => {
                 let only = match &intent {
                     Intent::FixAllOfCode(c) => Some(c.clone()),

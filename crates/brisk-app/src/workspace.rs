@@ -45,6 +45,7 @@ mod problems_ui;
 mod profile_ui;
 pub(crate) mod project_ui;
 mod python_env;
+mod refactor_ui;
 mod run_anything_ui;
 mod run_config_ui;
 mod run_marks_ui;
@@ -169,6 +170,10 @@ enum PopupKind {
     Intentions,
     /// Shift+F6: the new name.
     Rename,
+    /// Ctrl+F6: the new parameter list.
+    Signature,
+    /// F6 in the editor: the module to move the function or class to.
+    MoveTo,
     /// Brisk's folder picker (Open…, New Project…): a path and its subfolders.
     /// The project widget: New Project…, Open…, recent projects.
     Projects,
@@ -383,6 +388,7 @@ pub struct Workspace {
     env_view: python_env::EnvView,
     problems: problems_ui::Problems,
     spell: spell_ui::Spell,
+    refactor: refactor_ui::Refactor,
     lsp: lsp_ui::Lsp,
     nav: lsp_ui::Nav,
     places: places_ui::Places,
@@ -642,6 +648,7 @@ impl Workspace {
             env_view: Default::default(),
             problems: problems_ui::Problems::new(cx),
             spell: Default::default(),
+            refactor: Default::default(),
             lsp: lsp_ui::Lsp::new(),
             nav: lsp_ui::Nav::default(),
             places: places_ui::Places::default(),
@@ -1347,6 +1354,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.refactor_action(action, window, cx) {
+            cx.notify();
+            return;
+        }
         if self.lsp_action(action, window, cx) {
             cx.notify();
             return;
@@ -1829,6 +1840,8 @@ impl Workspace {
             PopupKind::RunAnything => self.run_anything_items(&q),
             PopupKind::Intentions => self.intention_items(&q),
             PopupKind::Rename => self.rename_items(&q),
+            PopupKind::Signature => self.signature_items(&q),
+            PopupKind::MoveTo => self.move_items(&q),
             PopupKind::FolderCrumb => self.folder_items(&q),
             PopupKind::PutLabel => self.put_label_items(&q),
             PopupKind::NewScratch | PopupKind::RecentLocations => self.structure_items(&q),
@@ -2858,6 +2871,8 @@ impl Workspace {
             PopupKind::RunAnything => ("Run Anything", "python x.py, pytest …, pip install …, a configuration or any command"),
             PopupKind::Intentions => (self.problems.intents_title.unwrap_or("Context Actions"), "Type to filter"),
             PopupKind::Rename => ("Rename", "New name"),
+            PopupKind::Signature => ("Change Signature", "Parameters, as in the def: new ones need a default (x=1)"),
+            PopupKind::MoveTo => ("Move", "To module (a path in the project)"),
             PopupKind::Projects => ("Projects", "Type to filter"),
             PopupKind::OpenWhere => ("Open Project", "Type to filter"),
             PopupKind::FileStructure => ("File Structure", "Type to filter"),

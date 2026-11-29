@@ -107,6 +107,8 @@ actions! {
     ExtractVariable => "Extract Variable", "Refactor";
     ExtractMethod => "Extract Method", "Refactor";
     ExtractConstant => "Extract Constant", "Refactor";
+    IntroduceParameter => "Introduce Parameter", "Refactor";
+    IntroduceField => "Introduce Field", "Refactor";
     Inline => "Inline", "Refactor";
     Move => "Move", "Refactor";
     SafeDelete => "Safe Delete", "Refactor";

@@ -80,6 +80,8 @@ pub fn pycharm_keymap() -> Keymap {
     k.bind("ctrl-alt-v", A::ExtractVariable, ED);
     k.bind("ctrl-alt-m", A::ExtractMethod, ED);
     k.bind("ctrl-alt-c", A::ExtractConstant, ED);
+    k.bind("ctrl-alt-p", A::IntroduceParameter, ED);
+    k.bind("ctrl-alt-f", A::IntroduceField, ED);
     k.bind("ctrl-alt-n", A::Inline, ED);
     k.bind("f6", A::Move, None);
     k.bind("alt-delete", A::SafeDelete, None);
