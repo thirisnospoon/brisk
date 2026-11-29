@@ -1907,7 +1907,8 @@ struct Prepaint {
     /// Bookmarks on screen: (row index, mnemonic shaped).
     bookmark_marks: Vec<(usize, Option<ShapedLine>)>,
     /// Breakpoints on screen: (row index, has a condition, verified by the debugger, enabled).
-    breakpoint_marks: Vec<(usize, bool, Option<bool>, bool)>,
+    /// (row, conditional, verified, enabled, logpoint).
+    breakpoint_marks: Vec<(usize, bool, Option<bool>, bool, bool)>,
     /// A faint breakpoint under the pointer, on a line without one: its row index.
     breakpoint_preview: Option<usize>,
     /// Run icons on screen: (row index, last test status: passed?, under the mouse), and
@@ -2145,7 +2146,7 @@ impl Element for EditorElement {
                 if let Ok(i) = rows.binary_search(&line) {
                     // Muted: grey like a disabled one, but filled.
                     let verified = if ed.breakpoints_muted() { Some(true) } else { bp.verified };
-                    breakpoint_marks.push((i, bp.condition.is_some(), verified, bp.enabled && !ed.breakpoints_muted()));
+                    breakpoint_marks.push((i, bp.is_conditional(), verified, bp.enabled && !ed.breakpoints_muted(), bp.is_log()));
                 }
             }
         }
@@ -2735,13 +2736,18 @@ impl Element for EditorElement {
                 let x = bounds.left() + pp.gutter_w - px(30.) - pp.run_slot - n.width;
                 let _ = n.paint(point(x, *y), lh, window, cx);
             }
-            for &(i, conditional, verified, enabled) in &pp.breakpoint_marks {
+            for &(i, conditional, verified, enabled, log) in &pp.breakpoint_marks {
                 // A circle over the line number: an analytic quad on whole device pixels, even
                 // at 125% / 150% (see `icons::paint_dot`): a ring when disabled or the debugger
-                // cannot stop there, a hole in it when it has a condition.
+                // cannot stop there, a hole in it when it has a condition; amber for a logpoint
+                // (it does not stop), as PyCharm draws a non-suspending breakpoint.
                 let d = 11.;
                 let c = point(bounds.left() + pp.gutter_w - px(30.) - pp.run_slot - px(1. + d / 2.), line_ys[i] + lh / 2.);
-                let color = if enabled { Theme::breakpoint() } else { Theme::text_dim() };
+                let color = match (enabled, log) {
+                    (false, _) => Theme::text_dim(),
+                    (true, true) => Theme::warning(),
+                    (true, false) => Theme::breakpoint(),
+                };
                 let solid = (enabled && verified != Some(false)) || (!enabled && verified == Some(true));
                 let ring = match (solid, conditional) {
                     (true, true) => Some(d / 3.),

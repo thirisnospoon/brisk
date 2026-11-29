@@ -7,6 +7,10 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Breakpoint {
     pub condition: Option<String>,
+    /// A logpoint: the debugger prints this (`{expr}` replaced by its value) and goes on.
+    pub log: Option<String>,
+    /// Stop on these hits only: `5`, `>= 5`, `% 5` (debugpy's hit condition).
+    pub hits: Option<String>,
     /// What the debugger said: None until a session reports, Some(false) = never stops.
     pub verified: Option<bool>,
     /// Disabled in View Breakpoints: kept, drawn grey, not sent to the debugger.
@@ -15,7 +19,17 @@ pub struct Breakpoint {
 
 impl Breakpoint {
     pub fn new(condition: Option<String>) -> Self {
-        Self { condition, verified: None, enabled: true }
+        Self { condition, log: None, hits: None, verified: None, enabled: true }
+    }
+
+    /// Logs instead of stopping.
+    pub fn is_log(&self) -> bool {
+        self.log.as_ref().is_some_and(|l| !l.trim().is_empty())
+    }
+
+    /// Stops only sometimes: a condition or a hit count.
+    pub fn is_conditional(&self) -> bool {
+        [&self.condition, &self.hits].iter().any(|c| c.as_ref().is_some_and(|c| !c.trim().is_empty()))
     }
 }
 
@@ -128,13 +142,20 @@ impl Editor {
 
     /// The condition of the breakpoint on `line` (adds one if there is none).
     pub fn set_breakpoint_condition(&mut self, line: usize, condition: Option<String>, cx: &mut gpui::Context<Self>) {
+        let condition = condition.filter(|c| !c.trim().is_empty());
+        self.update_breakpoint(line, |b| b.condition = condition, cx);
+    }
+
+    /// Change the breakpoint on `line` (adds one if there is none).
+    pub fn update_breakpoint(&mut self, line: usize, f: impl FnOnce(&mut Breakpoint), cx: &mut gpui::Context<Self>) {
         self.sync_breakpoints();
         let at = self.buffer.line_start(line.min(self.buffer.len_lines().saturating_sub(1)));
-        let condition = condition.filter(|c| !c.trim().is_empty());
         match self.breakpoints.marks.iter_mut().find(|m| m.0 == at) {
-            Some(m) => m.1.condition = condition,
+            Some(m) => f(&mut m.1),
             None => {
-                self.breakpoints.marks.push((at, Breakpoint::new(condition)));
+                let mut b = Breakpoint::new(None);
+                f(&mut b);
+                self.breakpoints.marks.push((at, b));
                 self.breakpoints.marks.sort_by_key(|m| m.0);
             }
         }
@@ -250,6 +271,12 @@ impl Editor {
         let mut v = vec![format!("Line {} in {file}", line + 1)];
         if let Some(c) = bp.condition.as_ref().filter(|c| !c.trim().is_empty()) {
             v.push(format!("Condition: {c}"));
+        }
+        if let Some(h) = bp.hits.as_ref().filter(|c| !c.trim().is_empty()) {
+            v.push(format!("Hit count: {}", h.trim()));
+        }
+        if let Some(l) = bp.log.as_ref().filter(|c| !c.trim().is_empty()) {
+            v.push(format!("Logs: {l} (does not stop)"));
         }
         if self.breakpoints_muted() {
             v.push("Breakpoints are muted".into());

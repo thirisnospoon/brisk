@@ -239,6 +239,9 @@ actions! {
     Resume => "Resume Program", "Run";
     SetNextStatement => "Jump to Cursor (Set Next Statement)", "Run";
     RunToCursor => "Run to Cursor", "Run";
+    StepIntoMyCode => "Step Into My Code", "Run";
+    ForceStepOver => "Force Step Over", "Run";
+    ForceRunToCursor => "Force Run to Cursor", "Run";
     EvaluateExpression => "Evaluate Expression", "Run";
     PauseProgram => "Pause Program", "Run";
     RerunDebug => "Rerun Debug Session", "Run";

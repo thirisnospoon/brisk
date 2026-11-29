@@ -339,11 +339,15 @@ pub fn python_processes(lines: &str, own: u32) -> Vec<(u32, String)> {
     out
 }
 
-/// One line breakpoint: 0-based line and an optional condition.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One line breakpoint: 0-based line, an optional condition, a log message (a logpoint:
+/// debugpy prints it, `{expr}` replaced by its value, and does not stop) and a hit count
+/// (`5`, `>= 5`, `% 5`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceBreakpoint {
     pub line: usize,
     pub condition: Option<String>,
+    pub log_message: Option<String>,
+    pub hit_condition: Option<String>,
 }
 
 pub fn set_breakpoints_args(path: &Path, bps: &[SourceBreakpoint]) -> Value {
@@ -351,9 +355,14 @@ pub fn set_breakpoints_args(path: &Path, bps: &[SourceBreakpoint]) -> Value {
         .iter()
         .map(|b| {
             let mut v = json!({"line": b.line + 1});
-            if let Some(c) = b.condition.as_ref().filter(|c| !c.trim().is_empty()) {
-                v["condition"] = json!(c);
-            }
+            let set = |v: &mut Value, k: &str, x: &Option<String>| {
+                if let Some(x) = x.as_ref().filter(|x| !x.trim().is_empty()) {
+                    v[k] = json!(x.trim());
+                }
+            };
+            set(&mut v, "condition", &b.condition);
+            set(&mut v, "logMessage", &b.log_message);
+            set(&mut v, "hitCondition", &b.hit_condition);
             v
         })
         .collect();

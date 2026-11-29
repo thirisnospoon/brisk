@@ -417,7 +417,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 
 - Uses debugpy from the project interpreter, or the bundled copy if the interpreter has none (`lib\debugpy` in the portable build, `vendor\debugpy-lib` for a source build, see [building.md](building.md)). Nothing needs to be installed in the project.
 - `Shift+F9` debugs the selected configuration, `Ctrl+Shift+F9` the current file. A test file, folder or single test (caret inside `test_…`, target `file::test`) is debugged through `python -m pytest`, and breakpoints in tests work. Configurations are shared with Run.
-- `F8` Step Over, `F7` Step Into, `Shift+F8` Step Out, `F9` Resume, `Alt+F9` Run to Cursor, `Ctrl+F2` Stop. The Debug toolbar also has Rerun Debug Session and Pause Program. Stop works while debugpy is still starting.
+- `F8` Step Over, `F7` Step Into, `Shift+F8` Step Out, `F9` Resume, `Alt+F9` Run to Cursor, `Ctrl+F2` Stop. `Alt+Shift+F8` Force Step Over and `Ctrl+Alt+F9` Force Run to Cursor ignore breakpoints until the next stop. `Alt+Shift+F7` Step Into My Code is the same as `F7`: debugpy runs with justMyCode, so stepping never enters library code (and breakpoints in library files do not stop). The Debug toolbar also has Rerun Debug Session and Pause Program. Stop works while debugpy is still starting.
 - When stopped, the line is highlighted and the Debug tool window (`Alt+5`) shows frames (click to switch) and variables, with lists, dicts and objects expandable.
 - Threads: with more than one thread, a Thread selector appears above Frames (MainThread, Worker, …). The selected thread shows its own stack and variables, and steps and Resume apply to it.
 - Inline values: while stopped, the lines of the current function from `def` to the stop line show `name: value` for the variables they use, in grey italics.
@@ -435,8 +435,10 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 
 ### Breakpoints
 
-- `Ctrl+F8` or a click on a line number toggles a breakpoint. Right click on a breakpoint sets a condition (`i == 3`); conditional breakpoints are drawn with a hole.
-- `Ctrl+Shift+F8` (or the breakpoint button on the Debug toolbar) opens Breakpoints: all breakpoints with an enabled checkbox (a disabled one stays as a grey ring and does not stop), the condition editable in place, `Delete` to remove, `Enter` or double click to go to the line.
+- `Ctrl+F8` or a click on a line number toggles a breakpoint. Right click on a breakpoint sets a condition (`i == 3`), or turns what was typed into a log message (Log instead of stopping); conditional breakpoints are drawn with a hole.
+- Logpoints: a breakpoint with a log message prints it to the Debug console and does not stop, `{expr}` replaced by its value (`i={i}`). It is drawn amber.
+- Hit count: `5` stops on the 5th hit only, `>= 5` from the 5th on, `% 5` on every 5th.
+- `Ctrl+Shift+F8` (or the breakpoint button on the Debug toolbar) opens Breakpoints: all breakpoints with an enabled checkbox (a disabled one stays as a grey ring and does not stop), the condition, hit count and log message editable in place (`Tab` moves between them), `Delete` to remove, `Enter` or double click to go to the line.
 - Python Exception Breakpoints in the same window: On raised exceptions (stop even on caught exceptions) and On uncaught exceptions, saved per project.
 - + Exception (or `Insert`) adds a breakpoint on an exception class: a builtin like `ValueError` or a full importable name like `mypkg.errors.MyError` (subclasses included), with On raise (even if caught) and On termination (uncaught).
 - Mute Breakpoints (Debug toolbar) silences all breakpoints, including exception breakpoints: they turn grey and are not sent to debugpy. Click again to restore.

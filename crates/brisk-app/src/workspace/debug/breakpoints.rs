@@ -40,7 +40,7 @@ impl Workspace {
         for (p, bps) in self.all_breakpoints(cx) {
             let rel = p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             for (line, b) in bps {
-                list.push(json!({"path": rel, "line": line, "condition": b.condition, "enabled": b.enabled}));
+                list.push(json!({"path": rel, "line": line, "condition": b.condition, "log": b.log, "hits": b.hits, "enabled": b.enabled}));
             }
         }
         let key = self.root.to_string_lossy().to_lowercase();
@@ -98,7 +98,7 @@ impl Workspace {
         let Some(p) = ed.read(cx).path.clone() else { return };
         let list = ed.read(cx).breakpoint_list();
         self.debug.as_mut(cx).stored.retain(|b| b.path != p);
-        self.debug.as_mut(cx).stored.extend(list.into_iter().map(|(line, b)| StoredBp { path: p.clone(), line, condition: b.condition, enabled: b.enabled }));
+        self.debug.as_mut(cx).stored.extend(list.into_iter().map(|(line, b)| StoredBp { path: p.clone(), line, bp: b }));
     }
 
     /// A breakpoint changed in an editor: save, and tell a running debugger.
@@ -110,15 +110,26 @@ impl Workspace {
     }
 
     pub(super) fn source_breakpoints(&self, path: &Path, cx: &gpui::App) -> Vec<SourceBreakpoint> {
+        let d = self.debug.read(cx);
+        let off = d.muted || d.session.as_ref().is_some_and(|s| s.force);
         let mut v: Vec<SourceBreakpoint> = self
             .all_breakpoints(cx)
             .into_iter()
-            .filter(|(p, _)| p == path && !self.debug.read(cx).muted)
-            .flat_map(|(_, l)| l.into_iter().filter(|(_, b)| b.enabled).map(|(line, b)| SourceBreakpoint { line, condition: b.condition }))
+            .filter(|(p, _)| p == path && !off)
+            .flat_map(|(_, l)| {
+                l.into_iter().filter(|(_, b)| b.enabled).map(|(line, b)| SourceBreakpoint {
+                    line,
+                    condition: b.condition,
+                    log_message: b.log,
+                    hit_condition: b.hits,
+                })
+            })
             .collect();
-        if let Some((p, l)) = self.debug.read(cx).session.as_ref().and_then(|s| s.temp.clone()) {
-            if p == path && !v.iter().any(|b| b.line == l) {
-                v.push(SourceBreakpoint { line: l, condition: None });
+        if let Some((p, l)) = d.session.as_ref().and_then(|s| s.temp.clone()) {
+            if p == path {
+                // Run to Cursor stops there, whatever the user's breakpoint on the line says.
+                v.retain(|b| b.line != l);
+                v.push(SourceBreakpoint { line: l, ..Default::default() });
             }
         }
         v
@@ -164,6 +175,14 @@ impl Workspace {
             hint: "Enter".into(),
             target: Target::BpCondition(q.to_string()),
         }];
+        if !q.is_empty() {
+            v.push(PopupItem {
+                label: format!("Log instead of stopping: {q}"),
+                detail: "{expr} is replaced by its value".into(),
+                hint: String::new(),
+                target: Target::BpLog(q.to_string()),
+            });
+        }
         v.push(PopupItem { label: "Remove breakpoint".into(), detail: String::new(), hint: String::new(), target: Target::BpRemove });
         v
     }
@@ -172,6 +191,16 @@ impl Workspace {
         let Some((ed, line)) = self.debug_edit.take() else { return };
         match target {
             Target::BpCondition(c) => ed.update(cx, |e, cx| e.set_breakpoint_condition(line, Some(c), cx)),
+            Target::BpLog(m) => ed.update(cx, |e, cx| {
+                e.update_breakpoint(
+                    line,
+                    |b| {
+                        b.log = Some(m);
+                        b.condition = None;
+                    },
+                    cx,
+                )
+            }),
             Target::BpRemove if ed.read(cx).breakpoint_list().iter().any(|(l, _)| *l == line) => {
                 ed.update(cx, |e, cx| e.toggle_breakpoint(line, cx));
             }
@@ -194,7 +223,7 @@ impl Workspace {
     pub(in crate::workspace) fn open_bp_dialog(&mut self, cx: &mut Context<Self>) {
         // The first line breakpoint is selected, as in PyCharm.
         let sel = self.bp_rows(cx).iter().position(|r| matches!(r, BpRow::Line(..))).unwrap_or(0);
-        self.debug.as_mut(cx).bp_dialog = Some(BpDialog { sel, editing: false });
+        self.debug.as_mut(cx).bp_dialog = Some(BpDialog { sel, editing: false, field: BpField::Condition });
         cx.notify();
     }
 
@@ -214,20 +243,20 @@ impl Workspace {
             Some(ed) => ed.update(cx, |e, cx| e.set_breakpoint_enabled(line, on, cx)),
             None => {
                 if let Some(b) = self.debug.as_mut(cx).stored.iter_mut().find(|b| b.path == path && b.line == line) {
-                    b.enabled = on;
+                    b.bp.enabled = on;
                 }
                 self.stored_bp_changed(path, cx);
             }
         }
     }
 
-    pub(in crate::workspace) fn bp_set_condition(&mut self, path: &Path, line: usize, cond: Option<String>, cx: &mut Context<Self>) {
-        let cond = cond.filter(|c| !c.trim().is_empty());
+    /// A text field of the breakpoint on `line` (empty: none).
+    pub(in crate::workspace) fn bp_set_field(&mut self, path: &Path, line: usize, field: BpField, text: String, cx: &mut Context<Self>) {
         match self.bp_editor(path, cx) {
-            Some(ed) => ed.update(cx, |e, cx| e.set_breakpoint_condition(line, cond, cx)),
+            Some(ed) => ed.update(cx, |e, cx| e.update_breakpoint(line, |b| field.set(b, text), cx)),
             None => {
                 if let Some(b) = self.debug.as_mut(cx).stored.iter_mut().find(|b| b.path == path && b.line == line) {
-                    b.condition = cond;
+                    field.set(&mut b.bp, text);
                 }
                 self.stored_bp_changed(path, cx);
             }
@@ -349,7 +378,12 @@ impl Workspace {
             return;
         }
         let was_editing = editing;
+        let field = self.debug.read(cx).bp_dialog.as_ref().map_or(BpField::Condition, |d| d.field);
         match k.key.as_str() {
+            "tab" if matches!(row, Some(BpRow::Line(..))) => self.bp_dialog_set(cx, |d| {
+                d.field = field.next(k.modifiers.shift);
+                d.editing = true;
+            }),
             "escape" | "enter" if editing => self.bp_dialog_set(cx, |d| d.editing = false),
             "escape" => self.debug.as_mut(cx).bp_dialog = None,
             "up" => self.bp_dialog_set(cx, |d| {
@@ -369,9 +403,9 @@ impl Workspace {
             "space" if matches!(row, Some(BpRow::Class(..))) => {}
             "space" => {
                 if let Some(BpRow::Line(p, l, b)) = row {
-                    let mut c = b.condition.unwrap_or_default();
+                    let mut c = field.get(&b);
                     c.push(' ');
-                    self.bp_set_condition(&p, l, Some(c), cx);
+                    self.bp_set_field(&p, l, field, c, cx);
                 }
             }
             "enter" | "f4" => {
@@ -398,9 +432,9 @@ impl Workspace {
             }
             "backspace" => {
                 if let Some(BpRow::Line(p, l, b)) = row {
-                    let mut c = b.condition.unwrap_or_default();
+                    let mut c = field.get(&b);
                     c.pop();
-                    self.bp_set_condition(&p, l, Some(c), cx);
+                    self.bp_set_field(&p, l, field, c, cx);
                 }
             }
             _ => {
@@ -414,12 +448,12 @@ impl Workspace {
                     cx.notify();
                     return;
                 }
-                // Typing edits the selected breakpoint's condition.
+                // Typing edits the selected breakpoint's field.
                 if let (Some(BpRow::Line(p, l, b)), Some(t)) = (row, crate::keys::typed_text(k)) {
                     self.bp_dialog_set(cx, |d| d.editing = true);
-                    let mut c = b.condition.unwrap_or_default();
+                    let mut c = field.get(&b);
                     c.push_str(t);
-                    self.bp_set_condition(&p, l, Some(c), cx);
+                    self.bp_set_field(&p, l, field, c, cx);
                 }
             }
         }
@@ -468,7 +502,11 @@ impl Workspace {
                 ),
                 BpRow::Line(p, l, b) => {
                     let rel = p.strip_prefix(&self.root).unwrap_or(p).to_string_lossy().replace('\\', "/");
-                    (b.enabled, format!("{rel}:{}", l + 1), b.condition.clone().map(|c| format!("if {c}")).unwrap_or_default())
+                    let mut d: Vec<String> = Vec::new();
+                    d.extend(b.condition.as_ref().map(|c| format!("if {c}")));
+                    d.extend(b.hits.as_ref().map(|h| format!("hits {}", h.trim())));
+                    d.extend(b.log.as_ref().map(|m| format!("log \"{m}\"")));
+                    (b.enabled, format!("{rel}:{}", l + 1), d.join(" · "))
                 }
             };
             let row = r.clone();
@@ -522,8 +560,41 @@ impl Workspace {
         let cur = rows.get(sel).cloned();
         let details: gpui::AnyElement = match &cur {
             Some(BpRow::Line(p, l, b)) => {
-                let cond = b.condition.clone().unwrap_or_default();
+                let field = self.debug.read(cx).bp_dialog.as_ref().map_or(BpField::Condition, |d| d.field);
                 let (p2, l2) = (p.clone(), *l);
+                let text_field = |f: BpField, id: &'static str, label: &'static str, hint: &'static str| {
+                    let on = editing && field == f;
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(div().text_color(Theme::text_muted()).child(label))
+                        .child(
+                            div()
+                                .id(id)
+                                .h(ui_px(28.))
+                                .px(px(8.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(5.))
+                                .border_1()
+                                .border_color(if on { Theme::accent() } else { Theme::divider() })
+                                .bg(Theme::editor_bg())
+                                .font_family(mono_font())
+                                .cursor_text()
+                                .child(f.get(b))
+                                .when(on, |x| x.child(div().w(px(1.5)).h(ui_px(15.)).bg(Theme::caret())))
+                                .when(on, |x| x.relative().child(crate::ui_kit::focus_ring(crate::ui_kit::RADIUS, 0.)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(d) = this.debug.as_mut(cx).bp_dialog.as_mut() {
+                                        d.editing = true;
+                                        d.field = f;
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().text_size(ui_px(12.)).text_color(Theme::text_dim()).child(hint))
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -541,36 +612,14 @@ impl Workspace {
                             }
                         }),
                     ))
-                    .child(div().text_color(Theme::text_muted()).child("Condition (type to edit):"))
-                    .child(
-                        div()
-                            .id("bp-condition")
-                            .h(ui_px(28.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(if editing { Theme::accent() } else { Theme::divider() })
-                            .bg(Theme::editor_bg())
-                            .font_family(mono_font())
-                            .cursor_text()
-                            .child(cond)
-                            .when(editing, |x| x.child(div().w(px(1.5)).h(ui_px(15.)).bg(Theme::caret())))
-                            .when(editing, |x| x.relative().child(crate::ui_kit::focus_ring(crate::ui_kit::RADIUS, 0.)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(d) = this.debug.as_mut(cx).bp_dialog.as_mut() {
-                                    d.editing = true;
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_size(ui_px(12.))
-                            .text_color(Theme::text_dim())
-                            .child("A Python expression: the debugger stops only when it is true. Empty: always."),
-                    )
+                    .child(text_field(BpField::Condition, "bp-condition", "Condition:", "A Python expression: stop only when it is true. Empty: always."))
+                    .child(text_field(BpField::Hits, "bp-hits", "Hit count:", "5: on the 5th hit only · >= 5: from the 5th on · % 5: every 5th."))
+                    .child(text_field(
+                        BpField::Log,
+                        "bp-log",
+                        "Log message:",
+                        "Not empty: print it to the console and go on, without stopping. {expr} is replaced by its value.",
+                    ))
                     .into_any_element()
             }
             Some(BpRow::Class(i, c)) => {
@@ -697,12 +746,9 @@ impl Workspace {
                                 .items_center()
                                 .gap(px(8.))
                                 .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(ui_px(12.))
-                                        .text_color(Theme::text_dim())
-                                        .child("Space: on/off · type: edit · Insert: + exception · Delete: remove · Enter: go to · Esc: close"),
+                                    div().flex_1().min_w_0().text_size(ui_px(12.)).text_color(Theme::text_dim()).child(
+                                        "Space: on/off · type: edit · Tab: next field · Insert: + exception · Delete: remove · Enter: go to · Esc: close",
+                                    ),
                                 )
                                 .child(button("bp-add-class", "+ Exception", false, true).on_click(cx.listener(|this, _, _, cx| this.bp_add_class(cx))))
                                 .child(button("bp-remove", "Remove", false, removable).on_click(cx.listener(move |this, _, _, cx| match cur_rm.clone() {

@@ -373,7 +373,7 @@ impl Workspace {
                 );
                 t.dispatch(Action::Stop, w, cx);
                 t.set_exception_breakpoints(false, true, cx);
-                t.bp_set_condition(&raise, 5, Some("x > 0".into()), cx);
+                t.bp_set_field(&raise, 5, BpField::Condition, "x > 0".into(), cx);
                 let c = t.bp_rows(cx).into_iter().find_map(|r| match r {
                     BpRow::Line(_, 5, b) => Some((b.condition, b.enabled)),
                     _ => None,

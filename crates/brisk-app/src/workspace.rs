@@ -353,6 +353,8 @@ enum Target {
     Place(PathBuf, usize, usize),
     /// Set the edited breakpoint's condition (empty: none).
     BpCondition(String),
+    /// Make the edited breakpoint a logpoint with this message.
+    BpLog(String),
     BpRemove,
 }
 
@@ -1492,6 +1494,9 @@ impl Workspace {
             | A::StepInto
             | A::StepOut
             | A::RunToCursor
+            | A::StepIntoMyCode
+            | A::ForceStepOver
+            | A::ForceRunToCursor
             | A::EvaluateExpression
             | A::PauseProgram
             | A::RerunDebug
@@ -2006,7 +2011,7 @@ impl Workspace {
                         self.navigate_to(lsp_ui::NavPos { path, line, col }, window, cx);
                         self.focus_editor(window, cx);
                     }
-                    Some(t @ (Target::BpCondition(_) | Target::BpRemove)) => self.pick_condition(t, window, cx),
+                    Some(t @ (Target::BpCondition(_) | Target::BpLog(_) | Target::BpRemove)) => self.pick_condition(t, window, cx),
                     Some(Target::Clip(i)) => {
                         self.focus_editor(window, cx);
                         if let (Some(t), Some(ed)) = (crate::editor::clipboard_history().get(i).cloned(), self.active_editor().cloned()) {
@@ -3093,6 +3098,7 @@ impl Workspace {
             Target::NewScratch(_) => ("✎", Theme::text_muted()),
             Target::Place(..) => ("◷", Theme::text_muted()),
             Target::BpCondition(_) | Target::BpRemove => ("●", Theme::breakpoint()),
+            Target::BpLog(_) => ("●", Theme::warning()),
         };
         let branch_target = match &it.target {
             Target::Branch(b) => Some(b.clone()),

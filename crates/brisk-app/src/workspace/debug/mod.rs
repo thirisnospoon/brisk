@@ -39,21 +39,60 @@ mod window;
 pub struct StoredBp {
     pub path: PathBuf,
     pub line: usize,
-    pub condition: Option<String>,
-    pub enabled: bool,
+    pub bp: Breakpoint,
 }
 
 impl StoredBp {
     fn breakpoint(&self) -> Breakpoint {
-        Breakpoint { enabled: self.enabled, ..Breakpoint::new(self.condition.clone()) }
+        Breakpoint { verified: None, ..self.bp.clone() }
     }
 }
 
 /// View Breakpoints (Ctrl+Shift+F8).
 pub struct BpDialog {
     pub sel: usize,
-    /// Typing goes into the condition: Space is a space, Esc / Enter leave the field.
+    /// Typing goes into the field: Space is a space, Esc / Enter leave it.
     pub editing: bool,
+    /// The field of a line breakpoint that typing edits (Tab: the next one).
+    pub field: BpField,
+}
+
+/// The text fields of a line breakpoint in View Breakpoints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BpField {
+    Condition,
+    Log,
+    Hits,
+}
+
+impl BpField {
+    pub fn get(self, b: &Breakpoint) -> String {
+        match self {
+            BpField::Condition => &b.condition,
+            BpField::Log => &b.log,
+            BpField::Hits => &b.hits,
+        }
+        .clone()
+        .unwrap_or_default()
+    }
+
+    pub fn set(self, b: &mut Breakpoint, text: String) {
+        let v = Some(text).filter(|t| !t.trim().is_empty());
+        match self {
+            BpField::Condition => b.condition = v,
+            BpField::Log => b.log = v,
+            BpField::Hits => b.hits = v,
+        }
+    }
+
+    fn next(self, back: bool) -> Self {
+        use BpField as F;
+        match (self, back) {
+            (F::Condition, false) | (F::Hits, true) => F::Log,
+            (F::Log, false) | (F::Condition, true) => F::Hits,
+            (F::Hits, false) | (F::Log, true) => F::Condition,
+        }
+    }
 }
 
 /// A row of View Breakpoints.
@@ -96,6 +135,9 @@ pub struct Session {
     _events: Task<()>,
     /// Run to Cursor: a breakpoint that is not the user's.
     temp: Option<(PathBuf, usize)>,
+    /// Force Step Over / Force Run to Cursor: the user's breakpoints are out of the debugger
+    /// until the next stop.
+    force: bool,
     pub exit_code: Option<i64>,
     /// Attached to a running process: Stop detaches and leaves it running.
     pub attached: bool,
@@ -165,6 +207,8 @@ pub enum DebugEvent {
     Initialized,
     /// This file's breakpoints changed for the debugger (Run to Cursor's temporary one went).
     SendBreakpoints(PathBuf),
+    /// A forced step stopped: every file's breakpoints go back to the debugger.
+    RestoreBreakpoints,
     /// The reply to setBreakpoints for this file: which lines are verified.
     Verified(PathBuf, Vec<Option<usize>>),
     /// Open tables evaluate again in this frame / show that their rows are old.
@@ -258,6 +302,11 @@ impl Workspace {
                 self.debug.update(cx, |d, cx| d.configure(cx));
             }
             DebugEvent::SendBreakpoints(p) => self.send_breakpoints(p, cx),
+            DebugEvent::RestoreBreakpoints => {
+                for (p, _) in self.all_breakpoints(cx) {
+                    self.send_breakpoints(&p, cx);
+                }
+            }
             DebugEvent::Verified(p, verified) => {
                 if let Some(ed) = self.editors().find(|e| e.read(cx).path.as_ref() == Some(p)).cloned() {
                     ed.update(cx, |e, cx| {
@@ -556,11 +605,16 @@ fn load(root: &Path) -> Vec<StoredBp> {
     let Some(list) = v.get(root.to_string_lossy().to_lowercase()).and_then(Value::as_array) else { return Vec::new() };
     list.iter()
         .filter_map(|b| {
+            let text = |k: &str| b.get(k).and_then(Value::as_str).map(str::to_string);
             Some(StoredBp {
                 path: root.join(b.get("path")?.as_str()?),
                 line: b.get("line")?.as_u64()? as usize,
-                condition: b.get("condition").and_then(Value::as_str).map(str::to_string),
-                enabled: b.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                bp: Breakpoint {
+                    log: text("log"),
+                    hits: text("hits"),
+                    enabled: b.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                    ..Breakpoint::new(text("condition"))
+                },
             })
         })
         .collect()

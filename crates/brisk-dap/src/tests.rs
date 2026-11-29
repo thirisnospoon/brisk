@@ -16,11 +16,16 @@ fn python() -> Option<PathBuf> {
 fn breakpoints_json_is_one_based() {
     let v = set_breakpoints_args(
         Path::new("a.py"),
-        &[SourceBreakpoint { line: 2, condition: Some("x > 1".into()) }, SourceBreakpoint { line: 5, condition: None }],
+        &[
+            SourceBreakpoint { line: 2, condition: Some("x > 1".into()), ..Default::default() },
+            SourceBreakpoint { line: 5, log_message: Some("x = {x}".into()), hit_condition: Some(" >= 2".into()), ..Default::default() },
+        ],
     );
     assert_eq!(v["breakpoints"][0]["line"], 3);
     assert_eq!(v["breakpoints"][0]["condition"], "x > 1");
     assert!(v["breakpoints"][1].get("condition").is_none());
+    assert_eq!(v["breakpoints"][1]["logMessage"], "x = {x}");
+    assert_eq!(v["breakpoints"][1]["hitCondition"], ">= 2");
     let back = parse_breakpoints(&json!({"breakpoints": [{"verified": true, "line": 3}, {"verified": false}]}));
     assert_eq!(back, vec![Some(2), None]);
 }
@@ -78,7 +83,7 @@ fn debug_a_script() {
         launch_args(&Launch { python: py.clone(), target: script.to_string_lossy().into(), cwd: dir.clone(), just_my_code: true, ..Default::default() }),
     );
     wait_for("initialized");
-    let bp = block_on(client.request("setBreakpoints", set_breakpoints_args(&script, &[SourceBreakpoint { line: 4, condition: None }]))).unwrap().unwrap();
+    let bp = block_on(client.request("setBreakpoints", set_breakpoints_args(&script, &[SourceBreakpoint { line: 4, ..Default::default() }]))).unwrap().unwrap();
     assert_eq!(parse_breakpoints(&bp), vec![Some(4)]);
     block_on(client.request("setExceptionBreakpoints", json!({"filters": []}))).unwrap().unwrap();
     block_on(client.request("configurationDone", json!({}))).unwrap().unwrap();
@@ -123,4 +128,66 @@ fn python_processes_filter() {
     assert_eq!(p.iter().map(|x| x.0).collect::<Vec<_>>(), [12, 13, 16]);
     assert_eq!(p[0].1, "C:\\Py\\python.exe app.py --x");
     assert_eq!(attach_args(42, true)["processId"], 42);
+}
+
+/// A logpoint prints and goes on; a hit count stops on that hit only (real debugpy).
+#[test]
+fn logpoint_and_hit_count() {
+    let Some(py) = python() else { return };
+    let Ok(cmd) = adapter_command(&py) else { return };
+    let dir = std::env::temp_dir().join(format!("brisk-dap-log-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("loop.py");
+    std::fs::write(&script, "total = 0\nfor i in range(5):\n    total += i\n    marker = i\nprint('done', total)\n").unwrap();
+    let (client, mut events) = Client::start(&cmd.program, &cmd.args, &dir, &[]).expect("adapter");
+    let (etx, erx) = std_mpsc::channel();
+    std::thread::spawn(move || {
+        while let Some(e) = block_on(events.next()) {
+            if etx.send(e).is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = String::new();
+    let mut wait_for = |name: &str| -> Value {
+        loop {
+            match erx.recv_timeout(Duration::from_secs(90)).unwrap_or_else(|_| panic!("timed out waiting for {name}")) {
+                Event::Dap { event, body } if event == "output" => out.push_str(body["output"].as_str().unwrap_or("")),
+                Event::Dap { event, body } if event == name => return body,
+                Event::AdapterExited => panic!("adapter exited waiting for {name}"),
+                _ => {}
+            }
+        }
+    };
+    block_on(client.request("initialize", initialize_args())).unwrap().unwrap();
+    let launch = client.request(
+        "launch",
+        launch_args(&Launch { python: py.clone(), target: script.to_string_lossy().into(), cwd: dir.clone(), just_my_code: true, ..Default::default() }),
+    );
+    wait_for("initialized");
+    let bps = [
+        SourceBreakpoint { line: 2, log_message: Some("i is {i}".into()), ..Default::default() },
+        SourceBreakpoint { line: 3, hit_condition: Some("3".into()), ..Default::default() },
+    ];
+    block_on(client.request("setBreakpoints", set_breakpoints_args(&script, &bps))).unwrap().unwrap();
+    block_on(client.request("setExceptionBreakpoints", json!({"filters": []}))).unwrap().unwrap();
+    block_on(client.request("configurationDone", json!({}))).unwrap().unwrap();
+    block_on(launch).unwrap().unwrap();
+
+    // The only stop: the third time on `marker = i`.
+    let stopped = wait_for("stopped");
+    let thread = stopped["threadId"].as_i64().unwrap();
+    let frames = parse_frames(&block_on(client.request("stackTrace", json!({"threadId": thread}))).unwrap().unwrap());
+    assert_eq!(frames[0].line, 3, "{frames:?}");
+    let (i, _) =
+        parse_evaluate(&block_on(client.request("evaluate", json!({"expression": "i", "frameId": frames[0].id, "context": "repl"}))).unwrap().unwrap());
+    assert_eq!(i, "2");
+    block_on(client.request("continue", json!({"threadId": thread}))).unwrap().unwrap();
+    wait_for("terminated");
+    for k in 0..5 {
+        assert!(out.contains(&format!("i is {k}")), "{out:?}");
+    }
+    assert!(out.contains("done 10"), "{out:?}");
+    let _ = block_on(client.request("disconnect", json!({})));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -32,18 +32,28 @@ impl Workspace {
                 };
                 self.launch_context(ctx, true, window, cx);
             }
-            A::Resume | A::StepOver | A::StepInto | A::StepOut | A::RunToCursor => {
+            A::Resume | A::StepOver | A::StepInto | A::StepIntoMyCode | A::StepOut | A::RunToCursor | A::ForceStepOver | A::ForceRunToCursor => {
                 let Some(thread) = self.debug.read(cx).paused_thread() else {
                     self.status = "The debugger is not paused".into();
                     return true;
                 };
                 let command = match action {
-                    A::StepOver => "next",
-                    A::StepInto => "stepIn",
+                    A::StepOver | A::ForceStepOver => "next",
+                    // debugpy runs with justMyCode: Step Into never enters library code.
+                    A::StepInto | A::StepIntoMyCode => "stepIn",
                     A::StepOut => "stepOut",
                     _ => "continue",
                 };
-                if action == A::RunToCursor {
+                if matches!(action, A::ForceStepOver | A::ForceRunToCursor) {
+                    // The user's breakpoints leave the debugger until the next stop.
+                    if let Some(s) = self.debug.as_mut(cx).session.as_mut() {
+                        s.force = true;
+                    }
+                    for (p, _) in self.all_breakpoints(cx) {
+                        self.send_breakpoints(&p, cx);
+                    }
+                }
+                if matches!(action, A::RunToCursor | A::ForceRunToCursor) {
                     let Some(ed) = self.active_editor().cloned() else { return true };
                     let (path, line) = (ed.read(cx).path.clone(), ed.read(cx).caret_line_col().0);
                     let Some(path) = path else { return true };
@@ -387,7 +397,8 @@ impl DebugModel {
             }
         });
         let attached = req.0 == "attach";
-        self.session = Some(Session { client: client.clone(), name, state: State::Starting, _events: task, temp: None, exit_code: None, attached });
+        self.session =
+            Some(Session { client: client.clone(), name, state: State::Starting, _events: task, temp: None, force: false, exit_code: None, attached });
         cx.spawn(async move |this, cx| {
             let init = client.request("initialize", brisk_dap::initialize_args()).await;
             let err = match init {
@@ -485,10 +496,13 @@ impl DebugModel {
             }
             "stopped" => {
                 let thread = body.get("threadId").and_then(Value::as_i64).unwrap_or(1);
-                let temp = self.session.as_mut().and_then(|s| {
+                let (temp, forced) = self.session.as_mut().map_or((None, false), |s| {
                     s.state = State::Paused(thread);
-                    s.temp.take()
+                    (s.temp.take(), std::mem::take(&mut s.force))
                 });
+                if forced {
+                    cx.emit(DebugEvent::RestoreBreakpoints);
+                }
                 // Run to Cursor reached (or another breakpoint): the temporary one goes.
                 if let Some((p, _)) = temp {
                     cx.emit(DebugEvent::SendBreakpoints(p));

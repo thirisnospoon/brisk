@@ -188,6 +188,9 @@ pub fn pycharm_keymap() -> Keymap {
     k.bind("shift-f8", A::StepOut, None);
     k.bind("f9", A::Resume, None);
     k.bind("alt-f9", A::RunToCursor, None);
+    k.bind("alt-shift-f7", A::StepIntoMyCode, None);
+    k.bind("alt-shift-f8", A::ForceStepOver, None);
+    k.bind("ctrl-alt-f9", A::ForceRunToCursor, None);
     k.bind("alt-f8", A::EvaluateExpression, None);
 
     // --- Git ----------------------------------------------------------------
