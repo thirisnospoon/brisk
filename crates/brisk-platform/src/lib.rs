@@ -14,3 +14,4 @@ pub mod python;
 pub mod screen;
 pub mod secrets;
 pub mod shell;
+pub mod spell;

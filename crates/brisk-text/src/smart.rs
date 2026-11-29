@@ -145,6 +145,60 @@ fn partners(kw: &str) -> &'static [&'static str] {
     }
 }
 
+/// The parameter names of a `def` header (without `self`, `cls`, `*` and `/`, stars
+/// stripped) and, when it has a return annotation, whether that is something other than
+/// `None`.
+pub(crate) fn signature(header: &str) -> (Vec<String>, Option<bool>) {
+    let Some(open) = header.find('(') else { return (Vec::new(), None) };
+    let mut depth = 0usize;
+    let mut close = None;
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for (i, c) in header[open..].char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            cur.push(c);
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                cur.push(c);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                if depth > 1 {
+                    cur.push(c);
+                }
+            }
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    close = Some(open + i);
+                    break;
+                }
+                cur.push(c);
+            }
+            ',' if depth == 1 => parts.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    let names = parts
+        .iter()
+        .map(|p| p.split(['=', ':']).next().unwrap_or("").trim().trim_start_matches('*').trim().to_string())
+        .filter(|n| !n.is_empty() && n != "self" && n != "cls" && n.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .collect();
+    let ret = close.and_then(|c| {
+        let a = header[c + 1..].split_once("->")?.1;
+        Some(a.trim().trim_end_matches(':').trim() != "None")
+    });
+    (names, ret)
+}
+
 fn first_word(t: &str) -> &str {
     let t = t.trim_start();
     let end = t.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(t.len());
@@ -165,17 +219,20 @@ impl Buffer {
         let sc = scan(&before);
         let trimmed = before.trim_end();
 
-        // `"""|"""`: the docstring's own line between the quotes.
+        // `"""|"""`: the docstring's own line between the quotes, with PyCharm's stub
+        // (`:param a:`, `:return:`) when it opens a function's body.
         for q in ["\"\"\"", "'''"] {
             if trimmed.ends_with(q) && after.starts_with(q) && sc.triple {
-                let ins = format!("\n{base}\n{base}");
+                let stub = self.docstring_stub(line, &base);
+                let ins = format!("\n{base}{stub}\n{base}");
                 return Some((ins, base.chars().count() + 1));
             }
         }
         // `"""|` opening a docstring right under `def` / `class`: close it, like PyCharm's stub.
         for q in ["\"\"\"", "'''"] {
             if sc.triple && trimmed.trim_start() == q && after.trim().is_empty() && !self.closed_below(line, q, base.chars().count()) {
-                let ins = format!("\n{base}\n{base}{q}");
+                let stub = self.docstring_stub(line, &base);
+                let ins = format!("\n{base}{stub}\n{base}{q}");
                 return Some((ins, base.chars().count() + 1));
             }
         }
@@ -215,6 +272,81 @@ impl Buffer {
             return Some((ins.clone(), ins.chars().count()));
         }
         None
+    }
+
+    /// The reST stub of a docstring opened on `line` right under a `def`: a blank line, then
+    /// `:param x:` for each parameter and `:return:` when the function returns a value
+    /// (a `return x` in its body or a return annotation other than `None`). Empty under a
+    /// class, for a function with neither, or anywhere else.
+    fn docstring_stub(&self, line: usize, base: &str) -> String {
+        if line == 0 || !self.line(line).trim_start().starts_with(['"', '\'']) {
+            return String::new();
+        }
+        // The header: from `def` down to the line ending with `:` right above.
+        let indent = base.chars().count();
+        let mut header = Vec::new();
+        let mut l = line;
+        let found = loop {
+            if l == 0 || header.len() > 30 {
+                break false;
+            }
+            l -= 1;
+            let t = self.line(l);
+            let ws = t.chars().take_while(|c| c.is_whitespace()).count();
+            let s = t.trim_start();
+            let def = ws < indent && (s.starts_with("def ") || s.starts_with("async def "));
+            header.push(t);
+            if def {
+                break true;
+            }
+        };
+        if !found || !header[0].split('#').next().unwrap_or("").trim_end().ends_with(':') {
+            return String::new();
+        }
+        header.reverse();
+        let (params, annotated) = signature(&header.join("\n"));
+        let returns = annotated.unwrap_or_else(|| self.returns_value(line + 1, indent));
+        if params.is_empty() && !returns {
+            return String::new();
+        }
+        let mut out = format!("\n{base}");
+        for p in params {
+            out.push_str(&format!("\n{base}:param {p}: "));
+        }
+        if returns {
+            out.push_str(&format!("\n{base}:return: "));
+        }
+        out
+    }
+
+    /// Whether the body starting at `from` (lines indented at least `indent`) has a
+    /// `return value`, outside nested functions and classes.
+    fn returns_value(&self, from: usize, indent: usize) -> bool {
+        let mut nested: Option<usize> = None;
+        for k in from..self.len_lines() {
+            let t = self.line(k);
+            if t.trim().is_empty() {
+                continue;
+            }
+            let ws = t.chars().take_while(|c| c.is_whitespace()).count();
+            if ws < indent {
+                break;
+            }
+            if nested.is_some_and(|n| ws > n) {
+                continue;
+            }
+            nested = None;
+            let s = t.trim_start();
+            if s.starts_with("def ") || s.starts_with("async def ") || s.starts_with("class ") {
+                nested = Some(ws);
+            } else if let Some(r) = s.strip_prefix("return") {
+                let v = r.split('#').next().unwrap_or("").trim();
+                if r.starts_with([' ', '(', '[', '{', '"', '\'']) && !v.is_empty() && v != "None" {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Whether a triple quote `q` turns up below `line` before the block (lines indented at

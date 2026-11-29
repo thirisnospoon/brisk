@@ -412,6 +412,26 @@ fn python_enter_rules() {
     let mut b = py("def f():\n    \"\"\"\nx = 1", 16);
     b.newline();
     assert_eq!(caret_marked(&b), "def f():\n    \"\"\"\n    |\n    \"\"\"\nx = 1");
+    // Under a function with parameters or a returned value: PyCharm's reST stub.
+    let mut b = py("def f(self, a: int = 1, *args, b=(1, 2), **kw) -> str:\n    ", 59);
+    for c in "\"\"\"".chars() {
+        b.type_char(c);
+    }
+    b.newline();
+    assert_eq!(
+        caret_marked(&b),
+        "def f(self, a: int = 1, *args, b=(1, 2), **kw) -> str:\n    \"\"\"\n    |\n    \n    :param a: \n    :param args: \n    :param b: \n    :param kw: \n    :return: \n    \"\"\""
+    );
+    let mut b = py("def g(\n    x,\n):\n    \"\"\"\n    if x:\n        return x * 2\n", 24);
+    b.newline();
+    assert_eq!(caret_marked(&b), "def g(\n    x,\n):\n    \"\"\"\n    |\n    \n    :param x: \n    :return: \n    \"\"\"\n    if x:\n        return x * 2\n");
+    // `-> None` (no `:return:`), a class (no stub).
+    let mut b = py("def h(y) -> None:\n    \"\"\"\n", 25);
+    b.newline();
+    assert_eq!(caret_marked(&b), "def h(y) -> None:\n    \"\"\"\n    |\n    \n    :param y: \n    \"\"\"\n");
+    let mut b = py("class C:\n    \"\"\"\n", 16);
+    b.newline();
+    assert_eq!(caret_marked(&b), "class C:\n    \"\"\"\n    |\n    \"\"\"\n");
     // Inside a string: two literals, a backslash outside brackets.
     let mut b = py("s = 'abcdef'", 8);
     b.newline();
@@ -502,7 +522,7 @@ fn set_text_keeps_marks_on_unchanged_lines() {
 
 #[test]
 fn set_text_char_refinement_round_trips() {
-    for (a, z) in [("", "x\n"), ("abc", ""), ("é1\nb\n", "é2\nb\nc"), ("a\nb\nc", "c\nb\na\n"), ("x = 1\n", "x  =  1\n")] {
+    for (a, z) in [("", "x\n"), ("abc", ""), ("Ã©1\nb\n", "Ã©2\nb\nc"), ("a\nb\nc", "c\nb\na\n"), ("x = 1\n", "x  =  1\n")] {
         let mut b = buf(a);
         b.set_text(z);
         assert_eq!(b.text(), z);

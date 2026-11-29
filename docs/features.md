@@ -94,7 +94,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - `Ctrl+Shift+Enter` Complete Current Statement: in Python it closes the line's open string and brackets, adds the `:` of a block statement (`def area(self` → `def area(self):`, `else` → `else:`) and starts the next line, indented after the `:`. In other files it starts a new line. One undo step.
 - Join Lines understands Python: `if x:` + `y = 1` becomes `if x: y = 1`, adjacent string literals merge (`('abc'` + `'def')` → `('abcdef')`), and lines ending in a `\` continuation join too. It works with several carets.
 - `Ctrl+/` adds `#` in Python, TOML and YAML, `//` in JSON and JS. In CSS, HTML and Markdown each line is wrapped in `/* */` or `<!-- -->`. `Ctrl+Shift+/` puts a block comment around the selection. On an empty line `Ctrl+/` inserts `# ` and puts the caret after it.
-- Auto-closing brackets and quotes, smart `Enter` (indent after `:`), smart `Backspace` through indentation. Typing `"""` and `Enter` opens a docstring, `else:` dedents to its `if`, `Enter` inside a call or a string continues it correctly. A pasted block is re-indented to the paste position.
+- Auto-closing brackets and quotes, smart `Enter` (indent after `:`), smart `Backspace` through indentation. Typing `"""` and `Enter` opens a docstring (in a function: a stub with `:param x:` lines and `:return:` when the function returns a value), `else:` dedents to its `if`, `Enter` inside a call or a string continues it correctly. A pasted block is re-indented to the paste position.
 - Copy or cut without a selection takes the whole line. Pasting a whole line inserts it above the current one.
 - Copy and paste work per caret with multiple carets. Column Selection Mode: `Alt+Shift+Insert`, then `Shift+Arrow`.
 - `Ctrl, Ctrl+↑/↓` (hold the second `Ctrl`) clones the caret up or down.
@@ -221,6 +221,13 @@ Next to ruff's fixes, `Alt+Enter` offers PyCharm's intentions. Without ty only t
 - Convert to f-string literal for `'…'.format(…)` and `'…' % (…)`. Not offered when an argument cannot go inside the braces before Python 3.12.
 - Invert 'if' condition for an `if` with an `else` (`==` ↔ `!=`, `in` ↔ `not in`, `not x` → `x`).
 - Split into 2 'if' statements for `if a and b`, and Merge nested 'if's for an `if` directly inside another without an `else`.
+
+### Spelling
+
+- Words in comments, strings and docstrings (and in whole Markdown, `.txt` and `.rst` files) are checked with the system's spell checker, in English and the Windows display language, so Brisk ships no dictionary. A typo gets a green wavy underline. It is not counted as a problem and `F2` skips it.
+- Code is never checked, and neither are words that look like code (`snake_case`, `camelCase`, `ALL_CAPS`, paths, URLs, words with digits) or words the file also uses as names.
+- `Alt+Enter` on a typo offers the checker's suggestions (Typo: Change to '…') and Save to dictionary, which adds the word to `dictionary.txt` in the settings folder for every project.
+- Settings → Editor › Natural Languages → Check spelling turns it off. On Linux and macOS nothing is checked yet.
 
 ### Without ty
 

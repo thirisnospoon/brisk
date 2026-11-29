@@ -56,6 +56,8 @@ pub(super) enum Intent {
     BiomeFixAll,
     /// Go to Test's Create New Test…: the module, and the function or class (`true`) to test.
     CreateTest(PathBuf, Option<(String, bool)>),
+    /// A typo's Save to dictionary (the word, lowercased).
+    SaveWord(String),
 }
 
 /// ty's action titles the way PyCharm words them: "import collections.defaultdict" ->
@@ -222,6 +224,7 @@ fn icon(s: Severity) -> (&'static str, gpui::Hsla) {
         Severity::Error => ("✗", Theme::error()),
         Severity::Warning => ("⚠", gpui::rgb(0xc9a032).into()),
         Severity::Unused => ("⚠", Theme::text_muted()),
+        Severity::Typo => ("✎", Theme::typo()),
     }
 }
 
@@ -262,7 +265,8 @@ impl Workspace {
         self.push_coverage(ed, cx);
         cx.observe(ed, |this: &mut Self, ed, cx| {
             let v = ed.read(cx).buffer.version();
-            let checked = ed.read(cx).is_python() || ed.read(cx).path.as_deref().is_some_and(|p| super::ts_ui::is_ts_path(p) || this.biome_wanted(p));
+            let checked = ed.read(cx).is_python()
+                || ed.read(cx).path.as_deref().is_some_and(|p| super::ts_ui::is_ts_path(p) || this.biome_wanted(p) || super::spell_ui::spell_wanted(p));
             if ed.read(cx).lint_sent != v && checked {
                 this.schedule_lint(ed.clone(), LINT_DELAY, cx);
             }
@@ -317,6 +321,7 @@ impl Workspace {
                 }
                 let path = ed.read(cx).path.clone()?;
                 let (v, t) = ed.update(cx, |e, _| e.take_lint_request())?;
+                this.spell_check(ed.clone(), v, &t, cx);
                 if ed.read(cx).is_python() || super::ts_ui::is_ts_path(&path) {
                     this.ty_check(ed.clone(), path.clone(), v, &t, cx);
                 }
@@ -676,6 +681,10 @@ impl Workspace {
     // --- Alt+Enter, F2 ------------------------------------------------------------
 
     pub(super) fn show_intentions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typos = self.focused_editor(window, cx).map(|ed| self.typo_items(&ed, cx)).unwrap_or_default();
+        if !typos.is_empty() && !self.focused_editor(window, cx).is_some_and(|e| e.read(cx).is_python()) {
+            return self.open_intentions(&[], Vec::new(), typos, Vec::new());
+        }
         if let Some(ed) = self.focused_editor(window, cx).filter(|e| e.read(cx).path.as_deref().is_some_and(|p| self.biome_wanted(p))) {
             return self.show_biome_intentions(ed, window, cx);
         }
@@ -690,9 +699,11 @@ impl Workspace {
             let same: Vec<Diagnostic> =
                 e.diagnostics.iter().filter(|d| !p.contains(d) && p.iter().any(|q| d.start <= q.end && q.start <= d.end)).cloned().collect();
             p.extend(same);
+            p.retain(|d| d.severity != brisk_lint::Severity::Typo);
             p
         };
-        let (front, back, hint) = self.syntax_intentions(&ed, &probs, cx);
+        let (mut front, back, hint) = self.syntax_intentions(&ed, &probs, cx);
+        front.splice(0..0, typos);
         let hint = hint.and_then(|h| self.ty_at_caret(&ed, cx).map(|(ty, path, _)| (h, ty, path)));
         if probs.is_empty() && front.is_empty() && back.is_empty() && hint.is_none() {
             self.status = "No context actions available here".into();
@@ -981,6 +992,7 @@ impl Workspace {
             }
             Intent::BiomeFixAll => self.biome_fix_all(ed, false, cx),
             Intent::CreateTest(src, sym) => self.create_test(src, sym, window, cx),
+            Intent::SaveWord(w) => self.save_word(w, cx),
             Intent::FixAll | Intent::FixAllOfCode(_) => {
                 let only = match &intent {
                     Intent::FixAllOfCode(c) => Some(c.clone()),

@@ -832,6 +832,29 @@ pub struct OutlineItem {
     pub end_line: usize,
 }
 
+/// The byte ranges of prose in a tree: comments and the text of string literals (not the
+/// quotes, not f-string replacement fields), in document order. What spell checking reads.
+pub fn prose_ranges(tree: &Tree) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut c = tree.walk();
+    'walk: loop {
+        let n = c.node();
+        let k = n.kind();
+        let prose = k.contains("comment") || matches!(k, "string_content" | "string_fragment" | "string_value");
+        if prose {
+            out.push(n.byte_range());
+        } else if c.goto_first_child() {
+            continue;
+        }
+        while !c.goto_next_sibling() {
+            if !c.goto_parent() {
+                break 'walk;
+            }
+        }
+    }
+    out
+}
+
 /// [`SyntaxTree::identifier_at`] on a copy of the tree.
 pub fn identifier_at_of(tree: &Tree, byte: usize) -> Option<Range<usize>> {
     let leaf = tree.root_node().descendant_for_byte_range(byte, byte)?;
@@ -1558,5 +1581,19 @@ class C:
         let mut full = SyntaxTree::new(Lang::Python);
         full.parse(&text);
         assert_eq!(inc.tree().unwrap().root_node().to_sexp(), full.tree().unwrap().root_node().to_sexp());
+    }
+}
+
+#[cfg(test)]
+mod prose_tests {
+    use super::*;
+
+    #[test]
+    fn comments_and_string_text() {
+        let src = "# a comment\nx = \"some text\"  # tail\ny = f\"hi {name} there\"\n";
+        let mut t = SyntaxTree::new(Lang::Python);
+        t.parse(src);
+        let got: Vec<&str> = prose_ranges(t.tree().unwrap()).into_iter().map(|r| &src[r]).collect();
+        assert_eq!(got, vec!["# a comment", "some text", "# tail", "hi ", " there"]);
     }
 }

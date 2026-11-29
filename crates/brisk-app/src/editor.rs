@@ -163,7 +163,7 @@ pub struct Editor {
     /// ruff and ty problems merged, sorted by position, for buffer version `diag_version`.
     pub diagnostics: Vec<Diagnostic>,
     /// Each checker's latest results (ruff, ty).
-    by_source: [Vec<Diagnostic>; 3],
+    by_source: [Vec<Diagnostic>; 4],
     pub diag_version: u64,
     /// The buffer version last handed to ruff (the workspace schedules checks).
     pub lint_sent: u64,
@@ -236,6 +236,8 @@ pub enum DiagSource {
     Ruff = 0,
     Ty = 1,
     Biome = 2,
+    /// Misspelled words (workspace/spell_ui.rs).
+    Spell = 3,
 }
 
 /// Events for the workspace.
@@ -279,6 +281,7 @@ fn severity_color(s: Severity) -> gpui::Hsla {
         Severity::Error => Theme::error(),
         Severity::Warning => Theme::warning_wave(),
         Severity::Unused => Theme::unused(),
+        Severity::Typo => Theme::typo(),
     }
 }
 
@@ -386,7 +389,7 @@ impl Editor {
             vcs_version: u64::MAX,
             show_gutter: true,
             diagnostics: Vec::new(),
-            by_source: [Vec::new(), Vec::new(), Vec::new()],
+            by_source: Default::default(),
             diag_version: u64::MAX,
             lint_sent: u64::MAX,
             hover: None,
@@ -487,7 +490,7 @@ impl Editor {
             vcs_version: u64::MAX,
             show_gutter: false,
             diagnostics: Vec::new(),
-            by_source: [Vec::new(), Vec::new(), Vec::new()],
+            by_source: Default::default(),
             diag_version: u64::MAX,
             lint_sent: u64::MAX,
             hover: None,
@@ -698,7 +701,15 @@ impl Editor {
             .and_then(|p| p.extension())
             .and_then(|e| e.to_str())
             .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs"));
-        if !(self.is_python() || ts) || self.lint_sent == v {
+        // Markdown and text: for the spell check only.
+        let prose = brisk_settings::spell_check()
+            && self
+                .path
+                .as_deref()
+                .and_then(|p| p.extension())
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt" | "rst"));
+        if !(self.is_python() || ts || prose) || self.lint_sent == v {
             return None;
         }
         self.lint_sent = v;
@@ -706,6 +717,11 @@ impl Editor {
     }
 
     /// Results for `version`; ignored if the text changed meanwhile (a newer check follows).
+    /// A copy of the current syntax tree (cheap: shared), unless it is behind the text.
+    pub fn tree_copy(&self) -> Option<brisk_syntax::Tree> {
+        self.syntax.as_ref().filter(|s| !s.is_stale()).and_then(|s| s.tree().cloned())
+    }
+
     pub fn set_diagnostics(&mut self, source: DiagSource, version: u64, diags: Vec<Diagnostic>) -> bool {
         if version != self.buffer.version() {
             return false;
@@ -717,6 +733,7 @@ impl Editor {
         let mut all = ruff.clone();
         all.extend(self.by_source[1].iter().filter(|t| !ruff.iter().any(|r| r.start == t.start && r.end == t.end && r.severity <= t.severity)).cloned());
         all.extend(self.by_source[2].iter().cloned());
+        all.extend(self.by_source[3].iter().cloned());
         all.sort_by_key(|d| (d.start, d.severity));
         self.diagnostics = all;
         self.diag_version = version;
@@ -726,10 +743,11 @@ impl Editor {
         true
     }
 
-    /// (errors, warnings including weak ones).
+    /// (errors, warnings including weak ones); typos are not counted.
     pub fn problem_counts(&self) -> (usize, usize) {
         let e = self.diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
-        (e, self.diagnostics.len() - e)
+        let typos = self.diagnostics.iter().filter(|d| d.severity == Severity::Typo).count();
+        (e, self.diagnostics.len() - e - typos)
     }
 
     fn pos_of(&self, p: brisk_lint::Pos) -> usize {
@@ -773,8 +791,13 @@ impl Editor {
     /// priority problems only" when there are any). Shows its tooltip at the caret.
     pub fn goto_problem(&mut self, forward: bool, cx: &mut Context<Self>) -> Option<String> {
         let any_err = self.diagnostics.iter().any(|d| d.severity == Severity::Error);
-        let cands: Vec<(usize, usize)> =
-            self.diagnostics.iter().enumerate().filter(|(_, d)| !any_err || d.severity == Severity::Error).map(|(i, d)| (self.pos_of(d.start), i)).collect();
+        let cands: Vec<(usize, usize)> = self
+            .diagnostics
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| if any_err { d.severity == Severity::Error } else { d.severity != Severity::Typo })
+            .map(|(i, d)| (self.pos_of(d.start), i))
+            .collect();
         if cands.is_empty() {
             return None;
         }

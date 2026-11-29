@@ -53,6 +53,7 @@ mod scratch_ui;
 mod settings_ui;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod spell_ui;
 mod splitter_ui;
 mod status_ui;
 mod tabs_ui;
@@ -381,6 +382,7 @@ pub struct Workspace {
     /// What the open interpreter popup lists (taken when it opened).
     env_view: python_env::EnvView,
     problems: problems_ui::Problems,
+    spell: spell_ui::Spell,
     lsp: lsp_ui::Lsp,
     nav: lsp_ui::Nav,
     places: places_ui::Places,
@@ -639,6 +641,7 @@ impl Workspace {
             env,
             env_view: Default::default(),
             problems: problems_ui::Problems::new(cx),
+            spell: Default::default(),
             lsp: lsp_ui::Lsp::new(),
             nav: lsp_ui::Nav::default(),
             places: places_ui::Places::default(),

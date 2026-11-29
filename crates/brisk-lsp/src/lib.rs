@@ -574,7 +574,7 @@ fn lsp_diagnostic(d: &Diagnostic) -> Value {
     let severity = match d.severity {
         Severity::Error => 1,
         Severity::Warning => 2,
-        Severity::Unused => 4,
+        Severity::Unused | Severity::Typo => 4,
     };
     json!({"range": {"start": lsp_pos(d.start), "end": lsp_pos(d.end)}, "code": d.code, "message": d.message, "severity": severity, "source": "ty"})
 }

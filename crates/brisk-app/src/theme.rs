@@ -259,6 +259,10 @@ impl Theme {
     pub fn warning_wave() -> Hsla {
         ui("warning_wave", 0xc9a032, 0xc98a00)
     }
+    /// A misspelled word's wave (PyCharm's typo green).
+    pub fn typo() -> Hsla {
+        ui("typo", 0x5f9e5f, 0x3f8f3f)
+    }
     /// Unused code ("Unused symbol": the text greyed out).
     pub fn unused() -> Hsla {
         ui("unused", 0x6f737a, 0x8c8c8c)

@@ -59,6 +59,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// JavaScript: lint and format with Biome also in projects without `biome.json`.
     pub biome_everywhere: bool,
+    /// Editor: underline misspelled words in comments and strings.
+    pub spell_check: bool,
 }
 
 /// PyCharm's default for "Soft-wrap these files".
@@ -92,6 +94,7 @@ impl Default for Settings {
             animations: true,
             check_updates: true,
             biome_everywhere: false,
+            spell_check: true,
         }
     }
 }
@@ -99,6 +102,7 @@ impl Default for Settings {
 static LIGHT: AtomicBool = AtomicBool::new(false);
 static INLAY_HINTS: AtomicBool = AtomicBool::new(true);
 static BIOME_EVERYWHERE: AtomicBool = AtomicBool::new(false);
+static SPELL_CHECK: AtomicBool = AtomicBool::new(true);
 static ISLANDS: AtomicBool = AtomicBool::new(false);
 static TAB_LIMIT: AtomicU32 = AtomicU32::new(DEFAULT_TAB_LIMIT);
 static TAB_ROWS: AtomicBool = AtomicBool::new(false);
@@ -204,6 +208,7 @@ fn read(p: &Path) -> Settings {
             s.animations = flag("animations").unwrap_or(s.animations);
             s.check_updates = flag("check_updates").unwrap_or(s.check_updates);
             s.biome_everywhere = flag("biome_everywhere").unwrap_or(s.biome_everywhere);
+            s.spell_check = flag("spell_check").unwrap_or(s.spell_check);
             if let Some(t) = v.get("soft_wrap_files").and_then(|t| t.as_str()) {
                 s.soft_wrap_files = t.to_string();
             }
@@ -229,6 +234,7 @@ pub fn apply(s: &Settings) {
     LIGHT.store(s.light, Ordering::Relaxed);
     INLAY_HINTS.store(s.inlay_hints, Ordering::Relaxed);
     BIOME_EVERYWHERE.store(s.biome_everywhere, Ordering::Relaxed);
+    SPELL_CHECK.store(s.spell_check, Ordering::Relaxed);
     ISLANDS.store(s.islands, Ordering::Relaxed);
     TAB_LIMIT.store(s.tab_limit.clamp(1, 100), Ordering::Relaxed);
     TAB_ROWS.store(s.tab_rows, Ordering::Relaxed);
@@ -304,6 +310,7 @@ fn to_json(s: &Settings) -> serde_json::Value {
         "animations": s.animations,
         "check_updates": s.check_updates,
         "biome_everywhere": s.biome_everywhere,
+        "spell_check": s.spell_check,
         "soft_wrap_files": s.soft_wrap_files,
         "soft_wrap_indent": s.soft_wrap_indent,
         "soft_wrap_extra_indent": s.soft_wrap_extra_indent,
@@ -414,6 +421,11 @@ pub fn biome_everywhere() -> bool {
     BIOME_EVERYWHERE.load(Ordering::Relaxed)
 }
 
+/// Underline misspelled words in comments and strings.
+pub fn spell_check() -> bool {
+    SPELL_CHECK.load(Ordering::Relaxed)
+}
+
 pub fn inlay_hints() -> bool {
     INLAY_HINTS.load(Ordering::Relaxed)
 }
@@ -514,6 +526,7 @@ mod tests {
             animations: false,
             check_updates: false,
             biome_everywhere: true,
+            spell_check: false,
         }
     }
 
@@ -557,6 +570,7 @@ mod tests {
             "animations": true,
             "check_updates": true,
             "biome_everywhere": false,
+            "spell_check": true,
             "soft_wrap_files": "*.md; *.txt; *.rst; *.adoc",
             "soft_wrap_indent": true,
             "soft_wrap_extra_indent": 0,

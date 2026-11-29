@@ -16,6 +16,8 @@ pub enum Severity {
     Warning,
     /// Greyed-out text: unused imports and variables.
     Unused,
+    /// Green wavy underline: a misspelled word in a comment or string.
+    Typo,
 }
 
 /// A position: 0-based line and 0-based column in characters (Unicode scalar values, the

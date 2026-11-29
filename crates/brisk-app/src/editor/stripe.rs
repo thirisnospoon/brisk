@@ -139,6 +139,8 @@ impl Editor {
                 // Unused code is greyed out in the text; PyCharm marks it in the stripe as a
                 // weak warning.
                 Severity::Unused => Kind::Warning,
+                // Typos stay in the text only.
+                Severity::Typo => continue,
             };
             let r = row(self, d.start.line);
             marks.push(Mark { kind, rows: (r, r + 1.0), line: d.start.line, col: d.start.col, tip: d.title() });
