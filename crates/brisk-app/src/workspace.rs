@@ -32,6 +32,7 @@ mod before_launch_ui;
 mod biome_ui;
 mod coverage_ui;
 mod generate_ui;
+mod goto_test_ui;
 mod hierarchy_ui;
 mod history_ui;
 mod install_offer_ui;
@@ -1428,6 +1429,7 @@ impl Workspace {
             A::ToggleTodoWindow => self.toggle_todo_window(window, cx),
             A::ToggleEndpointsWindow => self.toggle_endpoints_window(window, cx),
             A::GotoRelated => self.goto_related(window, cx),
+            A::GotoTest => self.goto_test(window, cx),
             A::ToggleCoverageWindow => self.toggle_coverage_window(window, cx),
             A::RunWithCoverage => self.run_with_coverage(window, cx),
             A::Profile => self.profile_run(window, cx),

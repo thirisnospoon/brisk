@@ -27,6 +27,7 @@ pub use scope::siblings as scope_siblings;
 pub use select::{clipboard_history, remember_clip};
 mod big;
 mod column;
+mod complete_statement;
 mod disk;
 pub(crate) mod doc_view;
 mod extract;
@@ -1018,6 +1019,10 @@ impl Editor {
             A::EditorTab if !self.completion_open() && self.html_like() && self.expand_emmet(cx) => return true,
             A::CommentBlock if !self.is_field => {
                 self.toggle_block_comment(cx);
+                return true;
+            }
+            A::CompleteStatement if !self.is_field => {
+                self.complete_statement(cx);
                 return true;
             }
             A::CommentLine if !self.is_field && self.toggle_line_block_comment(cx) => return true,

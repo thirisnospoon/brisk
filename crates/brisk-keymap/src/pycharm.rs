@@ -24,6 +24,7 @@ pub fn pycharm_keymap() -> Keymap {
     k.bind("ctrl-u", A::GotoSuperMethod, ED);
     k.bind("ctrl-alt-home", A::GotoRelated, ED);
     k.bind("ctrl-h", A::TypeHierarchy, ED);
+    k.bind("ctrl-shift-t", A::GotoTest, ED);
     k.bind("ctrl-alt-h", A::CallHierarchy, ED);
     k.bind("ctrl-alt-left", A::NavigateBack, None);
     k.bind("ctrl-alt-right", A::NavigateForward, None);

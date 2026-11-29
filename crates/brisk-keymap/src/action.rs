@@ -51,6 +51,7 @@ actions! {
     GotoSuperMethod => "Go to Super Method", "Navigate";
     GotoRelated => "Go to Related Symbol", "Navigate";
     TypeHierarchy => "Type Hierarchy", "Navigate";
+    GotoTest => "Go to Test", "Navigate";
     CallHierarchy => "Call Hierarchy", "Navigate";
     NavigateBack => "Back", "Navigate";
     NavigateForward => "Forward", "Navigate";

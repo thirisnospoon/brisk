@@ -54,6 +54,8 @@ pub(super) enum Intent {
     Lsp(String, Vec<brisk_lsp::FileEdits>),
     /// Biome's safe fixes for the whole file.
     BiomeFixAll,
+    /// Go to Test's Create New Test…: the module, and the function or class (`true`) to test.
+    CreateTest(PathBuf, Option<(String, bool)>),
 }
 
 /// ty's action titles the way PyCharm words them: "import collections.defaultdict" ->
@@ -978,6 +980,7 @@ impl Workspace {
                 }
             }
             Intent::BiomeFixAll => self.biome_fix_all(ed, false, cx),
+            Intent::CreateTest(src, sym) => self.create_test(src, sym, window, cx),
             Intent::FixAll | Intent::FixAllOfCode(_) => {
                 let only = match &intent {
                     Intent::FixAllOfCode(c) => Some(c.clone()),
