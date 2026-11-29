@@ -370,6 +370,8 @@ impl Workspace {
             | A::SmartCompletion
             | A::FindUsages
             | A::ShowUsages
+            | A::GotoImplementation
+            | A::GotoSuperMethod
             | A::Rename => {}
             _ => return false,
         }
@@ -402,6 +404,8 @@ impl Workspace {
             A::CodeCompletion | A::SmartCompletion => self.complete(ed, true, cx),
             A::FindUsages | A::ShowUsages => self.find_usages(ed, None, window, cx),
             A::Rename => self.start_rename(ed, window, cx),
+            A::GotoImplementation => self.goto_implementation(ed, window, cx),
+            A::GotoSuperMethod => self.goto_super(ed, window, cx),
             _ => {}
         }
         true

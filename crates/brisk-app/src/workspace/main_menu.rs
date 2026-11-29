@@ -10,15 +10,7 @@ use std::rc::Rc;
 
 /// Actions with a PyCharm shortcut but no implementation yet: listed, greyed out, so the
 /// menu does not offer what only answers "not implemented yet".
-const NOT_YET: &[Action] = &[
-    Action::GotoImplementation,
-    Action::GotoSuperMethod,
-    Action::CompleteStatement,
-    Action::RefactorThis,
-    Action::ChangeSignature,
-    Action::Move,
-    Action::SafeDelete,
-];
+const NOT_YET: &[Action] = &[Action::CompleteStatement, Action::RefactorThis, Action::ChangeSignature, Action::Move, Action::SafeDelete];
 
 impl Workspace {
     pub(super) fn main_menu_entries(&self) -> Vec<Entry> {

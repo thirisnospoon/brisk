@@ -32,6 +32,7 @@ mod before_launch_ui;
 mod biome_ui;
 mod coverage_ui;
 mod generate_ui;
+mod hierarchy_ui;
 mod history_ui;
 mod install_offer_ui;
 mod local_refs;

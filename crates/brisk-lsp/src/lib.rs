@@ -978,6 +978,85 @@ impl Server {
         params["newName"] = json!(new_name);
         self.call("textDocument/rename", params, parse_workspace_edit)
     }
+
+    /// Ctrl+Alt+B: the implementations of a class (itself and its subclasses) or a method
+    /// (its overrides).
+    pub fn implementation(&self, path: &Path, p: Pos) -> impl Future<Output = Result<Vec<Location>, String>> + Send + 'static {
+        self.call("textDocument/implementation", at(path, p), parse_locations)
+    }
+
+    /// The function or method at `p`, for the call hierarchy.
+    pub fn prepare_call_hierarchy(&self, path: &Path, p: Pos) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
+        self.call("textDocument/prepareCallHierarchy", at(path, p), parse_hier_items)
+    }
+
+    /// Who calls `item` (`incoming`), or what it calls.
+    pub fn calls(&self, item: &HierItem, incoming: bool) -> impl Future<Output = Result<Vec<Call>, String>> + Send + 'static {
+        let (method, end) = if incoming { ("callHierarchy/incomingCalls", "from") } else { ("callHierarchy/outgoingCalls", "to") };
+        let uri = path_to_uri(&item.path);
+        self.call_in(uri, method, json!({"item": item.raw}), move |v| {
+            let calls = v.as_array().map(|a| a.as_slice()).unwrap_or_default();
+            calls
+                .iter()
+                .filter_map(|c| {
+                    let item = hier_item(&c[end])?;
+                    let sites = c["fromRanges"].as_array().map(|r| r.iter().map(|r| pos(&r["start"])).collect()).unwrap_or_default();
+                    Some(Call { item, sites })
+                })
+                .collect()
+        })
+    }
+
+    /// The class at `p`, for the type hierarchy.
+    pub fn prepare_type_hierarchy(&self, path: &Path, p: Pos) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
+        self.call("textDocument/prepareTypeHierarchy", at(path, p), parse_hier_items)
+    }
+
+    /// The direct base classes of `item` (`supertypes`), or its direct subclasses.
+    pub fn types(&self, item: &HierItem, supertypes: bool) -> impl Future<Output = Result<Vec<HierItem>, String>> + Send + 'static {
+        let method = if supertypes { "typeHierarchy/supertypes" } else { "typeHierarchy/subtypes" };
+        self.call_in(path_to_uri(&item.path), method, json!({"item": item.raw}), parse_hier_items)
+    }
+}
+
+/// A function, method or class of a call or type hierarchy: where it is, and the server's
+/// own item to ask about it again.
+#[derive(Clone, Debug)]
+pub struct HierItem {
+    pub name: String,
+    /// The module (`pkg.mod`) for ty.
+    pub detail: String,
+    /// LSP's SymbolKind: 5 class, 6 method, 12 function.
+    pub kind: u64,
+    pub path: PathBuf,
+    /// The start of its name.
+    pub at: Pos,
+    pub raw: Value,
+}
+
+/// One end of a call: the caller (incoming) or the callee (outgoing), and where in the
+/// caller the calls are.
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub item: HierItem,
+    pub sites: Vec<Pos>,
+}
+
+fn hier_item(v: &Value) -> Option<HierItem> {
+    let path = uri_to_path(v["uri"].as_str()?)?;
+    let range = v.get("selectionRange").or_else(|| v.get("range"))?;
+    Some(HierItem {
+        name: v["name"].as_str()?.to_string(),
+        detail: v["detail"].as_str().unwrap_or_default().to_string(),
+        kind: v["kind"].as_u64().unwrap_or(0),
+        path,
+        at: pos(&range["start"]),
+        raw: v.clone(),
+    })
+}
+
+fn parse_hier_items(v: &Value) -> Vec<HierItem> {
+    v.as_array().map(|a| a.iter().filter_map(hier_item).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
