@@ -829,7 +829,7 @@ impl Editor {
 
     /// The problem at the caret, for the status bar.
     pub fn caret_problem(&self) -> Option<String> {
-        self.diag_at(self.buffer.primary().head).map(|i| self.diagnostics[i].title())
+        self.diag_at(self.buffer.primary().head).map(|i| self.diagnostics[i].headline())
     }
 
     /// Apply a ruff quick fix as one undoable edit.

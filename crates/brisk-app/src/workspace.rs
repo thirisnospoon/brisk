@@ -3341,7 +3341,10 @@ impl Render for Workspace {
         };
         self.splits.view = (f32::from(viewport.width), f32::from(viewport.height));
         let bottom_h = self.bottom.map(|b| self.bottom_height(b)).unwrap_or(240.);
-        let (left_w, right_w) = (self.left_width(), self.right_width());
+        let (left_w, mut right_w) = (self.left_width(), self.right_width());
+        if left.is_some() {
+            right_w = self.right_beside(left_w, right_w);
+        }
         let (split_l, split_b, split_r) = (self.splitter(ToolSide::Left, cx), self.splitter(ToolSide::Bottom, cx), self.splitter(ToolSide::Right, cx));
         let island_gap = || div().flex_none().w(px(crate::ui_kit::ISLAND_GAP));
         let right = if self.db.open {

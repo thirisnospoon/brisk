@@ -743,7 +743,7 @@ impl Workspace {
                                             cx.notify();
                                         }))
                                         .child(div().w(px(14.)).flex().items_center().child(crate::icons::glyph(g, 14., c)))
-                                        .child(div().text_color(Theme::text()).overflow_hidden().whitespace_nowrap().child(d.title()))
+                                        .child(div().text_color(Theme::text()).overflow_hidden().whitespace_nowrap().child(d.headline()))
                                         .child(
                                             div()
                                                 .text_color(Theme::text_dim())

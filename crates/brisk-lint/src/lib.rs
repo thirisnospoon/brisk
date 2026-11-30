@@ -67,6 +67,16 @@ impl Diagnostic {
             format!("{} ({})", self.message, self.code)
         }
     }
+
+    /// [`Self::title`] on one line, for a list row or the status bar: ty adds notes on
+    /// further lines (where it looked for a module), which the tooltip shows.
+    pub fn headline(&self) -> String {
+        let first = self.message.lines().next().unwrap_or("").trim_end();
+        if first.len() == self.message.len() {
+            return self.title();
+        }
+        Diagnostic { message: first.to_string(), ..self.clone() }.title()
+    }
 }
 
 pub fn severity_of(code: &str) -> Severity {

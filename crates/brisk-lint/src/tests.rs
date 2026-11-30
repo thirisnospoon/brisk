@@ -141,3 +141,19 @@ fn ty_checks_a_project() {
     assert!(check_types_project(&ty, &root, Path::new("clean"), None, &[], &[], &[]).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn headline_is_the_first_line() {
+    let d = Diagnostic {
+        file: "a.py".into(),
+        code: "unresolved-import".into(),
+        message: "Cannot resolve imported module `x`\ninfo: searched in the following paths".into(),
+        severity: Severity::Error,
+        start: Pos::default(),
+        end: Pos::default(),
+        fix: None,
+        noqa_line: None,
+    };
+    assert_eq!(d.headline(), "Cannot resolve imported module `x` (unresolved-import)");
+    assert!(d.title().contains("searched"));
+}

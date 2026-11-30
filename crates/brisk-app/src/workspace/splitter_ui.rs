@@ -82,13 +82,35 @@ impl Workspace {
     /// The left tool window's width (300 until dragged), within the window.
     pub(super) fn left_width(&mut self) -> f32 {
         self.load_splits();
-        self.fit_side(self.splits.left.unwrap_or(300.))
+        self.fit_side(self.splits.left.unwrap_or_else(|| self.default_side(300.)))
     }
 
     /// The right tool window's width (320 until dragged), within the window.
     pub(super) fn right_width(&mut self) -> f32 {
         self.load_splits();
-        self.fit_side(self.splits.right.unwrap_or(320.))
+        self.fit_side(self.splits.right.unwrap_or_else(|| self.default_side(320.)))
+    }
+
+    /// A side tool window's width until dragged: `w`, but at most about a quarter of a narrow
+    /// window (a 13" laptop), so the editor stays the widest thing on screen.
+    fn default_side(&self, w: f32) -> f32 {
+        let vw = self.splits.view.0;
+        if vw > 0. {
+            w.min(vw * 0.26).max(MIN_SIDE)
+        } else {
+            w
+        }
+    }
+
+    /// The right tool window's width next to an open left one: the editor keeps its share of
+    /// what both leave.
+    pub(super) fn right_beside(&self, left: f32, right: f32) -> f32 {
+        let vw = self.splits.view.0;
+        if vw > 0. {
+            right.min(vw - left - KEEP_W).max(MIN_SIDE)
+        } else {
+            right
+        }
     }
 
     /// The height of bottom tool window `b`: its own default until dragged, at most 40% of
