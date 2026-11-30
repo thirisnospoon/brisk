@@ -164,6 +164,8 @@ enum PopupKind {
     SshHosts,
     /// Services › Add Docker Connection.
     DockerConnections,
+    /// Running containers, for Add Docker Interpreter.
+    DockerContainers,
     /// Keymap: every action with its shortcuts.
     Keymap,
     /// Keymap: what to do with one action's shortcuts.
@@ -314,6 +316,10 @@ enum Target {
     AddInterpreter,
     /// "Add SSH Interpreter".
     AddSsh,
+    /// Add Docker Interpreter: pick a running container.
+    AddDocker,
+    /// A container's "host" (see `brisk_run::ssh::container_host`): list its Pythons.
+    DockerPython(String),
     KeymapPick(Action),
     KeymapAdd(Action),
     /// The action and the shortcut to remove (`chord_id` form).
@@ -1866,6 +1872,7 @@ impl Workspace {
             PopupKind::AddInterpreter => self.add_interpreter_items(&q),
             PopupKind::SshHosts => self.ssh_host_items(&q),
             PopupKind::DockerConnections => self.docker_connection_items(&q),
+            PopupKind::DockerContainers => self.docker_container_items(&q),
             PopupKind::Keymap => self.keymap_items(&q),
             PopupKind::KeymapAction(a) => self.keymap_action_items(a),
             PopupKind::SshPythons => self.ssh_python_items(&q),
@@ -1992,6 +1999,8 @@ impl Workspace {
                         cx.notify();
                     }
                     Some(Target::SshHost(h)) => self.ssh_pick_host(h, window, cx),
+                    Some(Target::AddDocker) => self.docker_interpreter_start(cx),
+                    Some(Target::DockerPython(h)) => self.ssh_pick_host(h, window, cx),
                     Some(Target::DockerConnect(spec)) => self.docker_add_connection(spec, window, cx),
                     Some(Target::SshPython(h, p, v)) => self.ssh_pick_python(h, p, v, window, cx),
                     Some(Target::SshUse(uri)) => self.ssh_use(uri, window, cx),
@@ -2903,8 +2912,12 @@ impl Workspace {
             PopupKind::AddInterpreter => ("Add Interpreter", "A new virtual environment in the project from this Python"),
             PopupKind::SshHosts => ("Add SSH Interpreter", "Host from ~/.ssh/config, or user@host[:port]"),
             PopupKind::DockerConnections => ("Add Docker Connection", "Docker Desktop, Podman, or a host with Docker over ssh"),
+            PopupKind::DockerContainers => ("Add Docker Interpreter", "A running container with Python"),
             PopupKind::Keymap => ("Keymap", "Filter by action or by shortcut (ctrl+d)"),
             PopupKind::KeymapAction(_) => ("Keymap", "Shortcuts of this action"),
+            PopupKind::SshPythons if self.env_view.ssh_found.as_ref().is_some_and(|(h, _)| brisk_run::ssh::container_of(h).is_some()) => {
+                ("Add Docker Interpreter", "Python in the container")
+            }
             PopupKind::SshPythons => ("Add SSH Interpreter", "Python on the host"),
             PopupKind::RunAnything => ("Run Anything", "python x.py, pytest …, pip install …, a configuration or any command"),
             PopupKind::Intentions => (self.problems.intents_title.unwrap_or("Context Actions"), "Type to filter"),
@@ -3103,9 +3116,9 @@ impl Workspace {
             Target::EditRunConfigs => ("✎", Theme::text_muted()),
             Target::SaveRunConfig(_) => ("⎙", Theme::text_muted()),
             Target::Interpreter(_) => ("◆", gpui::rgb(0x4b8bbe).into()),
-            Target::AddInterpreter | Target::CreateVenv(_) | Target::SyncEnv(_) | Target::AddSsh => ("+", gpui::rgb(0x4b8bbe).into()),
+            Target::AddInterpreter | Target::CreateVenv(_) | Target::SyncEnv(_) | Target::AddSsh | Target::AddDocker => ("+", gpui::rgb(0x4b8bbe).into()),
             Target::SshUse(_) | Target::SshHost(_) | Target::SshPython(..) => ("◆", gpui::rgb(0x4b8bbe).into()),
-            Target::DockerConnect(_) => ("+", gpui::rgb(0x2496ed).into()),
+            Target::DockerConnect(_) | Target::DockerPython(_) => ("+", gpui::rgb(0x2496ed).into()),
             Target::KeymapPick(_)
             | Target::KeymapAdd(_)
             | Target::KeymapRemove(..)

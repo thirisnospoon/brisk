@@ -19,6 +19,9 @@ pub const SCHEME: &str = "ssh://";
 pub const MAP_ENV: &str = "BRISK_REMOTE_MAP";
 /// The host of a remote run's command (what to sync to before it starts).
 pub const HOST_ENV: &str = "BRISK_REMOTE_HOST";
+/// What the console shows as a container run's command line in place of the `ssh` / `docker`
+/// plumbing around it: `docker exec <container> <python> <args>`.
+pub const SHOW_ENV: &str = "BRISK_REMOTE_SHOW";
 /// A remote test run's events file on the host and the host's Python: `<file>\t<python>`.
 pub const TESTS_ENV: &str = "BRISK_REMOTE_TESTS";
 
@@ -37,23 +40,132 @@ pub struct SshInterpreter {
 
 impl SshInterpreter {
     pub fn uri(&self) -> String {
-        format!("{SCHEME}{}{}", self.host, self.python)
+        match container_of(&self.host) {
+            Some(_) => format!("{DOCKER_SCHEME}{}{}", &self.host[CONTAINER.len()..], self.python),
+            None => format!("{SCHEME}{}{}", self.host, self.python),
+        }
     }
 
-    /// "Remote Python 3.12 (dev-server)".
+    /// "Remote Python 3.12 (dev-server)", "Docker Python 3.12 (app on dev-server)".
     pub fn label(&self) -> String {
         let v: String = self.version.split('.').take(2).collect::<Vec<_>>().join(".");
         let v = if v.is_empty() { "Python".to_string() } else { format!("Python {v}") };
-        format!("Remote {v} ({})", self.host)
+        match container_of(&self.host) {
+            Some(_) => format!("Docker {v} ({})", place(&self.host)),
+            None => format!("Remote {v} ({})", self.host),
+        }
     }
 }
 
-/// `ssh://host/abs/python` → (host, python).
+/// The scheme of an interpreter in a running container: `docker://app@dev-server/usr/local/bin/python`
+/// (an engine reached over SSH, as `docker -H ssh://dev-server`), or `docker://app/...` (this
+/// machine's engine, through its `docker` CLI). It works like an SSH interpreter: the project
+/// is uploaded into the container and runs there with `docker exec`.
+pub const DOCKER_SCHEME: &str = "docker://";
+
+/// What stands for the host of a container interpreter everywhere a host goes (syncing,
+/// helpers, scripts): `docker:app@dev-server` or `docker:app`.
+const CONTAINER: &str = "docker:";
+
+/// An SSH or container interpreter's URI.
+pub fn is_uri(s: &str) -> bool {
+    s.starts_with(SCHEME) || s.starts_with(DOCKER_SCHEME)
+}
+
+/// The "host" of container `name` on the engine reached through `via` (an SSH host), or on
+/// this machine's engine.
+pub fn container_host(name: &str, via: Option<&str>) -> String {
+    match via {
+        Some(h) => format!("{CONTAINER}{name}@{h}"),
+        None => format!("{CONTAINER}{name}"),
+    }
+}
+
+/// A container's "host" as (container, SSH host of its engine); None for a plain SSH host.
+pub fn container_of(host: &str) -> Option<(&str, Option<&str>)> {
+    let rest = host.strip_prefix(CONTAINER)?;
+    Some(match rest.split_once('@') {
+        Some((name, via)) => (name, Some(via)),
+        None => (rest, None),
+    })
+}
+
+/// A host as people read it: "dev-server", "app on dev-server", "app".
+pub fn place(host: &str) -> String {
+    match container_of(host) {
+        Some((name, Some(via))) => format!("{name} on {via}"),
+        Some((name, None)) => name.to_string(),
+        None => host.to_string(),
+    }
+}
+
+/// `ssh://host/abs/python` or `docker://container[@host]/abs/python` → (host, python).
 pub fn parse_uri(s: &str) -> Option<(String, String)> {
-    let rest = s.strip_prefix(SCHEME)?;
+    let (rest, container) = match s.strip_prefix(SCHEME) {
+        Some(r) => (r, false),
+        None => (s.strip_prefix(DOCKER_SCHEME)?, true),
+    };
     let slash = rest.find('/')?;
     let (host, python) = rest.split_at(slash);
-    check_host(host).ok().map(|_| (host.to_string(), python.to_string()))
+    let host = if container { format!("{CONTAINER}{host}") } else { host.to_string() };
+    check_host(&host).ok().map(|_| (host, python.to_string()))
+}
+
+/// The `docker` CLI for a container on this machine's engine: on PATH, else where Docker
+/// Desktop puts it.
+pub fn docker_exe() -> PathBuf {
+    let exe = if cfg!(windows) { "docker.exe" } else { "docker" };
+    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|p| p.is_file()));
+    #[cfg(windows)]
+    let desktop = std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join(r"Docker\Docker\resources\bin\docker.exe")).filter(|p| p.is_file());
+    #[cfg(not(windows))]
+    let desktop: Option<PathBuf> = None;
+    on_path.or(desktop).unwrap_or_else(|| PathBuf::from(exe))
+}
+
+/// The program and arguments that run a shell `script` at `host`: `ssh host script`, or for
+/// a container `docker exec` (over ssh to its engine's host). `tty` asks for a terminal, as a
+/// run's console wants; `ssh_opts` go to ssh before the host (forwards, `-q`).
+///
+/// `docker exec` leaves the process running when the client goes away with a terminal, so
+/// Stop would not stop it: the host's shell records the process and ends it (its process
+/// group, with SIGHUP as a hangup would) once `docker exec` returns. Without a terminal the
+/// process sees its input close instead.
+pub fn invocation(host: &str, script: &str, tty: bool, ssh_opts: &[String]) -> (PathBuf, Vec<String>) {
+    let t = if tty { "-tt" } else { "-T" };
+    match container_of(host) {
+        None => {
+            let mut a = vec![t.to_string()];
+            a.extend(ssh_opts.iter().cloned());
+            a.extend(connect_args(host));
+            a.push(script.to_string());
+            (ssh_exe(), a)
+        }
+        Some((name, Some(via))) => {
+            let remote = if tty {
+                let inner = format!("echo $$ > \"$BRISK_PIDFILE\" && exec sh -c {}", quote(script));
+                let end =
+                    "p=$(cat \"$BRISK_PIDFILE\" 2>/dev/null) && rm -f \"$BRISK_PIDFILE\" && [ -d /proc/$p ] && { kill -HUP -$p 2>/dev/null || kill -HUP $p; }";
+                format!(
+                    "f=/tmp/brisk-exec-$$; trap : HUP; docker exec -it -e BRISK_PIDFILE=$f {n} sh -c {}; rc=$?; docker exec -e BRISK_PIDFILE=$f {n} sh -c {} >/dev/null 2>&1; exit $rc",
+                    quote(&inner),
+                    quote(end),
+                    n = quote(name)
+                )
+            } else {
+                format!("docker exec -i {} sh -c {}", quote(name), quote(script))
+            };
+            let mut a = vec![t.to_string()];
+            a.extend(ssh_opts.iter().cloned());
+            a.extend(connect_args(via));
+            a.push(remote);
+            (ssh_exe(), a)
+        }
+        Some((name, None)) => {
+            let a = vec!["exec".to_string(), if tty { "-it" } else { "-i" }.into(), name.to_string(), "sh".into(), "-c".into(), script.to_string()];
+            (docker_exe(), a)
+        }
+    }
 }
 
 /// The `ssh` program: on PATH, else Windows' built-in OpenSSH.
@@ -103,15 +215,25 @@ pub fn quote(s: &str) -> String {
 
 /// A host that ssh would read as an option is refused outright (see [`connect_args`]).
 pub fn check_host(host: &str) -> Result<(), String> {
+    if let Some((name, via)) = container_of(host) {
+        // Docker's names: [a-zA-Z0-9][a-zA-Z0-9_.-]*, so never an option of docker or ssh.
+        let ok = name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+        if !ok {
+            return Err(format!("invalid container name: {name:?}"));
+        }
+        return via.map_or(Ok(()), check_host);
+    }
     if host.trim().is_empty() || host.starts_with('-') {
         return Err(format!("invalid SSH host: {host:?}"));
     }
     Ok(())
 }
 
-fn ssh_command(host: &str) -> std::process::Command {
-    let mut c = std::process::Command::new(ssh_exe());
-    c.args(connect_args(host));
+/// A process that runs `script` at `host` (see [`invocation`]), without a terminal.
+fn script_command(host: &str, script: &str) -> std::process::Command {
+    let (program, args) = invocation(host, script, false, &[]);
+    let mut c = std::process::Command::new(program);
+    c.args(args);
     brisk_platform::process::no_window(&mut c);
     c
 }
@@ -119,8 +241,8 @@ fn ssh_command(host: &str) -> std::process::Command {
 /// Runs a shell script on the host; its stdout, or the error ssh or the script printed.
 pub fn run_script(host: &str, script: &str, input: Option<&[u8]>) -> Result<String, String> {
     check_host(host)?;
-    let mut c = ssh_command(host);
-    c.arg(script).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut c = script_command(host, script);
+    c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("Cannot start ssh: {e}"))?;
     if let (Some(data), Some(mut stdin)) = (input, child.stdin.take()) {
         let data = data.to_vec();
@@ -141,8 +263,8 @@ pub fn run_script(host: &str, script: &str, input: Option<&[u8]>) -> Result<Stri
 /// Runs a shell script on the host; its stdout as bytes (an archive), or the error.
 pub fn run_script_bytes(host: &str, script: &str) -> Result<Vec<u8>, String> {
     check_host(host)?;
-    let mut c = ssh_command(host);
-    c.arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut c = script_command(host, script);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = c.output().map_err(|e| format!("Cannot start ssh: {e}"))?;
     if out.status.success() {
         return Ok(out.stdout);
@@ -415,19 +537,23 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
         script.push(' ');
         script.push_str(&quote(a));
     }
-    let mut ssh_args = vec!["-tt".to_string(), "-q".into()];
-    if let Some(port) = server_port(cfg.kind, &args) {
-        ssh_args.extend(["-o".into(), "ExitOnForwardFailure=no".into(), "-L".into(), format!("{port}:127.0.0.1:{port}")]);
+    let mut opts = vec!["-q".to_string()];
+    // A server in a container listens in the container's network, not on the host's.
+    if let Some(port) = server_port(cfg.kind, &args).filter(|_| container_of(&remote.host).is_none()) {
+        opts.extend(["-o".into(), "ExitOnForwardFailure=no".into(), "-L".into(), format!("{port}:127.0.0.1:{port}")]);
     }
-    ssh_args.extend(connect_args(&remote.host));
-    ssh_args.push(script);
+    let (program, ssh_args) = invocation(&remote.host, &script, true, &opts);
     let mut local_env = HashMap::new();
     local_env.insert(HOST_ENV.to_string(), remote.host.clone());
     local_env.insert(MAP_ENV.to_string(), format!("{}\t{}", remote.remote_root.trim_end_matches('/'), root.display()));
+    if let Some((name, _)) = container_of(&remote.host) {
+        let shown: Vec<String> = std::iter::once(remote.python.as_str()).chain(args.iter().map(String::as_str)).map(quote).collect();
+        local_env.insert(SHOW_ENV.to_string(), format!("docker exec {name} {}", shown.join(" ")));
+    }
     if let Some(f) = events {
         local_env.insert(TESTS_ENV.to_string(), format!("{f}\t{}", remote.python));
     }
-    Command { program: ssh_exe(), args: ssh_args, cwd: cmd.cwd.clone(), env: local_env }
+    Command { program, args: ssh_args, cwd: cmd.cwd.clone(), env: local_env }
 }
 
 /// The test runner's folder name in `~/.brisk/helpers`: changes with its sources.
@@ -520,8 +646,8 @@ pub fn follow_events(cmd: &Command, local: &Path) -> Option<std::io::Result<Even
     let (file, python) = test_events(cmd)?;
     let (host, root, rr) = sync_target(cmd)?;
     let script = format!("exec {} -u -c {} {}", quote(&python), quote(FOLLOW), quote(&file));
-    let mut c = ssh_command(&host);
-    c.arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut c = script_command(&host, &script);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = match c.spawn() {
         Ok(c) => c,
         Err(e) => return Some(Err(e)),
@@ -665,10 +791,7 @@ pub fn debug_adapter(remote: &SshInterpreter, helper: &str) -> (PathBuf, Vec<Str
         quote(&boot),
         rr = quote(&remote.remote_root)
     );
-    let mut args = vec!["-q".to_string(), "-T".into()];
-    args.extend(connect_args(&remote.host));
-    args.push(script);
-    (ssh_exe(), args)
+    invocation(&remote.host, &script, false, &["-q".to_string()])
 }
 
 /// A Python program on the host talking over the `ssh` connection's stdin and stdout (the
@@ -681,10 +804,7 @@ pub fn python_pipe(root: &Path, remote: &SshInterpreter, code: &str) -> (PathBuf
         script.push_str(&format!(" {}", quote(&format!("{k}={v}"))));
     }
     script.push_str(&format!(" {} -u -X utf8 -c {}", quote(&remote.python), quote(code)));
-    let mut args = vec!["-q".to_string(), "-T".into()];
-    args.extend(connect_args(&remote.host));
-    args.push(script);
-    (ssh_exe(), args)
+    invocation(&remote.host, &script, false, &["-q".to_string()])
 }
 
 /// Runs the host's interpreter with `args` (in the home folder) and waits: its output, or
@@ -696,8 +816,8 @@ pub fn python_output(remote: &SshInterpreter, args: &[&str]) -> Result<std::proc
         script.push(' ');
         script.push_str(&quote(a));
     }
-    let mut c = ssh_command(&remote.host);
-    c.arg(script).stdin(Stdio::null());
+    let mut c = script_command(&remote.host, &script);
+    c.stdin(Stdio::null());
     c.output().map_err(|e| format!("Cannot start ssh: {e}"))
 }
 
@@ -729,6 +849,65 @@ mod tests {
         assert_eq!(parse_uri(&s.uri()), Some(("dev-server".into(), "/usr/bin/python3".into())));
         assert_eq!(s.label(), "Remote Python 3.12 (dev-server)");
         assert_eq!(parse_uri("C:\\py\\python.exe"), None);
+    }
+
+    #[test]
+    fn container_interpreters() {
+        let s = SshInterpreter {
+            host: container_host("app-1", Some("dev-server")),
+            python: "/usr/local/bin/python".into(),
+            version: "3.12.8".into(),
+            remote_root: "/root/brisk-projects/app".into(),
+        };
+        assert_eq!(s.uri(), "docker://app-1@dev-server/usr/local/bin/python");
+        assert!(is_uri(&s.uri()));
+        assert_eq!(parse_uri(&s.uri()), Some((s.host.clone(), s.python.clone())));
+        assert_eq!(s.label(), "Docker Python 3.12 (app-1 on dev-server)");
+        assert_eq!(parse_uri("docker://app/usr/bin/python3"), Some(("docker:app".into(), "/usr/bin/python3".into())));
+        // Neither docker nor ssh may read the name or the host as an option.
+        assert_eq!(parse_uri("docker://-it@dev-server/usr/bin/python3"), None);
+        assert_eq!(parse_uri("docker://app@-oX=y/usr/bin/python3"), None);
+        assert!(check_host("docker:a b").is_err());
+
+        let (p, a) = invocation(&s.host, "echo hi", false, &["-q".into()]);
+        assert_eq!(p, ssh_exe());
+        assert_eq!(a[..2], ["-T".to_string(), "-q".into()]);
+        assert_eq!(a.last().unwrap(), "docker exec -i app-1 sh -c 'echo hi'");
+        let (_, a) = invocation(&s.host, "echo hi", true, &[]);
+        let remote = a.last().unwrap();
+        assert!(a[0] == "-tt" && remote.contains("docker exec -it -e BRISK_PIDFILE=$f app-1 sh -c") && remote.ends_with("exit $rc"), "{remote}");
+        let (p, a) = invocation("docker:app", "echo hi", false, &[]);
+        assert_eq!((p, a), (docker_exe(), vec!["exec".to_string(), "-i".into(), "app".into(), "sh".into(), "-c".into(), "echo hi".into()]));
+    }
+
+    /// Against a running container on a host's engine:
+    /// `BRISK_SSH_TEST_HOST=dev-server BRISK_TEST_CONTAINER=name cargo test -p brisk-run -- --ignored container`.
+    /// Uploads a project into it, and checks that hanging up a run with a terminal ends the
+    /// process in the container (`docker exec` alone would leave it running).
+    #[test]
+    #[ignore]
+    fn container_sync_and_hangup() {
+        let (Ok(via), Ok(name)) = (std::env::var("BRISK_SSH_TEST_HOST"), std::env::var("BRISK_TEST_CONTAINER")) else { return };
+        let host = container_host(&name, Some(&via));
+        let root = std::env::temp_dir().join(format!("brisk-ctr-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        std::fs::write(root.join("pkg").join("a.txt"), "inside").unwrap();
+        let rr = format!("/tmp/brisk-ctr-{}", std::process::id());
+        sync(&host, &root, &rr).unwrap();
+        assert_eq!(run_script(&host, &format!("cat {rr}/pkg/a.txt"), None).unwrap(), "inside");
+
+        let marker = format!("sleep 31{}", std::process::id() % 10);
+        let (program, args) = invocation(&host, &format!("cd {rr} && exec {marker}"), true, &["-q".into()]);
+        let mut child = std::process::Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let ps = format!("ps -o args 2>/dev/null | grep -c '^{marker}' || true");
+        assert_eq!(run_script(&host, &ps, None).unwrap().trim(), "1");
+        child.kill().unwrap();
+        let _ = child.wait();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert_eq!(run_script(&host, &ps, None).unwrap().trim(), "0");
+        run_script(&host, &format!("rm -rf {rr}"), None).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

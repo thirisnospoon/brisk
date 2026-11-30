@@ -334,6 +334,13 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Tests (pytest, unittest, doctest) show the live test tree as locally: Brisk's small reporting runner is uploaded once to `~/.brisk/helpers`, writes its progress to a file on the host, and a second `ssh` connection brings it back. Tests and tracebacks point at the local files.
 - Profile runs cProfile on the host and shows the report here; the project's functions open the local files.
 
+### Docker interpreters
+
+- Add Docker Interpreter… in the interpreter list: pick a running container (from the Docker engines in Services, including ones on other machines over ssh), then one of the Pythons found in it. Saved in `run.json` as `docker://<container>@<host>/<python>`, or `docker://<container>/<python>` for this machine's engine.
+- It works like an SSH interpreter, with `docker exec` in place of the ssh session: the project is uploaded into the container (`~/brisk-projects/<project>` there), and runs, tests, debugging, coverage, profiling, the Python Console and Python Packages happen inside it. For an engine on another machine it is `ssh host docker exec …`; for this machine's engine, the `docker` CLI.
+- Stop ends the process in the container too (`docker exec` alone would leave it running).
+- The container keeps running between runs; start it yourself (for example `docker compose up -d`). A web server's port is not forwarded: publish it from the container.
+
 ### uv and Poetry projects
 
 - A project uses uv when it has `uv.lock` or a `[tool.uv]` table, and Poetry when it has `poetry.lock` or `[tool.poetry]`. uv and Poetry are looked up next to the project interpreter, on `PATH`, and in the folders of their official installers (`%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Scripts`, `%APPDATA%\pypoetry`).

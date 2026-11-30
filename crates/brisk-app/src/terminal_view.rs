@@ -206,6 +206,9 @@ fn short_command(cmd: &brisk_run::Command, root: &std::path::Path) -> String {
             _ => a.to_string(),
         }
     };
+    if let Some(shown) = cmd.env.get(brisk_run::ssh::SHOW_ENV) {
+        return shown.clone();
+    }
     let program = cmd.program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| cmd.program.display().to_string());
     let mut out = program;
     for a in &cmd.args {

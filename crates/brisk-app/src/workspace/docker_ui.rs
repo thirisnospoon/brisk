@@ -192,6 +192,9 @@ impl Workspace {
                     }
                     Err(err) => e.error = Some(err),
                 }
+                if this.popup.as_ref().is_some_and(|p| p.kind == super::PopupKind::DockerContainers) {
+                    this.refresh_popup();
+                }
                 // Smoke: select a container by name, so clicks reach only the test's own.
                 #[cfg(feature = "smoke")]
                 if let Ok(name) = std::env::var("BRISK_SMOKE_DOCKER_SELECT") {
@@ -415,6 +418,59 @@ impl Workspace {
             window.focus(&t.read(cx).focus_handle(cx));
         }
         cx.notify();
+    }
+
+    // --- Interpreters in containers ---------------------------------------------------------
+
+    /// Add Docker Interpreter: the engines' running containers, listed as they load.
+    pub(super) fn docker_interpreter_start(&mut self, cx: &mut Context<Self>) {
+        self.docker.load();
+        for i in 0..self.docker.engines.len() {
+            self.docker_refresh(i, cx);
+        }
+        self.open_popup(super::PopupKind::DockerContainers);
+        cx.notify();
+    }
+
+    pub(super) fn docker_container_items(&self, q: &str) -> Vec<PopupItem> {
+        let ql = q.trim().to_lowercase();
+        let mut v = Vec::new();
+        let mut waiting = false;
+        for e in &self.docker.engines {
+            let Some(via) = exec_via(&e.engine) else { continue };
+            waiting |= e.loading && e.refreshed.is_none();
+            for c in e.containers.iter().filter(|c| c.running()) {
+                if !(c.name.to_lowercase().contains(&ql) || c.image.to_lowercase().contains(&ql)) {
+                    continue;
+                }
+                let host = brisk_run::ssh::container_host(&c.name, via.as_deref());
+                if brisk_run::ssh::check_host(&host).is_err() {
+                    continue;
+                }
+                v.push(PopupItem {
+                    label: c.name.clone(),
+                    detail: format!("{} · {}", c.image, e.engine.label()),
+                    hint: String::new(),
+                    target: Target::DockerPython(host),
+                });
+            }
+        }
+        if waiting {
+            v.push(PopupItem { label: "Loading containers…".into(), detail: String::new(), hint: String::new(), target: Target::Cancel });
+        } else if v.is_empty() {
+            let none = self.docker.engines.iter().all(|e| exec_via(&e.engine).is_none());
+            v.push(PopupItem {
+                label: if none { "No Docker engine".into() } else { "No running container".into() },
+                detail: if none {
+                    "add one in Services (Alt+8) with + on Docker; a local engine needs the docker command".into()
+                } else {
+                    "start the project's container (docker compose up), then add it here".into()
+                },
+                hint: String::new(),
+                target: Target::Cancel,
+            });
+        }
+        v
     }
 
     // --- Connections ------------------------------------------------------------------------
@@ -839,7 +895,17 @@ fn ago(t: i64) -> String {
 
 /// The local `docker` CLI, if installed.
 fn docker_cli() -> Option<String> {
-    let name = if cfg!(windows) { "docker.exe" } else { "docker" };
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file()).map(|p| p.display().to_string())
+    let p = brisk_run::ssh::docker_exe();
+    p.is_file().then(|| p.display().to_string())
+}
+
+/// How a container interpreter reaches containers of this engine: the SSH host, `None` for
+/// the local CLI's default engine; not at all for another local engine (Podman's pipe).
+fn exec_via(engine: &Engine) -> Option<Option<String>> {
+    match engine {
+        Engine::Ssh(h) => Some(Some(h.clone())),
+        Engine::Pipe(p) if p == Engine::DOCKER_PIPE => docker_cli().map(|_| None),
+        Engine::Unix(_) => docker_cli().map(|_| None),
+        Engine::Pipe(_) => None,
+    }
 }

@@ -98,11 +98,16 @@ impl Workspace {
                     match res {
                         Ok(_) => this.start_coverage_run(cfg, PathBuf::from(&r.python), window, cx),
                         Err(e) if e.contains("No module named") => this.show_toast(
-                            format!("coverage is not installed for {} on {}: run `{} -m pip install coverage` there", r.python, r.host, r.python),
+                            format!(
+                                "coverage is not installed for {} on {}: run `{} -m pip install coverage` there",
+                                r.python,
+                                brisk_run::ssh::place(&r.host),
+                                r.python
+                            ),
                             true,
                             cx,
                         ),
-                        Err(e) => this.show_toast(format!("Cannot reach {}: {e}", r.host), true, cx),
+                        Err(e) => this.show_toast(format!("Cannot reach {}: {e}", brisk_run::ssh::place(&r.host)), true, cx),
                     }
                     cx.notify();
                 });

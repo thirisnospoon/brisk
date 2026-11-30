@@ -172,7 +172,7 @@ impl Workspace {
                     if e.contains("No such file") {
                         "the run wrote no profile (did it exit through os._exit?)".to_string()
                     } else {
-                        format!("cannot read the profile on {}: {e}", r.host)
+                        format!("cannot read the profile on {}: {e}", brisk_run::ssh::place(&r.host))
                     }
                 })?;
                 return profile::parse_remote(&text, &root, &r.remote_root);

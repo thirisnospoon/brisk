@@ -105,7 +105,7 @@ impl PythonEnv {
     /// console and the debugger use ([`Self::ssh`] is what runs use).
     pub fn interpreter(&self) -> Option<Interpreter> {
         match &self.selected {
-            Some(p) if !p.starts_with(ssh::SCHEME) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
+            Some(p) if !ssh::is_uri(p) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
             _ => self.venvs.first().or_else(|| self.all.as_ref().and_then(|a| a.first())).cloned(),
         }
     }
@@ -128,7 +128,7 @@ impl PythonEnv {
     /// A local interpreter is configured, or the project has a venv: known before discovery
     /// of the rest of the machine ends.
     pub fn local_known(&self) -> bool {
-        self.selected.as_deref().is_some_and(|p| !p.starts_with(ssh::SCHEME)) || !self.venvs.is_empty()
+        self.selected.as_deref().is_some_and(|p| !ssh::is_uri(p)) || !self.venvs.is_empty()
     }
 
     /// What the status bar shows.
@@ -165,7 +165,7 @@ impl PythonEnv {
     /// how a ty that exited is started again.
     pub fn select(&mut self, selected: Option<String>, cx: &mut Context<Self>) {
         let before = self.local();
-        let local = selected.as_deref().is_some_and(|p| !p.starts_with(ssh::SCHEME));
+        let local = selected.as_deref().is_some_and(|p| !ssh::is_uri(p));
         self.selected = selected;
         cx.emit(EnvEvent::ChoiceChanged);
         if local {

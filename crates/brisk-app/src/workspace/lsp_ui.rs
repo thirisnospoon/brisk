@@ -107,7 +107,7 @@ impl Workspace {
                         extra.extend(m.dirs);
                     }
                     Err(e) => {
-                        note = Some(format!("Cannot read the packages of {} ({e}): code insight uses the last copy", r.host));
+                        note = Some(format!("Cannot read the packages of {} ({e}): code insight uses the last copy", brisk_run::ssh::place(&r.host)));
                         extra.extend(brisk_run::ssh_libs::cached(r));
                     }
                 }

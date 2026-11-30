@@ -182,7 +182,7 @@ impl Workspace {
         self.bottom = Some(BottomTool::Debug);
         self.status = format!("Debugging '{name}'");
         let intro = match &remote {
-            Some(r) => format!("{} (on {})", cmd.display(), r.host),
+            Some(r) => format!("{} (on {})", cmd.display(), brisk_run::ssh::place(&r.host)),
             None => cmd.display(),
         };
         self.debug.update(cx, |d, cx| {
@@ -377,7 +377,7 @@ impl DebugModel {
         let gen = self.gen;
         self.remote = remote.as_ref().map(|r| brisk_dap::PathMap { local: root.clone(), remote: r.remote_root.clone() });
         if let Some(r) = &remote {
-            self.info(format!("Uploading the project to {}…", r.host));
+            self.info(format!("Uploading the project to {}…", brisk_run::ssh::place(&r.host)));
         }
         cx.spawn(async move |this, cx| {
             let started = match remote {
