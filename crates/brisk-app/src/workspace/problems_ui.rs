@@ -145,6 +145,9 @@ pub(super) struct Problems {
     /// once per check instead of on every frame and every key.
     project_rows: std::rc::Rc<Vec<Row>>,
     pub project_running: bool,
+    /// What the Project tab checks: a folder or file chosen for Inspect Code, else the whole
+    /// project.
+    pub scope: Option<PathBuf>,
     /// Why ruff could not run (not installed, bad config).
     pub error: Option<String>,
     lint_gen: HashMap<EntityId, u64>,
@@ -167,6 +170,7 @@ impl Problems {
             project: None,
             project_rows: Default::default(),
             project_running: false,
+            scope: None,
             error: None,
             lint_gen: HashMap::new(),
             intents: Vec::new(),
@@ -386,22 +390,48 @@ impl Workspace {
         .detach();
     }
 
-    /// Re-check the whole project in the background (Project tab).
+    /// Re-check the project (or the Inspect Code scope) in the background for the Project
+    /// tab: ruff's inspections and ty's type checks, both one-shot processes run side by side.
     pub(super) fn check_project(&mut self, cx: &mut Context<Self>) {
         if self.problems.project_running {
             return;
         }
-        let Some(ruff) = self.ruff(cx) else {
+        let ruff = self.ruff(cx);
+        let ty = self.ty_tool(cx);
+        if ruff.is_none() && ty.is_none() {
             if self.env.read(cx).all.is_none() {
                 self.problems.set_project(None);
                 return;
             }
             self.problems.set_project(Some(Err("ruff not found: install it in the project interpreter (pip install ruff)".into())));
             return;
-        };
+        }
         self.problems.project_running = true;
         let root = self.root.clone();
-        let task = cx.background_executor().spawn(async move { brisk_lint::check_project(&ruff, &root) });
+        let scope = self.problems.scope.clone().unwrap_or_else(|| PathBuf::from("."));
+        let python = self.interpreter(cx).map(|i| i.path);
+        let marks = brisk_project::Structure::load(&root);
+        let (extra, exclude) = (marks.import_roots(&root), marks.excluded.clone());
+        let bg = cx.background_executor().clone();
+        let task = cx.background_executor().spawn(async move {
+            let types = ty.map(|ty| {
+                let (root, scope) = (root.clone(), scope.clone());
+                bg.spawn(async move { brisk_lint::check_types_project(&ty, &root, &scope, python.as_deref(), &extra, &exclude) })
+            });
+            let lint = ruff.map(|ruff| brisk_lint::check_project(&ruff, &root, &scope));
+            let types = match types {
+                Some(t) => Some(t.await),
+                None => None,
+            };
+            match (lint, types) {
+                (Some(Err(e)), _) | (None, Some(Err(e))) => Err(e),
+                (Some(Ok(l)), Some(Ok(t))) => Ok(brisk_lint::merge_project(l, t)),
+                // ty failing alone leaves ruff's results.
+                (Some(Ok(l)), _) => Ok(l),
+                (None, Some(Ok(t))) => Ok(brisk_lint::merge_project(Vec::new(), t)),
+                (None, None) => Ok(Vec::new()),
+            }
+        });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -411,6 +441,31 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Inspect Code: the folder or file selected in the focused Project tree, else the whole
+    /// project, checked into the Problems window's Project tab.
+    pub(super) fn inspect_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = if self.tree_focus.is_focused(window) { self.selected_path().map(|(_, p, _)| p) } else { None };
+        self.inspect_code_in(scope, window, cx);
+    }
+
+    /// Inspect Code over `scope` (a folder or file; `None` or the root is the whole project).
+    pub(super) fn inspect_code_in(&mut self, scope: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = scope.filter(|p| *p != self.root);
+        if self.problems.project_running {
+            self.status = "Inspect Code: a check is already running".into();
+            cx.notify();
+            return;
+        }
+        self.problems.scope = scope;
+        self.problems.selected = 0;
+        self.problems.set_project(None);
+        self.problems.tab = ProblemsTab::Project;
+        self.bottom = Some(BottomTool::Problems);
+        window.focus(&self.problems.focus.clone());
+        self.check_project(cx);
+        cx.notify();
     }
 
     pub(super) fn problems_focused(&self, window: &Window) -> bool {
@@ -547,9 +602,12 @@ impl Workspace {
             Some(f) => format!("File: {f}  {file_count}"),
             None => "File".into(),
         };
-        let project_label = match project_count {
-            Some(c) => format!("Project  {c}"),
-            None => "Project".into(),
+        let scope_name = self.problems.scope.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let project_label = match (project_count, scope_name) {
+            (Some(c), Some(s)) => format!("Project: {s}  {c}"),
+            (Some(c), None) => format!("Project  {c}"),
+            (None, Some(s)) => format!("Project: {s}"),
+            (None, None) => "Project".into(),
         };
         let header = crate::ui_kit::tool_header()
             .gap(px(2.))

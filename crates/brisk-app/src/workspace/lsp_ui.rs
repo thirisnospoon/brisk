@@ -45,7 +45,7 @@ impl Lsp {
 
 impl Workspace {
     /// ty next to the project interpreter, else next to any other Python found, else on PATH.
-    fn ty_tool(&self, cx: &gpui::App) -> Option<PathBuf> {
+    pub(super) fn ty_tool(&self, cx: &gpui::App) -> Option<PathBuf> {
         if let Some(p) = std::env::var_os("BRISK_TY") {
             // Smokes point it at a missing file to run without ty.
             return Some(PathBuf::from(p)).filter(|p| p.is_file());

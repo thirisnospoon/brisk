@@ -1537,6 +1537,7 @@ impl Workspace {
                 self.tab_action(action, window, cx);
             }
             A::ReformatCode | A::OptimizeImports | A::CodeCleanup => self.format_action(action, window, cx),
+            A::InspectCode => self.inspect_code(window, cx),
             A::FindInFiles => self.open_find(false, window, cx),
             A::ReplaceInFiles => self.open_find(true, window, cx),
             A::HideAllToolWindows => {

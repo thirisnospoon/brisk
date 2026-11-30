@@ -85,8 +85,59 @@ fn real_ruff() {
     // Project check.
     std::fs::write(&file, text).unwrap();
     std::fs::write(root.join("bad.py"), "def f(:\n  pass\n").unwrap();
-    let p = check_project(&ruff, &root).unwrap();
+    let p = check_project(&ruff, &root, Path::new(".")).unwrap();
     assert!(p.iter().any(|d| d.file == root.join("bad.py") && d.severity == Severity::Error), "{p:?}");
     assert!(p.iter().any(|d| d.file == file && d.code == "F821"), "{p:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ty_project_check_merges_with_ruff() {
+    let gl = r#"[
+      {"check_name": "unresolved-reference", "description": "unresolved-reference: Name `y` used when not defined", "severity": "major",
+       "location": {"path": "a.py", "positions": {"begin": {"line": 2, "column": 7}, "end": {"line": 2, "column": 8}}}},
+      {"check_name": "invalid-assignment", "description": "invalid-assignment: Object of type `str` is not assignable to `int`", "severity": "major",
+       "location": {"path": "a.py", "positions": {"begin": {"line": 1, "column": 10}, "end": {"line": 1, "column": 13}}}},
+      {"check_name": "undefined-reveal", "description": "undefined-reveal: `reveal_type` used without importing it", "severity": "minor",
+       "location": {"path": "a.py", "positions": {"begin": {"line": 3, "column": 1}, "end": {"line": 3, "column": 12}}}},
+      {"check_name": "revealed-type", "description": "revealed-type: Revealed type: `int`", "severity": "info",
+       "location": {"path": "a.py", "positions": {"begin": {"line": 3, "column": 13}, "end": {"line": 3, "column": 14}}}}
+    ]"#;
+    let ty = parse_ty(gl).unwrap();
+    assert_eq!(
+        ty.iter().map(|d| (d.code.as_str(), d.severity)).collect::<Vec<_>>(),
+        [("unresolved-reference", Severity::Error), ("invalid-assignment", Severity::Error), ("undefined-reveal", Severity::Warning)]
+    );
+    assert_eq!(ty[1].message, "Object of type `str` is not assignable to `int`");
+    assert_eq!((ty[1].start, ty[1].end), (Pos { line: 0, col: 9 }, Pos { line: 0, col: 12 }));
+    // ruff's F821 on the same span wins over ty's unresolved-reference.
+    let f821 = Diagnostic {
+        file: "a.py".into(),
+        code: "F821".into(),
+        message: "Undefined name `y`".into(),
+        severity: Severity::Error,
+        start: Pos { line: 1, col: 6 },
+        end: Pos { line: 1, col: 7 },
+        fix: None,
+        noqa_line: Some(1),
+    };
+    let all = merge_project(vec![f821], ty);
+    assert_eq!(all.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), ["invalid-assignment", "F821", "undefined-reveal"]);
+}
+
+/// The bundled ty over a small project (skipped when it is not there).
+#[test]
+fn ty_checks_a_project() {
+    let Some(ty) = bundled_tool("ty") else { return };
+    let root = std::env::temp_dir().join(format!("brisk-ty-project-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("pkg")).unwrap();
+    std::fs::write(root.join("pkg").join("m.py"), "x: int = 'a'\n").unwrap();
+    std::fs::write(root.join("ok.py"), "y: int = 1\n").unwrap();
+    let all = check_types_project(&ty, &root, Path::new("."), None, &[], &[]).unwrap();
+    assert_eq!(all.iter().map(|d| (d.file.clone(), d.code.as_str())).collect::<Vec<_>>(), [(root.join("pkg").join("m.py"), "invalid-assignment")]);
+    // Scoped to a folder that has no problems.
+    std::fs::create_dir_all(root.join("clean")).unwrap();
+    std::fs::write(root.join("clean").join("c.py"), "z = 1\n").unwrap();
+    assert!(check_types_project(&ty, &root, Path::new("clean"), None, &[], &[]).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }

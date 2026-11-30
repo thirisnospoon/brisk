@@ -94,6 +94,7 @@ actions! {
     ReformatCode => "Reformat Code", "Code";
     OptimizeImports => "Optimize Imports", "Code";
     CodeCleanup => "Code Cleanup", "Code";
+    InspectCode => "Inspect Code...", "Code";
     Unwrap => "Unwrap/Remove...", "Code";
     ExpandRegion => "Expand", "Code";
     CollapseRegion => "Collapse", "Code";

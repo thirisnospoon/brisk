@@ -626,6 +626,16 @@ impl Workspace {
             }
             v.push(Entry::Separator);
         }
+        {
+            let p = path.clone();
+            v.push(Entry::Item {
+                label: "Inspect Code…".into(),
+                shortcut: self.resolver.keymap().shortcut_label(Action::InspectCode).unwrap_or_default(),
+                enabled: true,
+                run: Rc::new(move |this: &mut Workspace, window, cx| this.inspect_code_in(Some(p.clone()), window, cx)),
+            });
+            v.push(Entry::Separator);
+        }
         v.push(op("Rename…", Action::Rename, !root, FileOp::Rename(path.clone())));
         v.push(op("Copy…", Action::CopyElement, !root, FileOp::Copy(path.clone())));
         v.push(op("Move…", Action::Move, !root, FileOp::Move(path.clone())));

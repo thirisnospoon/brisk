@@ -217,10 +217,11 @@ pub fn check_text(ruff: &Path, root: &Path, file: &Path, text: &str) -> Result<V
     Ok(v)
 }
 
-/// Check the whole project (the Problems view's "Project Errors" tab).
-pub fn check_project(ruff: &Path, root: &Path) -> Result<Vec<Diagnostic>, String> {
+/// Check the whole project, or one folder or file of it (`scope`), for the Problems view's
+/// Project tab.
+pub fn check_project(ruff: &Path, root: &Path, scope: &Path) -> Result<Vec<Diagnostic>, String> {
     let mut c = command(ruff, root);
-    c.args(["check", "--output-format=json", "--exit-zero", "."]);
+    c.args(["check", "--output-format=json", "--exit-zero"]).arg(scope);
     let mut v = parse(&run(c, None)?)?;
     for d in &mut v {
         if d.file.is_relative() {
@@ -228,6 +229,102 @@ pub fn check_project(ruff: &Path, root: &Path) -> Result<Vec<Diagnostic>, String
         }
     }
     Ok(v)
+}
+
+#[derive(Deserialize)]
+struct GlPos {
+    line: usize,
+    column: usize,
+}
+
+impl GlPos {
+    fn pos(&self) -> Pos {
+        Pos { line: self.line.saturating_sub(1), col: self.column.saturating_sub(1) }
+    }
+}
+
+#[derive(Deserialize)]
+struct GlPositions {
+    begin: GlPos,
+    end: GlPos,
+}
+
+#[derive(Deserialize)]
+struct GlLocation {
+    path: String,
+    positions: GlPositions,
+}
+
+#[derive(Deserialize)]
+struct GlDiag {
+    check_name: String,
+    description: String,
+    severity: String,
+    location: GlLocation,
+}
+
+/// Parse `ty check --output-format gitlab`. Info notes (`reveal_type`) are not problems.
+pub fn parse_ty(json: &str) -> Result<Vec<Diagnostic>, String> {
+    let raw: Vec<GlDiag> = serde_json::from_str(json).map_err(|e| format!("unexpected ty output: {e}"))?;
+    Ok(raw
+        .into_iter()
+        .filter(|d| d.severity != "info")
+        .map(|d| {
+            let prefix = format!("{}: ", d.check_name);
+            let message = d.description.strip_prefix(&prefix).unwrap_or(&d.description).to_string();
+            Diagnostic {
+                file: PathBuf::from(d.location.path),
+                severity: if d.severity == "minor" { Severity::Warning } else { Severity::Error },
+                code: d.check_name,
+                message,
+                start: d.location.positions.begin.pos(),
+                end: d.location.positions.end.pos(),
+                fix: None,
+                noqa_line: None,
+            }
+        })
+        .collect())
+}
+
+/// ty's type check of the project (or `scope` in it), with `python` for resolving imports
+/// and the project's source roots and excluded folders.
+pub fn check_types_project(
+    ty: &Path,
+    root: &Path,
+    scope: &Path,
+    python: Option<&Path>,
+    extra_paths: &[PathBuf],
+    exclude: &[String],
+) -> Result<Vec<Diagnostic>, String> {
+    let mut c = command(ty, root);
+    c.args(["check", "--output-format", "gitlab", "--exit-zero", "--no-progress"]);
+    if let Some(py) = python {
+        c.arg("--python").arg(py);
+    }
+    for p in extra_paths {
+        c.arg("--extra-search-path").arg(p);
+    }
+    for d in exclude {
+        c.arg("--exclude").arg(format!("{d}/"));
+    }
+    c.arg(scope);
+    let mut v = parse_ty(&run(c, None)?)?;
+    for d in &mut v {
+        if d.file.is_relative() {
+            d.file = root.join(&d.file);
+        }
+    }
+    Ok(v)
+}
+
+/// ruff's and ty's project problems in one list: a ty problem on the very span ruff already
+/// reports at the same or a higher level is dropped, as the editor does.
+pub fn merge_project(mut ruff: Vec<Diagnostic>, ty: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let extra: Vec<Diagnostic> =
+        ty.into_iter().filter(|t| !ruff.iter().any(|r| r.file == t.file && r.start == t.start && r.end == t.end && r.severity <= t.severity)).collect();
+    ruff.extend(extra);
+    ruff.sort_by(|a, b| (&a.file, a.start, a.severity).cmp(&(&b.file, b.start, b.severity)));
+    ruff
 }
 
 /// "Fix all problems in file" (optionally only one rule): ruff's own `--fix` on the text.

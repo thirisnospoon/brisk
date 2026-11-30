@@ -171,7 +171,8 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Error stripe on the vertical scrollbar: errors, warnings (unused code as weak warnings), `TODO` / `FIXME`, search matches, changed lines, and the caret line. Clicking a mark moves the caret there. Hovering shows what is there, most important first, up to four lines.
 - Hovering a problem shows its message. `F2` / `Shift+F2` go to the next / previous problem (errors first). The problem at the caret is described in the status bar.
 - `Alt+Enter` offers ruff's fix for the problem (unsafe fixes are marked), fix all problems of that code in the file (e.g. `F401`), fix all auto-fixable problems in the file, and Suppress for line (`# noqa: CODE`). All of these undo with `Ctrl+Z`.
-- Problems (`Alt+6`): the File tab shows the current file, the Project tab runs ruff over the whole project (refreshed with the refresh button and after saves).
+- Problems (`Alt+6`): the File tab shows the current file, the Project tab runs ruff and ty's type check over the whole project, grouped by file (refreshed with the refresh button and after saves).
+- Code → Inspect Code... checks the whole project into Problems → Project. Right-click a folder or file in the Project view → Inspect Code... checks only that; the tab then reads "Project: name". ruff and ty run once, side by side, in the background.
 - ruff is looked up next to the project interpreter, then next to other detected Pythons, then on `PATH`, then the bundled copy (`lib\ruff.exe` next to `brisk.exe`, or `vendor\tools` in a development build). If none is found, Brisk suggests `pip install ruff`.
 
 ### Formatting
