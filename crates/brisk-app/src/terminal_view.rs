@@ -61,11 +61,19 @@ struct RunTab {
 
 impl Tab {
     /// Stop the run's process at the user's request.
+    ///
+    /// A run on another machine is interrupted first, as Ctrl+C would (see
+    /// [`brisk_terminal::Session::interrupt_then_kill`]); Stop again kills it at once.
     fn stop_run(&mut self) {
-        if let Some(r) = self.run.as_mut() {
-            r.stopped = true;
+        let Some(r) = self.run.as_mut() else {
+            self.session.kill();
+            return;
+        };
+        let again = r.stopped;
+        r.stopped = true;
+        if again || !brisk_run::ssh::is_remote(&r.cmd) || !self.session.interrupt_then_kill(std::time::Duration::from_secs(3)) {
+            self.session.kill();
         }
-        self.session.kill();
     }
 }
 

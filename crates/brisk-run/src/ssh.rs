@@ -24,6 +24,67 @@ pub const HOST_ENV: &str = "BRISK_REMOTE_HOST";
 pub const SHOW_ENV: &str = "BRISK_REMOTE_SHOW";
 /// A remote test run's events file on the host and the host's Python: `<file>\t<python>`.
 pub const TESTS_ENV: &str = "BRISK_REMOTE_TESTS";
+/// A container server's forward, `<port>\t<relay port>`: the `-L` target (the container's
+/// address on its engine's host) is looked up when the run starts, see [`resolve_forward`].
+pub const FORWARD_ENV: &str = "BRISK_REMOTE_FORWARD";
+
+/// Runs next to a server in a container: listens on the relay port on all of the container's
+/// addresses and passes each connection to the server's port on the container's loopback,
+/// where dev servers listen by default. Ends when the server does (its parent changes).
+const RELAY: &str = r#"import os,socket,sys,threading,time
+p,r=int(sys.argv[1]),int(sys.argv[2])
+pp=os.getppid()
+s=socket.socket()
+s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+try:
+    s.bind(("0.0.0.0",r))
+except OSError as e:
+    sys.stderr.write("Brisk cannot forward port %d: %s\n"%(p,e))
+    sys.exit()
+s.listen(64)
+def pump(a,b):
+    try:
+        while True:
+            d=a.recv(65536)
+            if not d:
+                break
+            b.sendall(d)
+    except OSError:
+        pass
+    try:
+        b.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+def serve(c):
+    try:
+        u=socket.create_connection(("127.0.0.1",p))
+    except OSError:
+        c.close()
+        return
+    t=threading.Thread(target=pump,args=(c,u),daemon=True)
+    t.start()
+    pump(u,c)
+    t.join()
+    c.close()
+    u.close()
+def watch():
+    while os.getppid()==pp:
+        time.sleep(1)
+    os._exit(0)
+threading.Thread(target=watch,daemon=True).start()
+while True:
+    c,_=s.accept()
+    threading.Thread(target=serve,args=(c,),daemon=True).start()
+"#;
+
+/// The relay's port in the container for a server's `port`: away from the usual dev ports.
+fn relay_port(port: u16) -> u16 {
+    if port < 45000 {
+        port + 20000
+    } else {
+        port - 20000
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshInterpreter {
@@ -522,7 +583,16 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     });
     let env = remote_env(root, remote, &cmd.env);
     let args: Vec<String> = cmd.args.iter().map(|a| map(a)).collect();
-    let mut script = format!("cd {} && {}exec env", quote(&cwd), path_export(remote));
+    let port = server_port(cfg.kind, &args);
+    // A server in a container listens on the container's loopback, which the engine's host
+    // cannot reach: a relay inside opens it on the container's address, and ssh forwards to
+    // that (the address is filled in at start). Not for this machine's engine yet.
+    let relay = port.filter(|_| matches!(container_of(&remote.host), Some((_, Some(_))))).map(|p| (p, relay_port(p)));
+    let mut script = format!("cd {} && ", quote(&cwd));
+    if let Some((p, r)) = relay {
+        script.push_str(&format!("{{ {} -c {} {p} {r} </dev/null >/dev/null & }} && ", quote(&remote.python), quote(RELAY)));
+    }
+    script.push_str(&format!("{}exec env", path_export(remote)));
     for (k, v) in &env {
         // The runner's folder is in the home folder, which only the host's shell knows.
         if k == "PYTHONPATH" && events.is_some() {
@@ -538,9 +608,13 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
         script.push_str(&quote(a));
     }
     let mut opts = vec!["-q".to_string()];
-    // A server in a container listens in the container's network, not on the host's.
-    if let Some(port) = server_port(cfg.kind, &args).filter(|_| container_of(&remote.host).is_none()) {
-        opts.extend(["-o".into(), "ExitOnForwardFailure=no".into(), "-L".into(), format!("{port}:127.0.0.1:{port}")]);
+    let forward = match (relay, container_of(&remote.host)) {
+        (Some((p, r)), _) => Some(format!("{p}:127.0.0.1:{r}")),
+        (None, None) => port.map(|p| format!("{p}:127.0.0.1:{p}")),
+        (None, Some(_)) => None,
+    };
+    if let Some(f) = forward {
+        opts.extend(["-o".into(), "ExitOnForwardFailure=no".into(), "-L".into(), f]);
     }
     let (program, ssh_args) = invocation(&remote.host, &script, true, &opts);
     let mut local_env = HashMap::new();
@@ -549,6 +623,9 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     if let Some((name, _)) = container_of(&remote.host) {
         let shown: Vec<String> = std::iter::once(remote.python.as_str()).chain(args.iter().map(String::as_str)).map(quote).collect();
         local_env.insert(SHOW_ENV.to_string(), format!("docker exec {name} {}", shown.join(" ")));
+    }
+    if let Some((p, r)) = relay {
+        local_env.insert(FORWARD_ENV.to_string(), format!("{p}\t{r}"));
     }
     if let Some(f) = events {
         local_env.insert(TESTS_ENV.to_string(), format!("{f}\t{}", remote.python));
@@ -827,6 +904,26 @@ pub fn is_remote(cmd: &Command) -> bool {
 }
 
 /// What a remote run's command syncs before it starts: host, local root, remote root.
+/// Points a container server's forward at the container's current address on its engine's
+/// host (it changes when the container restarts). Blocks on ssh; a command without such a
+/// forward is left alone.
+pub fn resolve_forward(cmd: &mut Command) -> Result<(), String> {
+    let Some((p, r)) = cmd.env.get(FORWARD_ENV).and_then(|f| f.split_once('\t')).map(|(p, r)| (p.to_string(), r.to_string())) else {
+        return Ok(());
+    };
+    let Some((name, Some(via))) = cmd.env.get(HOST_ENV).and_then(|h| container_of(h).map(|(n, v)| (n.to_string(), v.map(str::to_string)))) else {
+        return Ok(());
+    };
+    let out = run_script(&via, &format!("docker inspect -f {} {}", quote("{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"), quote(&name)), None)?;
+    // A container on the host's network has no address of its own: its ports are the host's.
+    let ip = out.split_whitespace().next().unwrap_or("127.0.0.1").to_string();
+    let prefix = format!("{p}:");
+    if let Some(i) = cmd.args.windows(2).position(|a| a[0] == "-L" && a[1].starts_with(&prefix)) {
+        cmd.args[i + 1] = format!("{p}:{ip}:{r}");
+    }
+    Ok(())
+}
+
 pub fn sync_target(cmd: &Command) -> Option<(String, PathBuf, String)> {
     let host = cmd.env.get(HOST_ENV)?.clone();
     let (rr, local) = cmd.env.get(MAP_ENV)?.split_once('\t')?;
@@ -878,6 +975,22 @@ mod tests {
         assert!(a[0] == "-tt" && remote.contains("docker exec -it -e BRISK_PIDFILE=$f app-1 sh -c") && remote.ends_with("exit $rc"), "{remote}");
         let (p, a) = invocation("docker:app", "echo hi", false, &[]);
         assert_eq!((p, a), (docker_exe(), vec!["exec".to_string(), "-i".into(), "app".into(), "sh".into(), "-c".into(), "echo hi".into()]));
+
+        // A server in the container: a relay next to it, ssh forwarding to the relay's port.
+        let root = Path::new(r"C:\work\app");
+        let cfg = RunConfig { kind: RunKind::Flask, ..Default::default() };
+        let cmd =
+            Command { program: s.python.clone().into(), args: vec!["-m".into(), "flask".into(), "run".into()], cwd: root.to_path_buf(), env: HashMap::new() };
+        let w = wrap(root, &s, &cfg, &cmd);
+        assert!(w.args.windows(2).any(|a| a[0] == "-L" && a[1] == "5000:127.0.0.1:25000"), "{:?}", w.args);
+        assert_eq!(w.env.get(FORWARD_ENV).map(String::as_str), Some("5000\t25000"));
+        let remote = w.args.last().unwrap();
+        assert!(remote.contains("/usr/local/bin/python -c") && remote.contains("5000 25000"), "{remote}");
+        // Not for this machine's engine, nor for a script that is not a server.
+        let local = SshInterpreter { host: container_host("app", None), ..s.clone() };
+        assert!(!wrap(root, &local, &cfg, &cmd).args.iter().any(|a| a == "-L"));
+        let plain = RunConfig { kind: RunKind::Python, ..Default::default() };
+        assert!(!wrap(root, &s, &plain, &cmd).env.contains_key(FORWARD_ENV));
     }
 
     /// Against a running container on a host's engine:
@@ -900,12 +1013,68 @@ mod tests {
         let (program, args) = invocation(&host, &format!("cd {rr} && exec {marker}"), true, &["-q".into()]);
         let mut child = std::process::Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(4));
-        let ps = format!("ps -o args 2>/dev/null | grep -c '^{marker}' || true");
+        let ps = procs(&marker);
         assert_eq!(run_script(&host, &ps, None).unwrap().trim(), "1");
         child.kill().unwrap();
         let _ = child.wait();
         std::thread::sleep(std::time::Duration::from_secs(3));
         assert_eq!(run_script(&host, &ps, None).unwrap().trim(), "0");
+        run_script(&host, &format!("rm -rf {rr}"), None).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A script that counts the processes whose command line starts with `pattern` (a grep
+    /// pattern), from /proc: slim images have no `ps`.
+    fn procs(pattern: &str) -> String {
+        format!("for f in /proc/[0-9]*/cmdline; do tr '\\000' ' ' < $f 2>/dev/null; echo; done | grep -c '^{pattern}' || true")
+    }
+
+    /// Against a running container with Python, as above: a server listening on the
+    /// container's loopback answers on this machine's port, and Stop ends the relay too.
+    #[test]
+    #[ignore]
+    fn container_server_forward() {
+        use std::io::{Read, Write};
+        let (Ok(via), Ok(name)) = (std::env::var("BRISK_SSH_TEST_HOST"), std::env::var("BRISK_TEST_CONTAINER")) else { return };
+        let host = container_host(&name, Some(&via));
+        let root = std::env::temp_dir().join(format!("brisk-fwd-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let server = "import http.server,sys\np=int(sys.argv[sys.argv.index('--port')+1])\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        self.wfile.write(b'brisk-forward-ok')\nhttp.server.HTTPServer(('127.0.0.1',p),H).serve_forever()\n";
+        std::fs::write(root.join("server.py"), server).unwrap();
+        let rr = format!("/tmp/brisk-fwd-{}", std::process::id());
+        sync(&host, &root, &rr).unwrap();
+        let python = run_script(&host, "command -v python3", None).unwrap().trim().to_string();
+        let remote = SshInterpreter { host: host.clone(), python: python.clone(), version: String::new(), remote_root: rr.clone() };
+        let port = 18000 + (std::process::id() % 1000) as u16;
+        let cfg = RunConfig { kind: RunKind::FastApi, ..Default::default() };
+        let cmd = Command {
+            program: python.into(),
+            args: vec![root.join("server.py").display().to_string(), "--port".into(), port.to_string()],
+            cwd: root.clone(),
+            env: HashMap::new(),
+        };
+        let mut w = wrap(&root, &remote, &cfg, &cmd);
+        resolve_forward(&mut w).unwrap();
+        let mut child = std::process::Command::new(&w.program).args(&w.args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let mut body = String::new();
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) else { continue };
+            let _ = s.write_all(b"GET / HTTP/1.0\r\n\r\n");
+            body.clear();
+            let _ = s.read_to_string(&mut body);
+            if body.contains("brisk-forward-ok") {
+                break;
+            }
+        }
+        // A kill right after output can lose ssh's last packets, leaving the session open on
+        // the host (the Run window interrupts first, see `Session::interrupt_then_kill`).
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert!(body.contains("brisk-forward-ok"), "{body:?}");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert_eq!(run_script(&host, &procs("[^ ]*python[^ ]* -c import os,socket"), None).unwrap().trim(), "0");
         run_script(&host, &format!("rm -rf {rr}"), None).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }

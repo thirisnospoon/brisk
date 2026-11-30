@@ -108,6 +108,7 @@ icons![
     "hard-drive",
     "download",
     "git-branch",
+    "tag",
     "island-bl",
     "island-br",
     "island-tl",

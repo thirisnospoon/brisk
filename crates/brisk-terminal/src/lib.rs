@@ -542,24 +542,30 @@ impl Session {
             Io::Pipe(p) => p.exited(),
             Io::None => true,
         };
-        if exited {
-            return;
+        if !exited {
+            kill_tree(pid);
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .status();
+    }
+
+    /// Ctrl+C into the terminal, and a kill after `grace` if the child is still running. For
+    /// an `ssh -tt` session: the key reaches the remote terminal, which interrupts the remote
+    /// process, and ssh then ends the session cleanly. Killed at once, ssh can leave the
+    /// remote process running (its last packets lost, the server never learns it is gone).
+    /// False (nothing done) without a terminal.
+    pub fn interrupt_then_kill(&self, grace: std::time::Duration) -> bool {
+        let (Some(pid), Io::Pty(tx, exited)) = (self.pid, &self.io) else { return false };
+        if exited.load(Ordering::SeqCst) {
+            return true;
         }
-        #[cfg(unix)]
-        {
-            // The child is a session leader on its PTY: signal the whole group.
-            let _ = std::process::Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status();
-        }
+        let _ = tx.send(Msg::Input(Cow::Borrowed(b"\x03")));
+        let exited = exited.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(grace);
+            if !exited.load(Ordering::SeqCst) {
+                kill_tree(pid);
+            }
+        });
+        true
     }
 
     /// Start a program with pipes instead of a PTY; its output goes into a log of lines.
@@ -908,6 +914,25 @@ fn unsafe_bright(n: NamedColor) -> NamedColor {
         Cyan => BrightCyan,
         White => BrightWhite,
         other => other,
+    }
+}
+
+/// Ends process `pid` and its children.
+fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        // The child is a session leader on its PTY: signal the whole group.
+        let _ = std::process::Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status();
     }
 }
 

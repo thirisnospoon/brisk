@@ -44,18 +44,20 @@ impl Workspace {
         self.status = format!("Uploading the project to {}…", ssh::place(&host));
         cx.notify();
         let tests = ssh::test_events(&cmd).is_some();
+        let mut cmd = cmd;
         let task = cx.background_executor().spawn(async move {
             let s = ssh::sync(&host, &local, &rr)?;
             if tests {
                 ssh::ensure_test_runner(&host).map_err(|e| format!("cannot upload the test runner: {e}"))?;
             }
-            Ok::<_, String>((ssh::place(&host), s))
+            ssh::resolve_forward(&mut cmd).map_err(|e| format!("cannot find the container's address: {e}"))?;
+            Ok::<_, String>((ssh::place(&host), s, cmd))
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match res {
-                    Ok((host, s)) => {
+                    Ok((host, s, cmd)) => {
                         this.run_command_now(cfg, cmd, tab, window, cx);
                         if s.uploaded + s.deleted > 0 {
                             this.status = format!("Uploaded {} file(s) ({} KB) to {host}, removed {}; running", s.uploaded, s.bytes.div_ceil(1024), s.deleted);

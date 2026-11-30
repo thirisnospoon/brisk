@@ -1669,6 +1669,17 @@ impl Workspace {
                         let c = &g.log[i];
                         let row = g.graph.get(i).cloned().unwrap_or_default();
                         let selected = g.log_selected == Some(i);
+                        // The row's own background, so a node's halo cuts the lanes cleanly.
+                        let halo = if selected {
+                            if focused {
+                                Theme::selection_row()
+                            } else {
+                                Theme::hover_row()
+                            }
+                        } else {
+                            Theme::panel()
+                        };
+                        let head = c.refs.iter().any(|r| r == "HEAD" || r.starts_with("HEAD -> "));
                         let graph = canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
@@ -1676,10 +1687,17 @@ impl Workspace {
                                 let top = bounds.top();
                                 let mid = bounds.top() + bounds.size.height / 2.;
                                 let bot = bounds.bottom();
+                                // A lane that moves sideways bends smoothly (an S between the
+                                // two lanes, upright at both ends) instead of a sharp diagonal.
                                 let mut seg = |a: gpui::Point<gpui::Pixels>, b: gpui::Point<gpui::Pixels>, color: usize| {
-                                    let mut p = PathBuilder::stroke(px(1.6));
+                                    let mut p = PathBuilder::stroke(px(1.5));
                                     p.move_to(a);
-                                    p.line_to(b);
+                                    if a.x == b.x {
+                                        p.line_to(b);
+                                    } else {
+                                        let m = a.y + (b.y - a.y) / 2.;
+                                        p.cubic_bezier_to(b, point(a.x, m), point(b.x, m));
+                                    }
                                     if let Ok(path) = p.build() {
                                         window.paint_path(path, Theme::graph_lane(color));
                                     }
@@ -1691,38 +1709,51 @@ impl Workspace {
                                     seg(point(x(s.from), mid), point(x(s.to), bot), s.color);
                                 }
                                 let cx_ = x(row.node);
-                                window.paint_quad(
-                                    fill(Bounds::new(point(cx_ - px(4.), mid - px(4.)), size(px(8.), px(8.))), Theme::graph_lane(row.node_color))
-                                        .corner_radii(px(4.)),
-                                );
+                                let dot = |r: f32, color: gpui::Hsla, window: &mut Window| {
+                                    window.paint_quad(
+                                        fill(Bounds::new(point(cx_ - px(r), mid - px(r)), size(px(2. * r), px(2. * r))), color).corner_radii(px(r)),
+                                    );
+                                };
+                                dot(6., halo, window);
+                                // The checked-out commit is a ring, the others solid.
+                                dot(4.5, Theme::graph_lane(row.node_color), window);
+                                if head {
+                                    dot(2.2, halo, window);
+                                }
                             },
                         )
                         .w(px(graph_w))
                         .h(ui_px(LOG_ROW_H))
                         .flex_shrink_0();
-                        let refs = c.refs.iter().map(|r| {
-                            let (label, color) = if let Some(b) = r.strip_prefix("HEAD -> ") {
-                                (b.to_string(), gpui::rgb(0xe0a85a))
-                            } else if let Some(t) = r.strip_prefix("tag: ") {
-                                (t.to_string(), gpui::rgb(0xb3ae60))
-                            } else if r == "HEAD" {
-                                ("HEAD".to_string(), gpui::rgb(0xe0a85a))
-                            } else {
-                                (r.clone(), gpui::rgb(0x6c9be8))
-                            };
+                        let remotes: Vec<&str> = g.branches.iter().filter(|b| b.remote).map(|b| b.name.as_str()).collect();
+                        // Two labels at most, each whole up to a width; the rest fold into
+                        // "+N", whose tooltip names them.
+                        let mut pills = ref_pills(&c.refs, &remotes);
+                        if pills.len() > 2 {
+                            let rest: Vec<String> = pills.drain(1..).map(|p| p.2).collect();
+                            pills.push(("", format!("+{}", rest.len()), rest.join("\n"), gpui::rgb(0x9a9da3)));
+                        }
+                        let refs = pills.into_iter().enumerate().map(|(k, (icon, label, tip, color))| {
+                            let color: gpui::Hsla = color.into();
                             div()
-                                .px(px(5.))
-                                .min_w_0()
+                                .id(("ref", i * 64 + k))
+                                .h(ui_px(17.))
+                                .pl(px(if icon.is_empty() { 6. } else { 5. }))
+                                .pr(px(6.))
+                                .flex()
                                 .flex_shrink()
+                                .min_w(px(44.))
+                                .items_center()
+                                .gap(px(3.))
+                                .max_w(px(150.))
                                 .overflow_hidden()
-                                .text_ellipsis()
-                                .rounded(px(3.))
-                                .border_1()
-                                .border_color(color)
+                                .rounded_full()
+                                .bg(color.opacity(0.16))
                                 .text_color(color)
                                 .text_size(ui_px(11.))
-                                .whitespace_nowrap()
-                                .child(label)
+                                .when(!icon.is_empty(), |d| d.child(crate::icons::ui_icon(icon, 11., color)))
+                                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+                                .tooltip(move |_, cx| cx.new(|_| crate::workspace::Tip(tip.clone().into())).into())
                         });
                         div()
                             .id(("commit", i))
@@ -1750,14 +1781,15 @@ impl Workspace {
                                 }),
                             )
                             .child(graph)
-                            // Branch labels give way before the subject does: at most 40% of the row.
-                            .child(div().flex().gap(px(4.)).min_w_0().max_w(gpui::relative(0.4)).overflow_hidden().children(refs))
+                            // Labels shrink (to a few letters and an ellipsis, the tooltip has the
+                            // name) before the subject goes below a readable width.
+                            .child(div().flex().items_center().gap(px(4.)).min_w_0().flex_shrink().overflow_hidden().children(refs))
                             .child(
                                 div()
                                     .pl(px(6.))
                                     .mr(px(10.))
                                     .flex_1()
-                                    .min_w(px(80.))
+                                    .min_w(px(140.))
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
@@ -1911,5 +1943,67 @@ impl Workspace {
             )
             .child(div().flex_1().min_h_0().flex().child(branches).child(center).child(details))
             .into_any_element()
+    }
+}
+
+/// A commit's refs as labels: (icon, text, full name for the tooltip, color). A local branch
+/// and its remote twin on the same commit share one label, "origin & main"; HEAD marks the
+/// branch it points at.
+fn ref_pills(refs: &[String], remotes: &[&str]) -> Vec<(&'static str, String, String, gpui::Rgba)> {
+    const HEAD: u32 = 0xe0a85a;
+    const BRANCH: u32 = 0x6c9be8;
+    const REMOTE: u32 = 0x5fb865;
+    const TAG: u32 = 0xb3ae60;
+    let is_remote = |r: &str| remotes.contains(&r);
+    let local: Vec<&str> =
+        refs.iter().map(|r| r.strip_prefix("HEAD -> ").unwrap_or(r)).filter(|r| *r != "HEAD" && !r.starts_with("tag: ") && !is_remote(r)).collect();
+    // The remote branch of the same name as local branch `b` on this commit: (full, remote).
+    let twin_of = |b: &str| {
+        refs.iter().filter(|o| is_remote(o)).find_map(|o| o.split_once('/').filter(|(_, x)| *x == b).map(|(origin, _)| (o.clone(), origin.to_string())))
+    };
+    let mut out = Vec::new();
+    for r in refs {
+        let (icon, label, tip, color) = if let Some(t) = r.strip_prefix("tag: ") {
+            ("tag", t.to_string(), format!("Tag {t}"), TAG)
+        } else if r == "HEAD" {
+            ("star", "HEAD".to_string(), "HEAD (detached)".to_string(), HEAD)
+        } else if r.ends_with("/HEAD") {
+            // origin/HEAD only says which branch the remote checks out.
+            continue;
+        } else if is_remote(r) {
+            if r.split_once('/').is_some_and(|(_, b)| local.contains(&b)) {
+                continue;
+            }
+            ("cloud", r.clone(), format!("Remote branch {r}"), REMOTE)
+        } else {
+            let (b, head) = match r.strip_prefix("HEAD -> ") {
+                Some(b) => (b, true),
+                None => (r.as_str(), false),
+            };
+            let (label, also) = match twin_of(b) {
+                Some((full, origin)) => (format!("{origin} & {b}"), format!(", also {full}")),
+                None => (b.to_string(), String::new()),
+            };
+            if head {
+                ("star", label, format!("Current branch {b}{also}"), HEAD)
+            } else {
+                ("git-branch", label, format!("Branch {b}{also}"), BRANCH)
+            }
+        };
+        out.push((icon, label, tip, gpui::rgb(color)));
+    }
+    out
+}
+
+#[cfg(test)]
+mod ref_label_tests {
+    use super::ref_pills;
+
+    #[test]
+    fn twins_share_a_label() {
+        let refs: Vec<String> =
+            ["HEAD -> main", "origin/main", "origin/HEAD", "feature/x", "origin/feature/y", "tag: v1"].iter().map(|s| s.to_string()).collect();
+        let labels: Vec<String> = ref_pills(&refs, &["origin/main", "origin/feature/y"]).into_iter().map(|p| p.1).collect();
+        assert_eq!(labels, ["origin & main", "feature/x", "origin/feature/y", "v1"]);
     }
 }
