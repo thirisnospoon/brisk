@@ -6,6 +6,7 @@
 use super::{PopupItem, PopupKind, Target, Workspace};
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use gpui::prelude::*;
 use gpui::{div, px, Animation, AnimationExt, Context, Transformation};
 use std::time::{Duration, Instant};
@@ -62,7 +63,7 @@ impl Workspace {
         let fresh = self.status_log.at.is_some_and(|t| t.elapsed() < SHOWN);
         let old = problem.is_none() && !fresh;
         let text = problem.unwrap_or_else(|| self.status.clone());
-        let mut d = div().id("sb-message").min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().rounded(px(6.)).child(text);
+        let mut d = div().id("sb-message").min_w_0().overflow_hidden().one_line().rounded(px(6.)).child(text);
         if !self.status_log.recent.is_empty() {
             d = d.cursor_pointer().hover(|s| s.bg(Theme::hover_row())).on_click(cx.listener(|this, _, _, cx| {
                 this.open_popup(PopupKind::StatusHistory);

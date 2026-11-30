@@ -5,6 +5,7 @@
 use super::{BottomTool, Workspace};
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use brisk_keymap::Action;
 use brisk_run::profile::{self, Row, SortBy};
 use brisk_run::RunKind;
@@ -536,7 +537,7 @@ impl Render for ProfileModel {
                             .min_w_0()
                             .px(px(6.))
                             .overflow_hidden()
-                            .text_ellipsis()
+                            .one_line()
                             .text_color(if r.file == "~" { Theme::text_muted() } else { Theme::text() })
                             .child(r.name(&root)),
                     )

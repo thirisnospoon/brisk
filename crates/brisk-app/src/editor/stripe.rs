@@ -6,6 +6,7 @@
 
 use super::{line_height, scroll::BAR, Editor};
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use brisk_lint::Severity;
 #[cfg(feature = "smoke")]
 use gpui::point;
@@ -295,7 +296,7 @@ impl Editor {
                     .items_center()
                     .gap(px(6.))
                     .child(crate::icons::icon(icon, 13., kind.color()))
-                    .child(div().text_ellipsis().overflow_hidden().whitespace_nowrap().child(tip.to_string()))
+                    .child(div().one_line().overflow_hidden().child(tip.to_string()))
                     .into_any_element()
             })
             .collect();

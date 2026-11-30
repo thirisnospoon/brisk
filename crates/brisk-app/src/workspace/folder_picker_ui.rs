@@ -11,6 +11,7 @@
 use super::Workspace;
 use crate::theme::{ui_px, Theme};
 use crate::ui_kit;
+use crate::ui_kit::OneLine as _;
 use brisk_project::folders::{self, Folder};
 use gpui::{div, prelude::*, px, Context, ElementId, KeyDownEvent, ScrollHandle, SharedString, Window};
 use std::path::{Path, PathBuf};
@@ -422,7 +423,7 @@ impl Workspace {
                     .tooltip(tip(p.path.to_string_lossy().into_owned()))
                     .on_click(cx.listener(move |this, _, _, cx| this.picker_go(path.clone(), None, cx)))
                     .child(crate::icons::ui_icon(p.icon, 15., Theme::text_muted()))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(p.label.clone()))
+                    .child(div().flex_1().min_w_0().overflow_hidden().one_line().child(p.label.clone()))
                     .into_any_element(),
             );
         }
@@ -459,7 +460,7 @@ impl Workspace {
                             }
                         }))
                         .child(crate::icons::ui_icon("folder", 15., if f.project { Theme::accent() } else { Theme::text_muted() }))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(f.name.clone()))
+                        .child(div().flex_1().min_w_0().overflow_hidden().one_line().child(f.name.clone()))
                         .when(f.project, |d| d.child(div().text_size(ui_px(11.5)).text_color(Theme::text_dim()).child("project")))
                         .into_any_element()
                 })
@@ -604,8 +605,7 @@ impl Workspace {
                                         .flex_1()
                                         .min_w_0()
                                         .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
+                                        .one_line()
                                         .text_size(ui_px(12.))
                                         .text_color(if b.error.is_some() { Theme::error() } else { Theme::text_dim() })
                                         .child(status),

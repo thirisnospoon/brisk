@@ -1,6 +1,7 @@
 //! The Debug window: keys and drawing of the Debugger and Console tabs.
 
 use super::*;
+use crate::ui_kit::OneLine as _;
 
 impl Workspace {
     /// Keys while the Debug window has focus (they reach the workspace's key handler).
@@ -589,18 +590,7 @@ impl Render for DebugModel {
                     .tooltip(|_, cx| cx.new(|_| crate::workspace::Tip("Mute Breakpoints".into())).into())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(DebugEvent::Dispatch(Action::MuteBreakpoints)))),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl(px(10.))
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .text_size(ui_px(12.))
-                    .text_color(Theme::text_muted())
-                    .child(title),
-            );
+            .child(div().flex_1().min_w_0().pl(px(10.)).overflow_hidden().one_line().text_size(ui_px(12.)).text_color(Theme::text_muted()).child(title));
         let tab = |id: &'static str, label: &'static str, t: DebugTab, cur: DebugTab, cx: &mut Context<Self>| {
             div()
                 .id(id)

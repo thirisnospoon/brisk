@@ -9,6 +9,7 @@
 use crate::diff_view::{line_text, right_to_left, side, tool, Block, Side};
 use crate::editor::Editor;
 use crate::theme::{mono_font, ui_font, ui_px, Theme};
+use crate::ui_kit::OneLine as _;
 use brisk_git::Chunk;
 use brisk_settings::{font_size, line_height};
 use gpui::prelude::*;
@@ -858,8 +859,7 @@ impl Render for MergeView {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
+                            .one_line()
                             .text_size(ui_px(12.))
                             .text_color(if confirm { Theme::error() } else { Theme::text_dim() })
                             .child(if confirm {

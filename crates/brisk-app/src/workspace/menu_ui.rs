@@ -7,6 +7,7 @@ use super::Workspace;
 use crate::editor::Editor;
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use brisk_keymap::Action;
 use gpui::prelude::*;
 use gpui::{div, point, px, ClipboardItem, Context, Entity, KeyDownEvent, Pixels, Point, Size, Window};
@@ -399,7 +400,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, window, cx| this.run_menu_entry(depth, i, window, cx)))
                     // A long label gives way to its shortcut (cut with an ellipsis), so the
                     // shortcut never runs past the menu's edge.
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+                    .child(div().flex_1().min_w_0().overflow_hidden().one_line().child(label))
                     .child(div().flex_none().whitespace_nowrap().text_size(px(if sub { 14. } else { 12. })).text_color(Theme::text_muted()).child(right))
                     .into_any_element()
             }

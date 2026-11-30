@@ -139,6 +139,9 @@ Phase 2 came first, against engines that already exist: `crates/brisk-docker` sp
 Engine API over a named pipe, a Unix socket or `ssh host docker system dial-stdio`, and
 Services → Docker lists containers and images with start, stop, restart, remove, logs,
 inspect and an exec terminal. When Brisk's own engine exists it becomes one more pipe.
+Parts of phases 4 and 5 followed on those engines too: a Python interpreter inside a
+running container, a project's `devcontainer.json` or Compose service brought up for one
+(`crates/brisk-run/src/devcontainer.rs`), and its web server forwarded to localhost.
 
 Next, when phase 1 resumes: boot that kernel under `-accel whpx -m 512 -nographic`, measure
 cold start and host memory, then build the guest image with Docker and brisk-agent (in CI,

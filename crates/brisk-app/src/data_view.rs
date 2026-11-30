@@ -8,6 +8,7 @@
 use crate::editor::Editor;
 use crate::theme::{mono_font, ui_font, Theme};
 use crate::ui_kit;
+use crate::ui_kit::OneLine as _;
 use brisk_dap::Client;
 use gpui::prelude::*;
 use gpui::{
@@ -404,8 +405,7 @@ impl DataView {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .one_line()
                     .text_size(px(12.))
                     .text_color(if self.error.is_some() { Theme::error() } else { Theme::text_muted() })
                     .child(summary),
@@ -448,7 +448,7 @@ impl DataView {
                     .cursor_pointer()
                     .hover(|s| s.bg(Theme::hover_row()))
                     .tooltip(move |_, cx| cx.new(|_| crate::workspace::Tip(format!("{dtype} · click to sort").into())).into())
-                    .child(div().min_w_0().overflow_hidden().text_ellipsis().font_weight(gpui::FontWeight::SEMIBOLD).child(name.clone()))
+                    .child(div().min_w_0().overflow_hidden().one_line().font_weight(gpui::FontWeight::SEMIBOLD).child(name.clone()))
                     .when_some(arrow, |d, a| d.child(div().text_size(px(9.)).text_color(Theme::accent()).child(a)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.focus);

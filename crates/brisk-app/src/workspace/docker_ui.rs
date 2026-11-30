@@ -7,6 +7,7 @@
 use super::services_ui::Item;
 use super::{BottomTool, PopupItem, Target, Workspace};
 use crate::theme::{mono_font, ui_px, Theme};
+use crate::ui_kit::OneLine as _;
 use brisk_docker::{Client, Container, Engine, Image, Info, Stamp};
 use gpui::prelude::*;
 use gpui::{div, px, uniform_list, Context, Focusable, UniformListScrollHandle, Window};
@@ -56,6 +57,12 @@ pub struct Docker {
     /// The container or image waiting for the Remove confirmation: engine, id, name.
     confirm: Option<(usize, String, String)>,
     polling: bool,
+    /// What the project can bring up (its dev containers and Compose services), read when
+    /// Add Docker Interpreter opens.
+    project: Vec<brisk_run::devcontainer::Target>,
+    /// A brought-up dev container and the project folder mounted in it: the interpreter
+    /// picked there uses that folder.
+    mount: Option<(String, String)>,
 }
 
 /// A stable small key for a container or image id (the tree's items are `Copy`).
@@ -425,6 +432,7 @@ impl Workspace {
     /// Add Docker Interpreter: the engines' running containers, listed as they load.
     pub(super) fn docker_interpreter_start(&mut self, cx: &mut Context<Self>) {
         self.docker.load();
+        self.docker.project = brisk_run::devcontainer::targets(&self.root);
         for i in 0..self.docker.engines.len() {
             self.docker_refresh(i, cx);
         }
@@ -439,6 +447,17 @@ impl Workspace {
         for e in &self.docker.engines {
             let Some(via) = exec_via(&e.engine) else { continue };
             waiting |= e.loading && e.refreshed.is_none();
+            for (i, t) in self.docker.project.iter().enumerate() {
+                if !t.label().to_lowercase().contains(&ql) {
+                    continue;
+                }
+                v.push(PopupItem {
+                    label: t.label(),
+                    detail: format!("{} · {}", t.file(), e.engine.label()),
+                    hint: String::new(),
+                    target: Target::DockerUp(i, via.clone()),
+                });
+            }
             for c in e.containers.iter().filter(|c| c.running()) {
                 if !(c.name.to_lowercase().contains(&ql) || c.image.to_lowercase().contains(&ql)) {
                     continue;
@@ -471,6 +490,59 @@ impl Workspace {
             });
         }
         v
+    }
+
+    /// A dev container or Compose service of the project: brought up on the engine (built,
+    /// started, its postCreateCommand run), then its Pythons are listed as for a running
+    /// container.
+    pub(super) fn docker_up(&mut self, i: usize, via: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.popup = None;
+        let Some(target) = self.docker.project.get(i).cloned() else { return };
+        let place = via.clone().unwrap_or_else(|| "this machine".into());
+        self.status = format!("{}: starting on {place}…", target.label());
+        cx.notify();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+        let root = self.root.clone();
+        let (t, v) = (target.clone(), via.clone());
+        let task = cx.background_executor().spawn(async move {
+            let progress = move |m: &str| {
+                let _ = tx.unbounded_send(m.to_string());
+            };
+            brisk_run::devcontainer::up(&root, &t, v.as_deref(), &progress)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            let label = target.label();
+            while let Some(m) = rx.next().await {
+                let _ = this.update(cx, |this, cx| {
+                    this.status = format!("{label}: {m}");
+                    cx.notify();
+                });
+            }
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(up) => {
+                    let host = brisk_run::ssh::container_host(&up.container, via.as_deref());
+                    this.docker.mount = up.workspace.map(|w| (host.clone(), w));
+                    this.ssh_pick_host(host, window, cx);
+                }
+                Err(e) => {
+                    this.status = format!("{label}: {e}");
+                    this.show_toast(format!("Cannot start {label} on {place}: {e}"), true, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The project folder mounted in the dev container `host`, once, for its interpreter.
+    pub(super) fn docker_take_mount(&mut self, host: &str) -> Option<String> {
+        if self.docker.mount.as_ref().is_some_and(|(h, _)| h == host) {
+            self.docker.mount.take().map(|(_, w)| w)
+        } else {
+            None
+        }
     }
 
     // --- Connections ------------------------------------------------------------------------
@@ -582,9 +654,7 @@ impl Workspace {
                     }),
                 )
         };
-        let detail = |t: String| {
-            div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(ui_px(11.5)).text_color(Theme::text_dim()).child(t)
-        };
+        let detail = |t: String| div().flex_1().min_w_0().overflow_hidden().one_line().text_size(ui_px(11.5)).text_color(Theme::text_dim()).child(t);
         let chevron = |open: bool| crate::icons::ui_icon(if open { "chevron-down" } else { "chevron-right" }, 12., Theme::text_muted());
         for (i, e) in self.docker.engines.iter().enumerate() {
             let state = match (&e.error, &e.info) {
@@ -798,19 +868,8 @@ impl Workspace {
                         }
                     })))
                     .child(div().w(px(6.)).flex_shrink_0())
-                    .child(
-                        div().flex_shrink_0().max_w(px(260.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(ui_kit::tool_title(c.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(ui_px(12.))
-                            .text_color(Theme::text_muted())
-                            .child(c.status.clone()),
-                    );
+                    .child(div().flex_shrink_0().max_w(px(260.)).overflow_hidden().one_line().child(ui_kit::tool_title(c.name.clone())))
+                    .child(div().min_w_0().overflow_hidden().one_line().text_size(ui_px(12.)).text_color(Theme::text_muted()).child(c.status.clone()));
                 let ports = c.ports_text();
                 let sub = div()
                     .flex()

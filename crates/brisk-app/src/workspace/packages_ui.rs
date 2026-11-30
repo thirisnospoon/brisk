@@ -8,6 +8,7 @@ use super::{BottomTool, Workspace};
 use crate::editor::Editor;
 use crate::theme::ui_px;
 use crate::theme::{mono_font, Theme};
+use crate::ui_kit::OneLine as _;
 use brisk_keymap::Action;
 use brisk_run::env::packages::{self as py_packages, Package, Tool};
 use gpui::prelude::*;
@@ -821,15 +822,7 @@ impl Workspace {
                 }
             })))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_size(ui_px(12.))
-                    .text_color(Theme::text_muted())
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(format!("{tool} · {interp}")),
+                div().flex_1().min_w_0().overflow_hidden().text_size(ui_px(12.)).text_color(Theme::text_muted()).one_line().child(format!("{tool} · {interp}")),
             );
         let notice: Option<gpui::AnyElement> = if let Some(pk) = &p.confirm {
             Some(
@@ -915,7 +908,7 @@ impl Workspace {
             .border_color(Theme::divider())
             .child(div().w(px(320.)).child(format!("Package ({})", visible.len())))
             .child(div().w(px(200.)).child("Version"))
-            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(busy_note));
+            .child(div().flex_1().min_w_0().overflow_hidden().one_line().child(busy_note));
         div().id("pkg-window").size_full().flex().flex_col().text_size(ui_px(13.)).child(toolbar).children(notice).child(header).child(rows).into_any_element()
     }
 }

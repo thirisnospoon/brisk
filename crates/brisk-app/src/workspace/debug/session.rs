@@ -1,6 +1,7 @@
 //! Debug sessions: start, attach, stop, stepping, adapter events, Smart Step Into and Attach to Process.
 
 use super::*;
+use crate::ui_kit::OneLine as _;
 use crate::workspace::install_offer_ui::Then;
 use brisk_run::ssh::SshInterpreter;
 
@@ -802,8 +803,7 @@ impl DebugModel {
                 .when(selected, |x| x.bg(Theme::selection_row()))
                 .when(!selected, |x| x.hover(|s| s.bg(Theme::hover_row())))
                 .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
+                .one_line()
                 .child(label.clone())
                 .on_click(cx.listener(move |this, _, _, cx| this.chooser_go(i, cx)))
         });

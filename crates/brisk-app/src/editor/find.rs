@@ -5,6 +5,7 @@
 
 use super::{line_height, Editor};
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use gpui::prelude::*;
 use gpui::{div, px, Context, Entity, Keystroke, Subscription, Window};
 use std::ops::Range;
@@ -542,16 +543,10 @@ impl Editor {
                 .child(div().w(px(16.)))
                 .child(input(r, false))
                 .child(toggle("find-preserve", "Preserve case", preserve, 'p', cx))
-                .children(preview.map(|p| {
-                    div()
-                        .max_w(px(220.))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_size(px(12.))
-                        .text_color(Theme::text_muted())
-                        .child(format!("→ {p}"))
-                }))
+                .children(
+                    preview
+                        .map(|p| div().max_w(px(220.)).overflow_hidden().one_line().text_size(px(12.)).text_color(Theme::text_muted()).child(format!("→ {p}"))),
+                )
                 .child(button("find-replace", "Replace", cx, |e, _, cx| e.replace_current(cx)))
                 .child(button("find-replace-all", "Replace All", cx, |e, _, cx| {
                     e.replace_all(cx);

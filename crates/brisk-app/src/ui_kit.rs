@@ -7,6 +7,20 @@ use gpui::{div, prelude::*, px, Div, Entity, Stateful, Styled};
 use crate::editor::Editor;
 use crate::theme::{ui_font, Theme};
 
+/// Text cut to one line with "…" at the end when it does not fit.
+///
+/// gpui's own `.truncate()` (no wrapping plus `text_ellipsis`) never cuts: a text that does
+/// not wrap keeps the size of its first measure, which is the full width, so it is clipped
+/// mid-letter instead. Text that may wrap is measured again for its real width, and one
+/// line of it, cut to that width, gets the ellipsis.
+pub trait OneLine: Styled + Sized {
+    fn one_line(self) -> Self {
+        self.overflow_hidden().whitespace_normal().text_ellipsis().line_clamp(1)
+    }
+}
+
+impl<T: Styled> OneLine for T {}
+
 /// Inputs and buttons in dialogs and tool window toolbars.
 pub const CONTROL_H: f32 = 28.;
 /// Inputs in thin bars (the editor's Find bar, the Git log filter).

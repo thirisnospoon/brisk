@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::theme::ui_px;
+use crate::ui_kit::OneLine as _;
 use brisk_git::{Branch, Commit, FileChange, FileStatus, GraphRow, Repo, Status};
 use gpui::{canvas, fill, point, size, Bounds, Hsla, PathBuilder};
 use std::cell::RefCell;
@@ -1521,19 +1522,10 @@ impl Workspace {
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_amend(cx))),
                             )
                             .child(div().flex_1())
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .text_size(ui_px(11.))
-                                    .text_color(Theme::text_dim())
-                                    .child(match busy {
-                                        Some(b) => format!("{b}…"),
-                                        None => format!("Ctrl+Enter · {}", shortcut(Action::Commit)),
-                                    }),
-                            ),
+                            .child(div().min_w_0().overflow_hidden().one_line().text_size(ui_px(11.)).text_color(Theme::text_dim()).child(match busy {
+                                Some(b) => format!("{b}…"),
+                                None => format!("Ctrl+Enter · {}", shortcut(Action::Commit)),
+                            })),
                     )
                     .child(
                         div()
@@ -1602,7 +1594,7 @@ impl Workspace {
                     14.,
                     if b.current { gpui::rgb(0xe0a85a).into() } else { Theme::text_muted() },
                 ))
-                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(b.name.clone()))
+                .child(div().min_w_0().overflow_hidden().one_line().child(b.name.clone()))
         };
         let mut branches = div()
             .id("git-branches")
@@ -1626,7 +1618,7 @@ impl Workspace {
             .pl(px(10.))
             .text_size(ui_px(13.))
             .text_color(Theme::text())
-            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(format!("HEAD ({})", self.branch_label(cx))));
+            .child(div().min_w_0().overflow_hidden().one_line().child(format!("HEAD ({})", self.branch_label(cx))));
         branches = branches.child(head);
         let local: Vec<Branch> = g.branches.iter().filter(|b| !b.remote).cloned().collect();
         let remote: Vec<Branch> = g.branches.iter().filter(|b| b.remote).cloned().collect();
@@ -1741,8 +1733,7 @@ impl Workspace {
                                 .pl(px(if icon.is_empty() { 6. } else { 5. }))
                                 .pr(px(6.))
                                 .flex()
-                                .flex_shrink()
-                                .min_w(px(44.))
+                                .flex_shrink_0()
                                 .items_center()
                                 .gap(px(3.))
                                 .max_w(px(150.))
@@ -1752,7 +1743,7 @@ impl Workspace {
                                 .text_color(color)
                                 .text_size(ui_px(11.))
                                 .when(!icon.is_empty(), |d| d.child(crate::icons::ui_icon(icon, 11., color)))
-                                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+                                .child(div().min_w_0().overflow_hidden().one_line().child(label))
                                 .tooltip(move |_, cx| cx.new(|_| crate::workspace::Tip(tip.clone().into())).into())
                         });
                         div()
@@ -1781,28 +1772,17 @@ impl Workspace {
                                 }),
                             )
                             .child(graph)
-                            // Labels shrink (to a few letters and an ellipsis, the tooltip has the
-                            // name) before the subject goes below a readable width.
-                            .child(div().flex().items_center().gap(px(4.)).min_w_0().flex_shrink().overflow_hidden().children(refs))
-                            .child(
-                                div()
-                                    .pl(px(6.))
-                                    .mr(px(10.))
-                                    .flex_1()
-                                    .min_w(px(140.))
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(c.subject.clone()),
-                            )
+                            // Labels keep their width (each at most 150 px, cut with "…"); the
+                            // subject gives way.
+                            .child(div().flex().items_center().gap(px(4.)).flex_shrink_0().children(refs))
+                            .child(div().pl(px(6.)).mr(px(10.)).flex_1().min_w(px(140.)).overflow_hidden().one_line().child(c.subject.clone()))
                             .child(
                                 div()
                                     .w(px(102.))
                                     .mr(px(8.))
                                     .flex_shrink_0()
                                     .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
+                                    .one_line()
                                     .text_color(Theme::text_muted())
                                     .child(c.author.clone()),
                             )

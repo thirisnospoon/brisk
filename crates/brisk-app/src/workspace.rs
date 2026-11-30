@@ -77,6 +77,7 @@ use crate::merge_view::MergeView;
 use crate::terminal_view::TerminalPanel;
 use crate::theme::ui_px;
 use crate::theme::{mono_font, ui_font, Theme};
+use crate::ui_kit::OneLine as _;
 use brisk_keymap::{Action, KeyContext, KeyResolver, Resolution, ALL_ACTIONS};
 use brisk_project::{FileList, NodeId, ProjectTree};
 use gpui::prelude::*;
@@ -320,6 +321,9 @@ enum Target {
     AddDocker,
     /// A container's "host" (see `brisk_run::ssh::container_host`): list its Pythons.
     DockerPython(String),
+    /// A dev container or Compose service of the project (an index into what Add Docker
+    /// Interpreter read), to bring up on the engine behind the SSH host (None: this machine's).
+    DockerUp(usize, Option<String>),
     KeymapPick(Action),
     KeymapAdd(Action),
     /// The action and the shortcut to remove (`chord_id` form).
@@ -2001,6 +2005,7 @@ impl Workspace {
                     Some(Target::SshHost(h)) => self.ssh_pick_host(h, window, cx),
                     Some(Target::AddDocker) => self.docker_interpreter_start(cx),
                     Some(Target::DockerPython(h)) => self.ssh_pick_host(h, window, cx),
+                    Some(Target::DockerUp(i, via)) => self.docker_up(i, via, window, cx),
                     Some(Target::DockerConnect(spec)) => self.docker_add_connection(spec, window, cx),
                     Some(Target::SshPython(h, p, v)) => self.ssh_pick_python(h, p, v, window, cx),
                     Some(Target::SshUse(uri)) => self.ssh_use(uri, window, cx),
@@ -2691,7 +2696,7 @@ impl Workspace {
                         }),
                     )
                     .child(div().flex_shrink_0().flex().items_center().child(crate::icons::glyph(icon, 14., color)))
-                    .child(div().min_w_0().overflow_hidden().text_ellipsis().text_color(name_color).child(title))
+                    .child(div().min_w_0().overflow_hidden().one_line().text_color(name_color).child(title))
                     .when(dirty, |d| d.child(crate::icons::dot(6., Theme::text_muted())))
                     .when(pinned, |d| {
                         d.child(
@@ -3118,7 +3123,7 @@ impl Workspace {
             Target::Interpreter(_) => ("◆", gpui::rgb(0x4b8bbe).into()),
             Target::AddInterpreter | Target::CreateVenv(_) | Target::SyncEnv(_) | Target::AddSsh | Target::AddDocker => ("+", gpui::rgb(0x4b8bbe).into()),
             Target::SshUse(_) | Target::SshHost(_) | Target::SshPython(..) => ("◆", gpui::rgb(0x4b8bbe).into()),
-            Target::DockerConnect(_) | Target::DockerPython(_) => ("+", gpui::rgb(0x2496ed).into()),
+            Target::DockerConnect(_) | Target::DockerPython(_) | Target::DockerUp(..) => ("+", gpui::rgb(0x2496ed).into()),
             Target::KeymapPick(_)
             | Target::KeymapAdd(_)
             | Target::KeymapRemove(..)
@@ -3228,13 +3233,13 @@ impl Workspace {
                     .child(n),
                 None => div().w(ui_px(16.)).flex_shrink_0().flex().items_center().justify_center().child(crate::icons::glyph(icon, 14., color)),
             })
-            .child(div().min_w_0().flex_shrink().overflow_hidden().text_ellipsis().child(label))
+            .child(div().min_w_0().flex_shrink().overflow_hidden().one_line().child(label))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .text_ellipsis()
+                    .one_line()
                     .text_color(Theme::text_dim())
                     .text_size(ui_px(12.))
                     .when(show_detail, |d| d.child(it.detail.clone())),

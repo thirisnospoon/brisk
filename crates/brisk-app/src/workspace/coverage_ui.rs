@@ -6,6 +6,7 @@ use super::{BottomTool, Workspace};
 use crate::editor::Editor;
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use brisk_keymap::Action;
 use brisk_run::coverage::{self, Report};
 use brisk_run::{RunConfig, RunKind};
@@ -589,7 +590,7 @@ impl Render for CoverageModel {
                             cx.notify();
                         }),
                     )
-                    .child(div().flex_1().overflow_hidden().text_ellipsis().text_color(Theme::text()).child(rel(&f.path)))
+                    .child(div().flex_1().overflow_hidden().one_line().text_color(Theme::text()).child(rel(&f.path)))
                     .child(
                         div()
                             .w(px(120.))

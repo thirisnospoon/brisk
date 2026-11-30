@@ -206,7 +206,9 @@ impl Workspace {
         let home = self.env.update(cx, |e, _| e.ssh_found.take()).map(|(_, i)| i.home).unwrap_or_default();
         self.reload_runs(cx);
         let existing = self.env.read(cx).ssh_interpreters().iter().find(|s| s.host == host).map(|s| s.remote_root.clone());
-        let remote_root = existing.unwrap_or_else(|| ssh::default_remote_root(&home, &self.root));
+        // A dev container has the project mounted: its folder there, not an upload of its own.
+        let mounted = self.docker_take_mount(&host);
+        let remote_root = mounted.or(existing).unwrap_or_else(|| ssh::default_remote_root(&home, &self.root));
         let s = SshInterpreter { host, python, version, remote_root };
         self.env.update(cx, |e, cx| e.add_ssh(s.clone(), cx));
         self.status = format!("Interpreter: {}", s.label());

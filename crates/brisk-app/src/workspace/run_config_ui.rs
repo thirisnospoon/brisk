@@ -5,6 +5,7 @@
 use super::Workspace;
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use brisk_run::{RunConfig, RunKind};
 use gpui::prelude::*;
 use gpui::{div, px, Context, KeyDownEvent, Window};
@@ -1217,16 +1218,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .child(
-                            div()
-                                .w(px(150.))
-                                .flex_shrink_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .text_color(Theme::text_muted())
-                                .child(label(f, kind)),
-                        )
+                        .child(div().w(px(150.)).flex_shrink_0().overflow_hidden().one_line().text_color(Theme::text_muted()).child(label(f, kind)))
                         .child(
                             crate::ui_kit::input_frame(active, false, crate::ui_kit::CONTROL_H)
                                 .when(f == Field::Kind, |d| d.h_auto().min_h(px(crate::ui_kit::CONTROL_H)).py(px(3.)))
@@ -1310,9 +1302,8 @@ impl Workspace {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .whitespace_nowrap()
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .one_line()
                                         .text_size(ui_px(11.))
                                         .text_color(Theme::text_dim())
                                         .child("Tab / ↑↓ fields · Alt+↑↓ configurations · Enter OK · Esc Cancel"),

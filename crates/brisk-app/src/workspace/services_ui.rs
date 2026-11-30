@@ -7,6 +7,7 @@ use super::{BottomTool, Workspace};
 use crate::terminal_view::RunInfo;
 use crate::theme::ui_px;
 use crate::theme::Theme;
+use crate::ui_kit::OneLine as _;
 use gpui::prelude::*;
 use gpui::{div, px, Context, FocusHandle, Window};
 use std::collections::HashMap;
@@ -229,17 +230,7 @@ impl Workspace {
                     )
                     .child(div().w(px(14.)).flex().items_center().child(crate::icons::glyph(glyph, 12., color)))
                     .child(div().flex_shrink_0().whitespace_nowrap().child(r.name.clone()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(ui_px(11.5))
-                            .text_color(Theme::text_dim())
-                            .child(detail),
-                    )
+                    .child(div().flex_1().min_w_0().overflow_hidden().one_line().text_size(ui_px(11.5)).text_color(Theme::text_dim()).child(detail))
                     .child(small(("svc-rerun", id), "↻", Theme::file_added(), "Rerun").child(track(id, "rerun")).on_click(cx.listener(
                         move |this, _, w, cx| {
                             cx.stop_propagation();
