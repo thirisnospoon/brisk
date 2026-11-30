@@ -202,7 +202,7 @@ impl Workspace {
         }
         self.toggle_bottom(BottomTool::Packages, window, cx);
         if self.bottom == Some(BottomTool::Packages) {
-            let python = self.interpreter(cx).map(|i| i.path);
+            let python = self.packages_python(cx).0;
             let stale = self.packages.as_ref().is_some_and(|p| p.list.is_empty() || p.python != python);
             if stale {
                 self.refresh_packages(cx);
@@ -214,8 +214,17 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Whose packages the window shows: the SSH interpreter (its URI as the path), else the
+    /// local project interpreter.
+    fn packages_python(&self, cx: &gpui::App) -> (Option<PathBuf>, Option<brisk_run::ssh::SshInterpreter>) {
+        match self.env.read(cx).ssh() {
+            Some(s) => (Some(PathBuf::from(s.uri())), Some(s)),
+            None => (self.interpreter(cx).map(|i| i.path), None),
+        }
+    }
+
     pub(super) fn refresh_packages(&mut self, cx: &mut Context<Self>) {
-        let python = self.interpreter(cx).map(|i| i.path);
+        let (python, remote) = self.packages_python(cx);
         let Some(p) = self.packages.as_mut() else { return };
         let Some(py) = python.clone() else {
             p.error = Some("No Python interpreter: set one for the project to manage its packages.".into());
@@ -234,8 +243,11 @@ impl Workspace {
         let project = p.project.clone();
         let root = self.root.clone();
         let task = cx.background_executor().spawn(async move {
-            let tool = tool.unwrap_or_else(|| py_packages::tool_for(&py));
-            let project = project.unwrap_or_else(|| brisk_run::env::manager::project_tool(&root, &py));
+            // On a host: its pip, straight into its environment.
+            let (tool, project) = match remote {
+                Some(r) => (tool.unwrap_or(Tool::Ssh(r)), None),
+                None => (tool.unwrap_or_else(|| py_packages::tool_for(&py)), project.unwrap_or_else(|| brisk_run::env::manager::project_tool(&root, &py))),
+            };
             let list = py_packages::list(&py, &tool);
             (tool, project, list)
         });
@@ -399,7 +411,7 @@ impl Workspace {
         if self.packages.is_none() {
             self.packages = Some(Packages::new(cx));
         }
-        let python = self.interpreter(cx).map(|i| i.path);
+        let python = self.packages_python(cx).0;
         if self.packages.as_ref().is_some_and(|p| p.python != python) {
             self.refresh_packages(cx);
         }
@@ -489,8 +501,9 @@ impl Workspace {
     }
 
     fn load_package_index(&mut self, cx: &mut Context<Self>) {
+        // The index is fetched here, by a local Python, whatever interpreter the window shows.
+        let Some(py) = self.interpreter(cx).map(|i| i.path) else { return };
         let Some(p) = self.packages.as_mut() else { return };
-        let Some(py) = p.python.clone() else { return };
         p.index_loading = true;
         let task = cx.background_executor().spawn(async move { py_packages::index_file(&py) });
         cx.spawn(async move |this, cx| {
@@ -767,14 +780,18 @@ impl Workspace {
             .with_priority(1)
             .into_any_element()
         });
+        // On a narrow window (a 13" laptop beside the Project view) the install group goes
+        // to a second row rather than off the edge.
         let toolbar = div()
             .flex()
+            .flex_wrap()
             .flex_shrink_0()
             .items_center()
             .gap(px(6.))
             .pl(px(12.))
             .pr(px(6.))
-            .h(ui_px(CONTROL_H + 10.))
+            .py(px(4.))
+            .min_h(ui_px(CONTROL_H + 10.))
             .border_b_1()
             .border_color(Theme::divider())
             .child(crate::ui_kit::tool_title("Python Packages"))

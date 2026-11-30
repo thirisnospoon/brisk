@@ -44,13 +44,21 @@ pub struct Console {
 impl Console {
     pub fn start(python: &Path, cwd: &Path) -> std::io::Result<Self> {
         let mut cmd = std::process::Command::new(python);
-        cmd.args(["-u", "-X", "utf8", "-c", BOOT])
-            .current_dir(cwd)
-            .env("PYTHONIOENCODING", "utf-8")
-            .env("PYTHONUNBUFFERED", "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(["-u", "-X", "utf8", "-c", BOOT]).current_dir(cwd).env("PYTHONIOENCODING", "utf-8").env("PYTHONUNBUFFERED", "1");
+        Self::spawn(cmd)
+    }
+
+    /// The console on an SSH host, in the project's folder there (uploaded beforehand).
+    pub fn start_remote(root: &Path, remote: &crate::ssh::SshInterpreter) -> std::io::Result<Self> {
+        crate::ssh::check_host(&remote.host).map_err(std::io::Error::other)?;
+        let (ssh, args) = crate::ssh::python_pipe(root, remote, BOOT);
+        let mut cmd = std::process::Command::new(ssh);
+        cmd.args(args);
+        Self::spawn(cmd)
+    }
+
+    fn spawn(mut cmd: std::process::Command) -> std::io::Result<Self> {
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         brisk_platform::process::no_window(&mut cmd);
         let mut child = cmd.spawn()?;
         brisk_platform::process::adopt(&child);
@@ -331,5 +339,56 @@ mod tests {
         assert_eq!(text(&evs, false), "41\n");
         c.run("exit()").unwrap();
         wait(&mut c, |e| matches!(e, Event::Exited(_)));
+    }
+
+    /// Against a real host: `BRISK_SSH_TEST_HOST=dev-server cargo test -p brisk-run console -- --ignored`.
+    /// The console runs in the uploaded project there, imports its modules, is interrupted, and
+    /// the host's packages are listed without pip.
+    #[test]
+    #[ignore]
+    fn console_and_packages_on_a_host() {
+        use crate::ssh;
+        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let info = ssh::probe(&host).unwrap();
+        let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
+        let root = std::env::temp_dir().join(format!("brisk-console-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("helper.py"),
+            "ANSWER = 42
+",
+        )
+        .unwrap();
+        let remote = ssh::SshInterpreter { host: host.clone(), python, version, remote_root: ssh::default_remote_root(&info.home, &root) };
+        ssh::sync(&host, &root, &remote.remote_root).unwrap();
+        let mut c = Console::start_remote(&root, &remote).unwrap();
+        wait(&mut c, |e| matches!(e, Event::Ready(_)));
+        c.run(
+            "import helper, os
+print(helper.ANSWER, os.getcwd() == helper.__file__.rsplit('/', 1)[0])",
+        )
+        .unwrap();
+        let evs = wait(&mut c, |e| matches!(e, Event::Done { .. }));
+        assert_eq!(
+            text(&evs, false),
+            "42 True
+"
+        );
+        c.run(
+            "import time
+while True: time.sleep(0.05)",
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(2000)); // the command is running over there
+        c.interrupt().unwrap();
+        let evs = wait(&mut c, |e| matches!(e, Event::Done { .. }));
+        assert!(text(&evs, true).contains("KeyboardInterrupt"), "{evs:?}");
+        drop(c);
+        let tool = crate::env::packages::Tool::Ssh(remote.clone());
+        let list = crate::env::packages::list(std::path::Path::new(&remote.uri()), &tool).unwrap();
+        assert!(!list.is_empty());
+        ssh::run_script(&host, &format!("rm -rf {}", ssh::quote(&remote.remote_root)), None).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

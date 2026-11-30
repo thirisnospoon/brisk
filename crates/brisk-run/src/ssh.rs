@@ -502,6 +502,36 @@ pub fn debug_adapter(remote: &SshInterpreter, helper: &str) -> (PathBuf, Vec<Str
     (ssh_exe(), args)
 }
 
+/// A Python program on the host talking over the `ssh` connection's stdin and stdout (the
+/// Python Console): `python -u -X utf8 -c <code>` in the project folder there, with the
+/// project on `PYTHONPATH` as for a run. Hanging up ends it (its stdin closes).
+pub fn python_pipe(root: &Path, remote: &SshInterpreter, code: &str) -> (PathBuf, Vec<String>) {
+    let mut script =
+        format!("mkdir -p {rr} && cd {rr} && {}exec env PYTHONIOENCODING=utf-8 PYTHONUNBUFFERED=1", path_export(remote), rr = quote(&remote.remote_root));
+    for (k, v) in remote_env(root, remote, &HashMap::new()) {
+        script.push_str(&format!(" {}", quote(&format!("{k}={v}"))));
+    }
+    script.push_str(&format!(" {} -u -X utf8 -c {}", quote(&remote.python), quote(code)));
+    let mut args = vec!["-q".to_string(), "-T".into()];
+    args.extend(connect_args(&remote.host));
+    args.push(script);
+    (ssh_exe(), args)
+}
+
+/// Runs the host's interpreter with `args` (in the home folder) and waits: its output, or
+/// why ssh could not start.
+pub fn python_output(remote: &SshInterpreter, args: &[&str]) -> Result<std::process::Output, String> {
+    check_host(&remote.host)?;
+    let mut script = format!("{}exec {}", path_export(remote), quote(&remote.python));
+    for a in args {
+        script.push(' ');
+        script.push_str(&quote(a));
+    }
+    let mut c = ssh_command(&remote.host);
+    c.arg(script).stdin(Stdio::null());
+    c.output().map_err(|e| format!("Cannot start ssh: {e}"))
+}
+
 /// Whether a command is a remote run made by [`wrap`].
 pub fn is_remote(cmd: &Command) -> bool {
     cmd.env.contains_key(MAP_ENV)

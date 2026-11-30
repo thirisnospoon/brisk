@@ -13,12 +13,14 @@ pub struct Package {
 pub enum Tool {
     Pip,
     Uv(PathBuf),
+    /// pip of an interpreter on an SSH host, run there.
+    Ssh(crate::ssh::SshInterpreter),
 }
 
 impl Tool {
     pub fn label(&self) -> &'static str {
         match self {
-            Tool::Pip => "pip",
+            Tool::Pip | Tool::Ssh(_) => "pip",
             Tool::Uv(_) => "uv",
         }
     }
@@ -42,6 +44,11 @@ pub fn tool_for(python: &Path) -> Tool {
 
 fn run(python: &Path, tool: &Tool, args: &[&str]) -> Result<String, String> {
     let out = match tool {
+        Tool::Ssh(r) => {
+            let mut a = vec!["-m", "pip"];
+            a.extend(args);
+            return crate::ssh::python_output(r, &a).and_then(finish);
+        }
         Tool::Pip => command(python).args(["-m", "pip"]).args(args).output(),
         Tool::Uv(uv) => {
             let py = python.to_string_lossy().to_string();
@@ -52,6 +59,11 @@ fn run(python: &Path, tool: &Tool, args: &[&str]) -> Result<String, String> {
         }
     }
     .map_err(|e| format!("Cannot run {}: {e}", tool.label()))?;
+    finish(out)
+}
+
+/// pip's stdout, or the line of its stderr that says what went wrong.
+fn finish(out: std::process::Output) -> Result<String, String> {
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if out.status.success() {
         Ok(stdout)
@@ -79,7 +91,20 @@ pub fn parse_list(json: &str) -> Vec<Package> {
     list
 }
 
+/// What a host's interpreter has installed, read with `importlib.metadata`: a system Python
+/// often has no pip, and this needs none.
+const LIST_REMOTE: &str = "import json, importlib.metadata as m
+seen = {}
+for d in m.distributions():
+    n = d.metadata['Name']
+    if n and n.lower() not in seen:
+        seen[n.lower()] = {'name': n, 'version': d.version}
+print(json.dumps(list(seen.values())))";
+
 pub fn list(python: &Path, tool: &Tool) -> Result<Vec<Package>, String> {
+    if let Tool::Ssh(r) = tool {
+        return crate::ssh::python_output(r, &["-c", LIST_REMOTE]).and_then(finish).map(|s| parse_list(&s));
+    }
     run(python, tool, &["list", "--format=json"]).map(|s| parse_list(&s))
 }
 

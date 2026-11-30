@@ -8,6 +8,7 @@ use crate::theme::ui_px;
 use crate::theme::{mono_font, Theme};
 use brisk_keymap::Action;
 use brisk_run::console::{Console, Event, Var};
+use brisk_run::ssh;
 use gpui::prelude::*;
 use gpui::{div, list, px, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ListAlignment, ListOffset, ListState, Window};
 use std::path::PathBuf;
@@ -198,7 +199,7 @@ impl Workspace {
     /// The project interpreter changed: a running console keeps its process and its
     /// variables, and says how to move to the new interpreter.
     pub(super) fn console_interpreter_changed(&mut self, cx: &mut Context<Self>) {
-        let python = self.interpreter(cx).map(|i| i.path);
+        let python = Some(self.console_python(cx));
         let label = self.interpreter_label(cx);
         let Some(p) = self.pyc.as_mut().filter(|p| p.running() && p.python.is_some() && p.python != python) else { return };
         p.info(format!("The project interpreter is now {label}. Rerun the console to use it."));
@@ -221,8 +222,17 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What the console runs in: the SSH interpreter's URI, else the local interpreter.
+    fn console_python(&self, cx: &gpui::App) -> PathBuf {
+        match self.env.read(cx).ssh() {
+            Some(s) => PathBuf::from(s.uri()),
+            None => self.interpreter(cx).map(|i| i.path).unwrap_or_else(|| PathBuf::from("python")),
+        }
+    }
+
     fn start_python_console(&mut self, cx: &mut Context<Self>) {
-        let python = self.interpreter(cx).map(|i| i.path).unwrap_or_else(|| PathBuf::from("python"));
+        let python = self.console_python(cx);
+        let remote = self.env.read(cx).ssh();
         let root = self.root.clone();
         let Some(p) = self.pyc.as_mut() else { return };
         p.console = None;
@@ -232,17 +242,48 @@ impl Workspace {
         p.vars.clear();
         p.generation += 1;
         let gen = p.generation;
+        p.python = Some(python.clone());
+        if let Some(r) = remote {
+            // The project goes up first, so the console imports what is open here.
+            p.info(format!("Uploading the project to {}…", r.host));
+            let task = cx.background_executor().spawn(async move {
+                ssh::sync(&r.host, &root, &r.remote_root)?;
+                Console::start_remote(&root, &r).map_err(|e| format!("Cannot start ssh: {e}"))
+            });
+            cx.spawn(async move |this, cx| {
+                let res = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    let Some(p) = this.pyc.as_mut().filter(|p| p.generation == gen) else { return };
+                    match res {
+                        Ok(c) => {
+                            p.console = Some(c);
+                            this.poll_python_console(gen, cx);
+                        }
+                        Err(e) => {
+                            p.busy = false;
+                            p.info(format!("Cannot start the console on the host: {e}"));
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
         match Console::start(&python, &root) {
-            Ok(c) => {
-                p.console = Some(c);
-                p.python = Some(python);
-            }
+            Ok(c) => p.console = Some(c),
             Err(e) => {
                 p.busy = false;
                 p.info(format!("Cannot start {}: {e}", python.display()));
                 return;
             }
         }
+        self.poll_python_console(gen, cx);
+    }
+
+    /// Reads the console's output and events while generation `gen` lives.
+    fn poll_python_console(&mut self, gen: u64, cx: &mut Context<Self>) {
+        let Some(p) = self.pyc.as_mut() else { return };
         let (kick, mut kicked) = futures::channel::mpsc::unbounded::<()>();
         p.kick = Some(kick);
         cx.spawn(async move |this, cx| {
