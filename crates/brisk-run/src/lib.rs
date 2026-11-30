@@ -10,6 +10,7 @@ pub mod envfile;
 mod interp;
 mod links;
 pub mod node;
+pub mod plots;
 pub mod profile;
 pub mod project_files;
 pub mod pyproj;

@@ -61,6 +61,8 @@ pub struct Settings {
     pub biome_everywhere: bool,
     /// Editor: underline misspelled words in comments and strings.
     pub spell_check: bool,
+    /// Tools › Python Plots: matplotlib figures of runs go to the Plots tool window.
+    pub python_plots: bool,
 }
 
 /// PyCharm's default for "Soft-wrap these files".
@@ -95,6 +97,7 @@ impl Default for Settings {
             check_updates: true,
             biome_everywhere: false,
             spell_check: true,
+            python_plots: true,
         }
     }
 }
@@ -209,6 +212,7 @@ fn read(p: &Path) -> Settings {
             s.check_updates = flag("check_updates").unwrap_or(s.check_updates);
             s.biome_everywhere = flag("biome_everywhere").unwrap_or(s.biome_everywhere);
             s.spell_check = flag("spell_check").unwrap_or(s.spell_check);
+            s.python_plots = flag("python_plots").unwrap_or(s.python_plots);
             if let Some(t) = v.get("soft_wrap_files").and_then(|t| t.as_str()) {
                 s.soft_wrap_files = t.to_string();
             }
@@ -311,6 +315,7 @@ fn to_json(s: &Settings) -> serde_json::Value {
         "check_updates": s.check_updates,
         "biome_everywhere": s.biome_everywhere,
         "spell_check": s.spell_check,
+        "python_plots": s.python_plots,
         "soft_wrap_files": s.soft_wrap_files,
         "soft_wrap_indent": s.soft_wrap_indent,
         "soft_wrap_extra_indent": s.soft_wrap_extra_indent,
@@ -527,6 +532,7 @@ mod tests {
             check_updates: false,
             biome_everywhere: true,
             spell_check: false,
+            python_plots: false,
         }
     }
 
@@ -571,6 +577,7 @@ mod tests {
             "check_updates": true,
             "biome_everywhere": false,
             "spell_check": true,
+            "python_plots": true,
             "soft_wrap_files": "*.md; *.txt; *.rst; *.adoc",
             "soft_wrap_indent": true,
             "soft_wrap_extra_indent": 0,

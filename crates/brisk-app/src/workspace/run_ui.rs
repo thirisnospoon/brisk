@@ -409,7 +409,10 @@ impl Workspace {
         self.run_command_now(cfg, cmd, tab, window, cx);
     }
 
-    pub(super) fn run_command_now(&mut self, cfg: RunConfig, cmd: brisk_run::Command, tab: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_command_now(&mut self, cfg: RunConfig, mut cmd: brisk_run::Command, tab: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.run_is_python(&cmd) {
+            self.plots_for(&mut cmd, cx);
+        }
         let panel = self.ensure_run_panel(window, cx);
         let (name, on_start) = (cfg.name.clone(), cfg.on_start);
         let res = panel.update(cx, |p, cx| {

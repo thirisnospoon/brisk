@@ -42,6 +42,7 @@ mod lsp_ui;
 mod main_menu;
 mod menu_ui;
 mod places_ui;
+mod plots_ui;
 mod problems_ui;
 mod profile_ui;
 pub(crate) mod project_ui;
@@ -423,6 +424,7 @@ pub struct Workspace {
     toast_gen: u64,
     find: find_ui::Find,
     db: db_ui::Db,
+    plots: plots_ui::Plots,
     services: services_ui::Services,
     debug: Entity<debug::DebugModel>,
     /// Created on first open of the Python Console.
@@ -624,6 +626,8 @@ impl Workspace {
         .detach();
         // The data sources are read when the database is first used (`db_model`).
         let db = db_ui::Db::new(cx);
+        // A project window starts with no plots: the last session's go.
+        let _ = std::fs::remove_dir_all(brisk_run::plots::plots_dir(&root));
         // `.git` is looked for on disk; git confirms it in the background.
         let git = brisk_git::Repo::find(&root).map(|repo| git_ui::Git::new(repo, cx));
         let vcs = (git.is_some() || branch.is_some()).then(|| {
@@ -677,6 +681,7 @@ impl Workspace {
             toast_gen: 0,
             find: find_ui::Find::new(),
             db,
+            plots: plots_ui::Plots::new(cx),
             services: services_ui::Services { selected: None, focus: cx.focus_handle() },
             debug,
             pyc: None,
@@ -1060,6 +1065,8 @@ impl Workspace {
             }
         } else if self.db.focus.is_focused(window) {
             vec![KeyContext::DatabaseView, KeyContext::ToolWindow]
+        } else if self.plots.focus.is_focused(window) {
+            vec![KeyContext::ToolWindow]
         } else if self.focused_grid(window, cx).is_some() {
             vec![KeyContext::DataGrid]
         } else if self.tree_focus.is_focused(window) {
@@ -1157,6 +1164,10 @@ impl Workspace {
         }
         if self.debug.read(cx).bp_dialog.is_some() {
             self.bp_dialog_key(e, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.popup.is_none() && self.plots.focus.is_focused(window) && self.plots_key(e, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1303,6 +1314,7 @@ impl Workspace {
             A::FindInFiles,
             A::SaveAll,
             A::ToggleDatabaseWindow,
+            A::TogglePlotsWindow,
             A::Rerun,
             A::SelectRunConfiguration,
             A::TogglePythonConsole,
@@ -1455,6 +1467,7 @@ impl Workspace {
             A::RefreshPythonPackages | A::InstallPythonPackage | A::UninstallPythonPackage => self.python_packages_action(action, window, cx),
             A::RerunPythonConsole | A::StopPythonConsole | A::ClearPythonConsole => self.python_console_action(action, window, cx),
             A::ToggleServicesWindow => self.toggle_services_window(window, cx),
+            A::TogglePlotsWindow => self.toggle_plots(window, cx),
             A::ToggleDatabaseWindow
             | A::NewDataSource
             | A::DataSourceProperties
@@ -1527,10 +1540,11 @@ impl Workspace {
             A::FindInFiles => self.open_find(false, window, cx),
             A::ReplaceInFiles => self.open_find(true, window, cx),
             A::HideAllToolWindows => {
-                if self.left.is_some() || self.bottom.is_some() || self.db.open {
+                if self.left.is_some() || self.bottom.is_some() || self.db.open || self.plots.open {
                     self.left = None;
                     self.bottom = None;
                     self.db.open = false;
+                    self.plots.open = false;
                 } else {
                     self.left = Some(LeftTool::Project);
                 }
@@ -1541,6 +1555,8 @@ impl Workspace {
                     self.bottom = None;
                 } else if self.db.focus.is_focused(window) {
                     self.db.open = false;
+                } else if self.plots.focus.is_focused(window) {
+                    self.plots.open = false;
                 } else if self.tree_focus.is_focused(window)
                     || self.commit_focused(window, cx)
                     || self.git(cx).is_some_and(|g| g.message.read(cx).focus_handle(cx).is_focused(window))
@@ -2106,7 +2122,10 @@ impl Workspace {
         match side {
             ToolSide::Left => self.left = None,
             ToolSide::Bottom => self.bottom = None,
-            ToolSide::Right => self.db.open = false,
+            ToolSide::Right => {
+                self.db.open = false;
+                self.plots.open = false;
+            }
         }
         self.focus_editor(window, cx);
         cx.notify();
@@ -2298,6 +2317,7 @@ impl Workspace {
             .bg(if crate::theme::islands() { Theme::frame() } else { Theme::panel() })
             .when(!crate::theme::islands(), |d| d.border_l_1().border_color(Theme::border()))
             .child(self.stripe_button("st-database", "database", "Database", self.db.open, Action::ToggleDatabaseWindow, cx))
+            .child(self.stripe_button("st-plots", "plots", "Plots", self.plots.open, Action::TogglePlotsWindow, cx))
     }
 
     fn panel_header(title: &str) -> impl IntoElement {
@@ -3323,7 +3343,13 @@ impl Render for Workspace {
         let (left_w, right_w) = (self.left_width(), self.right_width());
         let (split_l, split_b, split_r) = (self.splitter(ToolSide::Left, cx), self.splitter(ToolSide::Bottom, cx), self.splitter(ToolSide::Right, cx));
         let island_gap = || div().flex_none().w(px(crate::ui_kit::ISLAND_GAP));
-        let right = self.db.open.then(|| self.render_database(cx));
+        let right = if self.db.open {
+            Some(self.render_database(cx))
+        } else if self.plots.open {
+            Some(self.render_plots(cx))
+        } else {
+            None
+        };
         let bottom = self.bottom.map(|b| match (b, &self.terminal) {
             (BottomTool::Terminal, Some(t)) => t.clone().into_any_element(),
             (BottomTool::Run, _) if self.runs.panel.is_some() => self.runs.panel.clone().unwrap().into_any_element(),
@@ -3446,7 +3472,7 @@ impl ToolSide {
     fn of(toggle: Action) -> ToolSide {
         match toggle {
             Action::ToggleProjectWindow | Action::ToggleCommitWindow | Action::ToggleStructureWindow | Action::ToggleBookmarksWindow => ToolSide::Left,
-            Action::ToggleDatabaseWindow => ToolSide::Right,
+            Action::ToggleDatabaseWindow | Action::TogglePlotsWindow => ToolSide::Right,
             _ => ToolSide::Bottom,
         }
     }

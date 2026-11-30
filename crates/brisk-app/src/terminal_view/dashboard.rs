@@ -50,6 +50,11 @@ impl TerminalPanel {
         }
     }
 
+    /// Some run is still running.
+    pub fn any_running(&self) -> bool {
+        self.tabs.iter().any(|t| t.run.as_ref().is_some_and(|r| r.running))
+    }
+
     /// A run of configuration `name` is still running.
     pub fn running_named(&self, name: &str) -> bool {
         self.tabs.iter().any(|t| t.run.as_ref().is_some_and(|r| r.running && r.name == name))

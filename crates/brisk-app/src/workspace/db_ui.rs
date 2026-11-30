@@ -1363,6 +1363,7 @@ impl Workspace {
             }
             DbEvent::ShowWindow => {
                 self.db.open = true;
+                self.plots.open = false;
                 window.focus(&self.db.focus);
             }
             DbEvent::FocusKeys => window.focus(&self.focus),
@@ -1389,6 +1390,7 @@ impl Workspace {
                     self.focus_editor(window, cx);
                 } else {
                     self.db.open = true;
+                    self.plots.open = false;
                     window.focus(&self.db.focus);
                 }
             }

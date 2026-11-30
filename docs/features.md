@@ -413,6 +413,13 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - In the editor, executed lines get a green bar in the gutter and missed lines a red one. Marks in a file disappear once it is edited.
 - Profile (Run → Profile, Find Action): runs under cProfile (`.brisk/profile.pstats`), then opens the Profiler tool window with a table of functions: Name (`function (file:line)`, builtins in grey), Call Count (`total/primitive` for recursion), Own Time and Time in milliseconds. Click a header to sort, click again to reverse (default is Own Time, descending). Double click or `Enter` opens the function in the editor.
 
+### Plots
+
+- `plt.show()` in a script you run or debug puts its matplotlib figures into the Plots tool window (right side, under Database) instead of opening windows, as PyCharm's "Show plots in tool window". The window opens on the newest plot; the others are thumbnails below it.
+- Arrows or the ‹ › buttons switch plots, `Delete` removes one, `Ctrl+C` copies it as an image. Buttons on top: Save As (PNG), Copy, Delete, Delete All.
+- How: Brisk sets `MPLBACKEND=module://brisk_mpl` and puts a small backend module last on `PYTHONPATH`. Its `show()` saves the figures as PNG files into a temporary folder and closes them. Brisk reads the folder once a second while a run or debug session is alive, and once after it ends; a run that does not use matplotlib costs nothing.
+- A configuration that sets its own `MPLBACKEND` keeps it. Settings → Tools → Python Plots → Show plots in tool window turns it off. Plots from the Python Console, and interactive figures (zoom, pan), are not supported. The plots of the last session are gone when the project is opened again.
+
 ## Debug
 
 - Uses debugpy from the project interpreter, or the bundled copy if the interpreter has none (`lib\debugpy` in the portable build, `vendor\debugpy-lib` for a source build, see [building.md](building.md)). Nothing needs to be installed in the project.

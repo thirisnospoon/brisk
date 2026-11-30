@@ -44,6 +44,7 @@ pub(super) enum SetCtl {
     Updates,
     Whitespace,
     Spell,
+    Plots,
     TabRows(bool),
     TabLimit(i8),
     WrapFiles,
@@ -66,7 +67,7 @@ impl SettingsDialog {
         v.extend((0..self.fonts.len()).map(Font));
         v.extend([Size(-1), Size(1), Spacing(-1), Spacing(1), Inlay, Whitespace, Spell, TabRows(false), TabRows(true), TabLimit(-1), TabLimit(1)]);
         v.extend([WrapFiles, WrapIndent, WrapExtra(-1), WrapExtra(1), CommentCol, CommentSpace]);
-        v.extend([Biome, Reformat, Imports, Cancel, Ok]);
+        v.extend([Biome, Plots, Reformat, Imports, Cancel, Ok]);
         v
     }
 
@@ -227,6 +228,7 @@ impl Workspace {
             SetCtl::Animations => self.settings_edit(|s| s.animations = !s.animations, window),
             SetCtl::Updates => self.settings_edit(|s| s.check_updates = !s.check_updates, window),
             SetCtl::Biome => self.settings_edit(|s| s.biome_everywhere = !s.biome_everywhere, window),
+            SetCtl::Plots => self.settings_edit(|s| s.python_plots = !s.python_plots, window),
             SetCtl::Reformat => self.settings_edit(|s| s.reformat_on_save = !s.reformat_on_save, window),
             SetCtl::Imports => self.settings_edit(|s| s.optimize_imports_on_save = !s.optimize_imports_on_save, window),
             SetCtl::TabRows(rows) => self.settings_edit(|s| s.tab_rows = rows, window),
@@ -370,6 +372,7 @@ impl Workspace {
             checkbox("set-reformat", s.reformat_on_save, "Reformat code", "(ruff for Python; Biome, Prettier or Brisk for the rest)", SetCtl::Reformat, cx);
         let imports = checkbox("set-imports", s.optimize_imports_on_save, "Optimize imports", "(ruff: unused, sorted)", SetCtl::Imports, cx);
         let animations = checkbox("set-anim", s.animations, "Animate popups, dialogs and tool windows", "(off: they appear at once)", SetCtl::Animations, cx);
+        let plots = checkbox("set-plots", s.python_plots, "Show plots in tool window", "(matplotlib figures of runs and debug sessions)", SetCtl::Plots, cx);
         let updates = checkbox("set-updates", s.check_updates, "Check for updates automatically", "(once a day, on GitHub)", SetCtl::Updates, cx);
         let smooth = checkbox("set-smooth", s.smooth_scrolling, "Enable smooth scrolling", "", SetCtl::Smooth, cx);
         let caret = div()
@@ -519,6 +522,8 @@ impl Workspace {
                                         .child("LANGUAGES & FRAMEWORKS › JAVASCRIPT › BIOME"),
                                 )
                                 .child(row("", biome))
+                                .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("TOOLS › PYTHON PLOTS"))
+                                .child(row("", plots))
                                 .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("TOOLS › ACTIONS ON SAVE"))
                                 .child(row("", reformat))
                                 .child(row("", imports)),

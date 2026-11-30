@@ -288,6 +288,7 @@ actions! {
 
     // Tool windows
     ToggleDatabaseWindow => "Database", "Tool Windows";
+    TogglePlotsWindow => "Plots", "Tool Windows";
     ToggleProjectWindow => "Project", "Tool Windows";
     ToggleBookmarksWindow => "Bookmarks", "Tool Windows";
     ToggleFindWindow => "Find", "Tool Windows";

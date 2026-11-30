@@ -162,7 +162,8 @@ impl Workspace {
         if !self.env_files_ok(&cfg, cx) {
             return;
         }
-        let cmd = brisk_run::build(&self.root, &cfg, &python);
+        let mut cmd = brisk_run::build(&self.root, &cfg, &python);
+        self.plots_for(&mut cmd, cx);
         let launch = launch_for(&cmd);
         let name = cfg.name.clone();
         self.bottom = Some(BottomTool::Debug);
