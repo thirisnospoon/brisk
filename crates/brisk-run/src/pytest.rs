@@ -55,6 +55,12 @@ fn plugin_dir() -> std::io::Result<PathBuf> {
 /// `-m doctest`) run Brisk's runner module instead, which reports the same events.
 pub fn attach_runner(cmd: &mut Command, kind: crate::RunKind) -> std::io::Result<PathBuf> {
     let events = attach(cmd)?;
+    swap_runner(cmd, kind);
+    Ok(events)
+}
+
+/// unittest and doctest commands run Brisk's runner module instead (pytest gets the plugin).
+pub fn swap_runner(cmd: &mut Command, kind: crate::RunKind) {
     let swap = match kind {
         crate::RunKind::Unittest => Some(("unittest", vec![UNITTEST_MODULE.to_string()])),
         crate::RunKind::Doctest => Some(("doctest", vec![UNITTEST_MODULE.to_string(), "--doctest".into()])),
@@ -65,16 +71,27 @@ pub fn attach_runner(cmd: &mut Command, kind: crate::RunKind) -> std::io::Result
             cmd.args.splice(i + 1..i + 2, with);
         }
     }
+}
+
+/// The runner's modules as files (`brisk_pytest.py`, `brisk_unittest.py`), for a host.
+pub fn runner_files() -> [(String, &'static str); 2] {
+    [(format!("{PLUGIN_MODULE}.py"), PLUGIN_SRC), (format!("{UNITTEST_MODULE}.py"), UNITTEST_SRC)]
+}
+
+/// A new empty events file for one run, read with [`TestFeed`].
+pub fn new_events_file() -> std::io::Result<PathBuf> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = plugin_dir()?;
+    let events = dir.join(format!("events-{}-{}.jsonl", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&events, "")?;
     Ok(events)
 }
 
 /// Load the reporting plugin into a pytest command for one run. Returns the events file the
 /// plugin writes to; read it with [`TestFeed`].
 pub fn attach(cmd: &mut Command) -> std::io::Result<PathBuf> {
-    static N: AtomicU64 = AtomicU64::new(0);
+    let events = new_events_file()?;
     let dir = plugin_dir()?;
-    let events = dir.join(format!("events-{}-{}.jsonl", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    std::fs::write(&events, "")?;
     let sep = if cfg!(windows) { ";" } else { ":" };
     let pp = match cmd.env.get("PYTHONPATH").cloned().or_else(|| std::env::var("PYTHONPATH").ok()) {
         Some(old) if !old.is_empty() => format!("{}{sep}{old}", dir.display()),

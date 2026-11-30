@@ -78,6 +78,30 @@ s = pstats.Stats(sys.argv[1])\n\
 rows = [[f, l, n, nc, cc, tt, ct] for (f, l, n), (cc, nc, tt, ct, _) in s.stats.items()]\n\
 json.dump({'total': s.total_tt, 'rows': rows}, open(sys.argv[2], 'w', encoding='utf-8'))\n";
 
+/// The stats file of a run on an SSH interpreter: next to the project on the host (the upload
+/// leaves it alone, it is not a project file).
+pub fn remote_stats_file(remote_root: &str) -> String {
+    format!("{}/.brisk-profile.pstats", remote_root.trim_end_matches('/'))
+}
+
+/// The shell script that prints the dump of a run's stats on the host, then removes them.
+pub fn remote_dump_script(python: &str, stats: &str) -> String {
+    use crate::ssh::quote;
+    format!("{} -c {} {s} /dev/stdout && rm -f {s}", quote(python), quote(DUMP), s = quote(stats))
+}
+
+/// [`parse`] for a dump made on the host: functions in the project folder there point at the
+/// project's files.
+pub fn parse_remote(json: &str, root: &Path, remote_root: &str) -> Result<(Vec<Row>, f64), String> {
+    let (mut rows, total) = parse(json)?;
+    for r in &mut rows {
+        if let Some(p) = crate::ssh::remote_to_local(root, remote_root, &r.file) {
+            r.file = p.display().to_string();
+        }
+    }
+    Ok((rows, total))
+}
+
 /// Rows and the total time of a dump.
 pub fn parse(json: &str) -> Result<(Vec<Row>, f64), String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("Bad profile dump: {e}"))?;
@@ -126,5 +150,18 @@ mod tests {
         sort(&mut rows, SortBy::Name, false, root);
         assert_eq!(rows[0].func, "<built-in method builtins.len>");
         assert!(rows[0].source().is_none());
+    }
+
+    #[test]
+    fn remote_rows_point_at_the_project() {
+        let json = r#"{"total": 0.1, "rows": [
+            ["/home/u/brisk-projects/app/pkg/m.py", 3, "f", 1, 1, 0.1, 0.1],
+            ["/usr/lib/python3.12/json/__init__.py", 1, "<module>", 1, 1, 0.0, 0.0]
+        ]}"#;
+        let root = std::env::temp_dir().join("app");
+        let (rows, _) = parse_remote(json, &root, "/home/u/brisk-projects/app").unwrap();
+        assert_eq!(rows[0].file, root.join("pkg").join("m.py").display().to_string());
+        assert_eq!(rows[1].file, "/usr/lib/python3.12/json/__init__.py");
+        assert_eq!(rows[0].name(&root), "f (pkg/m.py:3)");
     }
 }

@@ -317,7 +317,8 @@ impl TerminalPanel {
         let cmd = brisk_run::Command { program: PathBuf::new(), args: Vec::new(), cwd: self.root.clone(), env: Default::default() };
         let tests = Some(TestsView::done(tree));
         let now = std::time::Instant::now();
-        let run = super::RunTab { name, cfg, cmd, running: false, code: None, tests, started: now, ended: Some(now), pinned: true, stopped: false };
+        let run =
+            super::RunTab { name, cfg, cmd, running: false, code: None, tests, started: now, ended: Some(now), pinned: true, follower: None, stopped: false };
         self.tabs.push(super::Tab { id, session, title: String::new(), number: 0, shell: String::new(), run: Some(run) });
         self.active = self.tabs.len() - 1;
         self.trim_run_tabs();

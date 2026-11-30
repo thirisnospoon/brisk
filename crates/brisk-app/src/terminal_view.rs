@@ -55,6 +55,8 @@ struct RunTab {
     /// The user stopped it (■ / Ctrl+F2 / Services): on Windows a killed process exits with
     /// code 1, so the exit code alone cannot tell.
     stopped: bool,
+    /// A test run on an SSH host: the connection bringing its events here.
+    follower: Option<brisk_run::ssh::EventsFollower>,
 }
 
 impl Tab {
@@ -295,6 +297,12 @@ impl TerminalPanel {
                                             None => format!("Process terminated \x1b[90mafter {took}\x1b[0m"),
                                         };
                                         t.session.inject(format!("\r\n\x1b[0m{end}\r\n\x1b[?25l").as_bytes());
+                                        // The last events of a remote run are still on their way.
+                                        if let Some(mut f) = r.follower.take() {
+                                            if !r.stopped {
+                                                f.finish(std::time::Duration::from_millis(1500));
+                                            }
+                                        }
                                         let tests = r.tests.as_mut().map(|t| t.finish());
                                         if let Some(t) = r.tests.as_ref() {
                                             TerminalPanel::save_test_history(&this.root, &r.name, t);
@@ -366,8 +374,14 @@ impl TerminalPanel {
         let tx = self.events.clone();
         let (cols, rows) = self.tabs.get(self.active).map(|t| t.session.size()).unwrap_or((120, 12));
         let mut spawn = cmd.clone();
-        // On an SSH host the reporting plugin cannot write back: plain output, no test tree.
-        let tests = if cfg.kind.is_tests() && !brisk_run::ssh::is_remote(&cmd) {
+        // On an SSH host the runner reports to a file there, followed into a local one.
+        let mut follower = None;
+        let remote = brisk_run::ssh::is_remote(&cmd);
+        let tests = if cfg.kind.is_tests() && remote {
+            let events = brisk_run::pytest::new_events_file().map_err(|e| format!("Cannot prepare the test runner: {e}"))?;
+            follower = brisk_run::ssh::follow_events(&cmd, &events).transpose().map_err(|e| format!("Cannot follow the tests on the host: {e}"))?;
+            Some(tests_view::TestsView::start(events, id, self.events.clone()))
+        } else if cfg.kind.is_tests() {
             let events = brisk_run::pytest::attach_runner(&mut spawn, cfg.kind).map_err(|e| format!("Cannot prepare the test runner: {e}"))?;
             if self.failed_first {
                 let failed = brisk_run::pytest::history::last_failed(&self.root, &cfg.name);
@@ -426,6 +440,7 @@ sys.exit(r)";
                 ended: None,
                 pinned: false,
                 stopped: false,
+                follower,
             }),
         };
         let reuse = into

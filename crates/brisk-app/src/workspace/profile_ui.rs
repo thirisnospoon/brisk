@@ -67,6 +67,8 @@ pub struct ProfileModel {
 pub struct Pending {
     name: String,
     python: PathBuf,
+    /// A run on an SSH interpreter, with its stats file on the host.
+    remote: Option<(brisk_run::ssh::SshInterpreter, String)>,
 }
 
 thread_local! {
@@ -111,9 +113,18 @@ impl Workspace {
         if self.remote_blocks(&cfg, "Profiling", cx) {
             return;
         }
-        let Some(python) = self.config_python(&cfg, cx) else {
-            self.show_toast("No Python interpreter configured: create a .venv or install Python".into(), true, cx);
-            return;
+        // On an SSH interpreter the stats stay on the host until the run ends (cProfile is in
+        // the standard library: nothing to install there).
+        let remote = self.ssh_for(&cfg, cx);
+        let python = match &remote {
+            Some(r) => PathBuf::from(&r.python),
+            None => match self.config_python(&cfg, cx) {
+                Some(p) => p,
+                None => {
+                    self.show_toast("No Python interpreter configured: create a .venv or install Python".into(), true, cx);
+                    return;
+                }
+            },
         };
         if self.before_launch(&cfg, super::before_launch_ui::Then::Profile, window, cx) {
             return;
@@ -122,14 +133,24 @@ impl Workspace {
         if !self.env_files_ok(&cfg, cx) {
             return;
         }
-        let stats = profile::stats_file(&self.root);
-        if let Some(dir) = stats.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::remove_file(&stats);
+        let stats = match &remote {
+            Some(r) => PathBuf::from(profile::remote_stats_file(&r.remote_root)),
+            None => {
+                let stats = profile::stats_file(&self.root);
+                if let Some(dir) = stats.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::remove_file(&stats);
+                stats
+            }
+        };
         let mut cmd = brisk_run::build(&self.root, &cfg, &python);
         profile::wrap(&mut cmd, &cfg, &stats);
-        self.prof_pending = Some(Pending { name: cfg.name.clone(), python });
+        let remote = remote.map(|r| {
+            cmd = brisk_run::ssh::wrap(&self.root, &r, &cfg, &cmd);
+            (r, stats.to_string_lossy().into_owned())
+        });
+        self.prof_pending = Some(Pending { name: cfg.name.clone(), python, remote });
         let name = cfg.name.clone();
         self.run_command(cfg, cmd, window, cx);
         self.status = format!("Profiling '{name}'");
@@ -144,7 +165,18 @@ impl Workspace {
         let stats = profile::stats_file(&self.root);
         let out = stats.with_extension("json");
         let name = p.name.clone();
+        let root = self.root.clone();
         let task = cx.background_executor().spawn(async move {
+            if let Some((r, rstats)) = &p.remote {
+                let text = brisk_run::ssh::run_script(&r.host, &profile::remote_dump_script(&r.python, rstats), None).map_err(|e| {
+                    if e.contains("No such file") {
+                        "the run wrote no profile (did it exit through os._exit?)".to_string()
+                    } else {
+                        format!("cannot read the profile on {}: {e}", r.host)
+                    }
+                })?;
+                return profile::parse_remote(&text, &root, &r.remote_root);
+            }
             if !stats.is_file() {
                 return Err("the run wrote no profile (did it exit through os._exit?)".to_string());
             }

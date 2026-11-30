@@ -331,7 +331,8 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Code insight: ty runs on this machine with the host's Python version and Linux as the platform. The `.py` / `.pyi` sources of the host's installed packages are copied once to `%LOCALAPPDATA%\Brisk\remote-libs` (gzipped on the way, about 10 MB for a typical system Python) and are copied again only after packages change there. Inspect Code uses the same copy.
 - The Python Console runs on the host, in the uploaded project folder, so it imports the project's modules there. Stop interrupts the running command as locally.
 - Python Packages lists what the host's interpreter has installed (no pip needed for the list). Install, Uninstall and Upgrade run that interpreter's pip on the host; a system Python without pip, or one marked as externally managed, says so.
-- Not yet: profiling says so instead of running locally; tests run without the test tree.
+- Tests (pytest, unittest, doctest) show the live test tree as locally: Brisk's small reporting runner is uploaded once to `~/.brisk/helpers`, writes its progress to a file on the host, and a second `ssh` connection brings it back. Tests and tracebacks point at the local files.
+- Profile runs cProfile on the host and shows the report here; the project's functions open the local files.
 
 ### uv and Poetry projects
 

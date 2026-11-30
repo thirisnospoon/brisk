@@ -17,21 +17,14 @@ impl Workspace {
         }
     }
 
-    /// Debug, coverage and profiling are Python's: for an npm or Node.js configuration, or
-    /// (profiling) with an SSH interpreter, they say so instead of quietly using a local
-    /// Python. True when blocked.
+    /// Debug, coverage and profiling are Python's: for an npm or Node.js configuration they
+    /// say so instead of quietly using a local Python. True when blocked.
     pub(super) fn remote_blocks(&mut self, cfg: &RunConfig, what: &str, cx: &mut Context<Self>) -> bool {
         if cfg.kind.is_node() {
             self.show_toast(format!("{what} is not available for npm and Node.js configurations yet: run '{}' instead", cfg.name), true, cx);
             return true;
         }
-        let Some(s) = self.ssh_for(cfg, cx) else { return false };
-        self.show_toast(
-            format!("{what} is not available with an SSH interpreter yet ({}): run it, or pick a local interpreter in the status bar", s.label()),
-            true,
-            cx,
-        );
-        true
+        false
     }
 
     /// Run with an SSH interpreter: the same command as locally, wrapped in `ssh`. The upload
@@ -50,7 +43,14 @@ impl Workspace {
         let Some((host, local, rr)) = ssh::sync_target(&cmd) else { return false };
         self.status = format!("Uploading the project to {host}…");
         cx.notify();
-        let task = cx.background_executor().spawn(async move { ssh::sync(&host, &local, &rr).map(|s| (host, s)) });
+        let tests = ssh::test_events(&cmd).is_some();
+        let task = cx.background_executor().spawn(async move {
+            let s = ssh::sync(&host, &local, &rr)?;
+            if tests {
+                ssh::ensure_test_runner(&host).map_err(|e| format!("cannot upload the test runner: {e}"))?;
+            }
+            Ok::<_, String>((host, s))
+        });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

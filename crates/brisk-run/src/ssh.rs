@@ -19,6 +19,8 @@ pub const SCHEME: &str = "ssh://";
 pub const MAP_ENV: &str = "BRISK_REMOTE_MAP";
 /// The host of a remote run's command (what to sync to before it starts).
 pub const HOST_ENV: &str = "BRISK_REMOTE_HOST";
+/// A remote test run's events file on the host and the host's Python: `<file>\t<python>`.
+pub const TESTS_ENV: &str = "BRISK_REMOTE_TESTS";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshInterpreter {
@@ -381,10 +383,30 @@ pub fn server_port(kind: RunKind, args: &[String]) -> Option<u16> {
 pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command) -> Command {
     let map = |s: &str| to_remote(root, &remote.remote_root, s);
     let cwd = map(&cmd.cwd.display().to_string());
+    // Tests report to a file on the host (Brisk's runner is uploaded next to debugpy), which
+    // a second connection follows into the test tree (see [`follow_events`]).
+    let mut cmd = cmd.clone();
+    let events = cfg.kind.is_tests().then(|| {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        crate::pytest::swap_runner(&mut cmd, cfg.kind);
+        let plugins = match cmd.env.get("PYTEST_PLUGINS") {
+            Some(p) if !p.is_empty() => format!("{p},{}", crate::pytest::PLUGIN_MODULE),
+            _ => crate::pytest::PLUGIN_MODULE.to_string(),
+        };
+        cmd.env.insert("PYTEST_PLUGINS".into(), plugins);
+        let file = format!("/tmp/brisk-test-events-{}-{}.jsonl", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        cmd.env.insert("BRISK_TEST_EVENTS".into(), file.clone());
+        file
+    });
     let env = remote_env(root, remote, &cmd.env);
     let args: Vec<String> = cmd.args.iter().map(|a| map(a)).collect();
     let mut script = format!("cd {} && {}exec env", quote(&cwd), path_export(remote));
     for (k, v) in &env {
+        // The runner's folder is in the home folder, which only the host's shell knows.
+        if k == "PYTHONPATH" && events.is_some() {
+            script.push_str(&format!(" \"PYTHONPATH=$HOME/.brisk/helpers/{}:\"{}", runner_name(), quote(v)));
+            continue;
+        }
         script.push_str(&format!(" {}", quote(&format!("{k}={v}"))));
     }
     script.push(' ');
@@ -402,7 +424,144 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     let mut local_env = HashMap::new();
     local_env.insert(HOST_ENV.to_string(), remote.host.clone());
     local_env.insert(MAP_ENV.to_string(), format!("{}\t{}", remote.remote_root.trim_end_matches('/'), root.display()));
+    if let Some(f) = events {
+        local_env.insert(TESTS_ENV.to_string(), format!("{f}\t{}", remote.python));
+    }
     Command { program: ssh_exe(), args: ssh_args, cwd: cmd.cwd.clone(), env: local_env }
+}
+
+/// The test runner's folder name in `~/.brisk/helpers`: changes with its sources.
+fn runner_name() -> String {
+    let mut h: u32 = 0x811c9dc5;
+    for (_, src) in crate::pytest::runner_files() {
+        for b in src.bytes() {
+            h = (h ^ b as u32).wrapping_mul(0x01000193);
+        }
+    }
+    format!("test-runner-{h:08x}")
+}
+
+/// Uploads Brisk's test runner to the host once, for a remote test run's command.
+pub fn ensure_test_runner(host: &str) -> Result<String, String> {
+    let files: Vec<(String, Vec<u8>)> = crate::pytest::runner_files().into_iter().map(|(n, s)| (n, s.as_bytes().to_vec())).collect();
+    upload_helper(host, &runner_name(), files)
+}
+
+/// The events file of a remote test run and the host's Python: `(file, python)`.
+pub fn test_events(cmd: &Command) -> Option<(String, String)> {
+    let (f, py) = cmd.env.get(TESTS_ENV)?.split_once('\t')?;
+    Some((f.to_string(), py.to_string()))
+}
+
+/// Follows the events file on the host, line by line, until the run reports `done` (or the
+/// connection ends), then removes it.
+const FOLLOW: &str = r#"import json, os, sys, time
+p, pos, buf = sys.argv[1], 0, b""
+while os.getppid() != 1:
+    try:
+        with open(p, "rb") as f:
+            f.seek(pos)
+            data = f.read()
+    except OSError:
+        data = b""
+    pos += len(data)
+    buf += data
+    *lines, buf = buf.split(b"\n")
+    done = False
+    for l in lines:
+        sys.stdout.buffer.write(l + b"\n")
+        try:
+            done = done or json.loads(l).get("event") == "done"
+        except ValueError:
+            pass
+    sys.stdout.flush()
+    if done:
+        break
+    time.sleep(0.1)
+try:
+    os.remove(p)
+except OSError:
+    pass
+"#;
+
+/// A connection copying a remote test run's events into a local file; dropping it hangs up.
+pub struct EventsFollower {
+    child: std::process::Child,
+    copier: Option<std::thread::JoinHandle<()>>,
+}
+
+impl EventsFollower {
+    /// Waits up to `timeout` for the run's last events (the follower ends after `done`).
+    pub fn finish(&mut self, timeout: std::time::Duration) {
+        let start = std::time::Instant::now();
+        while start.elapsed() < timeout {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                // Its output is all in the pipe: the copier ends at its end.
+                if let Some(c) = self.copier.take() {
+                    let _ = c.join();
+                }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for EventsFollower {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Starts copying a remote test run's events (see [`wrap`]) into `local`, the file the test
+/// tree reads; paths of the host's project folder become the project's.
+pub fn follow_events(cmd: &Command, local: &Path) -> Option<std::io::Result<EventsFollower>> {
+    let (file, python) = test_events(cmd)?;
+    let (host, root, rr) = sync_target(cmd)?;
+    let script = format!("exec {} -u -c {} {}", quote(&python), quote(FOLLOW), quote(&file));
+    let mut c = ssh_command(&host);
+    c.arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = match c.spawn() {
+        Ok(c) => c,
+        Err(e) => return Some(Err(e)),
+    };
+    let out = child.stdout.take();
+    let local = local.to_path_buf();
+    let copier = std::thread::spawn(move || {
+        use std::io::BufRead;
+        let (Some(out), Ok(mut f)) = (out, std::fs::OpenOptions::new().append(true).open(&local)) else { return };
+        for line in std::io::BufReader::new(out).lines() {
+            let Ok(line) = line else { break };
+            let _ = writeln!(f, "{}", local_event(&line, &root, &rr));
+        }
+    });
+    Some(Ok(EventsFollower { child, copier: Some(copier) }))
+}
+
+/// An event line with the host's project paths (`rootdir`, a test's `file`) made local.
+fn local_event(line: &str, root: &Path, rr: &str) -> String {
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(line) else { return line.to_string() };
+    fn walk(v: &mut serde_json::Value, f: &dyn Fn(&str) -> Option<String>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    match x {
+                        serde_json::Value::String(s) if k == "rootdir" || k == "file" => {
+                            if let Some(l) = f(s) {
+                                *s = l;
+                            }
+                        }
+                        _ => walk(x, f),
+                    }
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|x| walk(x, f)),
+            _ => {}
+        }
+    }
+    walk(&mut v, &|s| remote_to_local(root, rr, s).map(|p| p.display().to_string()));
+    v.to_string()
 }
 
 /// The `bin` folder of a venv or conda interpreter on the host (its tools go on `PATH`).
@@ -441,18 +600,7 @@ pub fn remote_env(root: &Path, remote: &SshInterpreter, env: &HashMap<String, St
 /// shipped with Brisk, such as the bundled debugpy), uploading it once; Windows binaries are
 /// left out. Returns the folder's absolute path on the host.
 pub fn ensure_helper(host: &str, local: &Path, name: &str) -> Result<String, String> {
-    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    let check = format!("d=\"$HOME/.brisk/helpers/{name}\"; echo \"$d\"; test -f \"$d/.complete\" && echo READY; true");
-    let out = run_script(host, &check, None)?;
-    let mut lines = out.lines();
-    let dir = lines.next().unwrap_or("").trim().to_string();
-    if !dir.starts_with('/') {
-        return Err(format!("cannot find the home folder on {host}"));
-    }
-    if lines.any(|l| l.trim() == "READY") {
-        return Ok(dir);
-    }
-    let mut tar = Vec::new();
+    let mut files = Vec::new();
     let mut stack = vec![local.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
@@ -470,8 +618,29 @@ pub fn ensure_helper(host: &str, local: &Path, name: &str) -> Result<String, Str
             let Ok(rel) = p.strip_prefix(local) else { continue };
             let rel = rel.to_string_lossy().replace('\\', "/");
             let data = std::fs::read(&p).map_err(|e| format!("{rel}: {e}"))?;
-            tar_entry(&mut tar, &rel, &data, 0)?;
+            files.push((rel, data));
         }
+    }
+    upload_helper(host, name, files)
+}
+
+/// `~/.brisk/helpers/<name>` on the host with these files (relative path, contents), unless
+/// an earlier upload completed. Returns the folder's absolute path there.
+fn upload_helper(host: &str, name: &str, files: Vec<(String, Vec<u8>)>) -> Result<String, String> {
+    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let check = format!("d=\"$HOME/.brisk/helpers/{name}\"; echo \"$d\"; test -f \"$d/.complete\" && echo READY; true");
+    let out = run_script(host, &check, None)?;
+    let mut lines = out.lines();
+    let dir = lines.next().unwrap_or("").trim().to_string();
+    if !dir.starts_with('/') {
+        return Err(format!("cannot find the home folder on {host}"));
+    }
+    if lines.any(|l| l.trim() == "READY") {
+        return Ok(dir);
+    }
+    let mut tar = Vec::new();
+    for (rel, data) in &files {
+        tar_entry(&mut tar, rel, data, 0)?;
     }
     tar.extend(std::iter::repeat_n(0u8, 1024));
     let d = quote(&dir);
@@ -703,6 +872,43 @@ print('sum', pkg.util.add(2, 3))
         assert!(out.contains("sum 105") && !out.contains("old.txt"), "{out}");
         run_script(&host, &format!("rm -rf {}", quote(&rr)), None).unwrap();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Against a real host: a unittest run there reports its events into a local file, with
+    /// the host's paths made local.
+    #[test]
+    #[ignore]
+    fn remote_tests_report_events() {
+        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let info = probe(&host).unwrap();
+        let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
+        let root = std::env::temp_dir().join(format!("brisk-ssh-tests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(root.join("tests/__init__.py"), "").unwrap();
+        std::fs::write(
+            root.join("tests/test_a.py"),
+            "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n\n    def test_bad(self):\n        self.assertEqual(1, 2)\n",
+        )
+        .unwrap();
+        let remote = SshInterpreter { host: host.clone(), python, version, remote_root: default_remote_root(&info.home, &root) };
+        sync(&host, &root, &remote.remote_root).unwrap();
+        ensure_test_runner(&host).unwrap();
+        let cfg = RunConfig { name: "t".into(), kind: RunKind::Unittest, target: "tests/test_a.py".into(), ..Default::default() };
+        let local = crate::build(&root, &cfg, Path::new(&remote.python));
+        let cmd = wrap(&root, &remote, &cfg, &local);
+        let events = crate::pytest::new_events_file().unwrap();
+        let mut f = follow_events(&cmd, &events).unwrap().unwrap();
+        let out = cmd.to_std().stdin(Stdio::null()).output().unwrap();
+        f.finish(std::time::Duration::from_secs(10));
+        let text = std::fs::read_to_string(&events).unwrap();
+        let tree = crate::pytest::TestTree::from_events(&text);
+        assert!(text.contains("\"done\""), "{text}\n{}", String::from_utf8_lossy(&out.stdout));
+        assert_eq!(tree.rootdir.as_deref(), Some(root.join("tests").as_path()), "{text}");
+        assert_eq!(tree.failed_ids().len(), 1, "{text}");
+        run_script(&host, &format!("rm -rf {}", quote(&remote.remote_root)), None).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_file(&events);
     }
 
     #[test]
