@@ -17,6 +17,7 @@ members = [
     "crates/brisk-format",
     "crates/brisk-lsp",
     "crates/brisk-dap",
+    "crates/brisk-docker",
     "crates/brisk-vm",
     "crates/brisk-web",
     "crates/brisk-update",
@@ -54,6 +55,7 @@ brisk-lint = { path = "crates/brisk-lint" }
 brisk-format = { path = "crates/brisk-format" }
 brisk-lsp = { path = "crates/brisk-lsp" }
 brisk-dap = { path = "crates/brisk-dap" }
+brisk-docker = { path = "crates/brisk-docker" }
 brisk-vm = { path = "crates/brisk-vm" }
 brisk-web = { path = "crates/brisk-web" }
 brisk-update = { path = "crates/brisk-update" }

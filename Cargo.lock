@@ -696,6 +696,7 @@ version = "0.5.0"
 dependencies = [
  "brisk-dap",
  "brisk-db",
+ "brisk-docker",
  "brisk-format",
  "brisk-git",
  "brisk-history",
@@ -740,6 +741,15 @@ dependencies = [
  "postgres-native-tls",
  "rusqlite",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "brisk-docker"
+version = "0.5.0"
+dependencies = [
+ "brisk-platform",
+ "brisk-run",
  "serde_json",
 ]
 

@@ -159,6 +159,8 @@ pub struct TerminalPanel {
     shell_menu_closed_at: Option<Point<Pixels>>,
     /// Where the next new tab starts (Open in → Terminal); the project root otherwise.
     start_dir: Option<PathBuf>,
+    /// The next tab runs this (title, program, arguments) instead of a shell.
+    start_command: Option<(String, String, Vec<String>)>,
     /// Run window toggles: wrap long lines at the window edge / follow new output.
     pub soft_wrap: bool,
     pub scroll_to_end: bool,
@@ -348,6 +350,7 @@ impl TerminalPanel {
             shell_menu: false,
             shell_menu_closed_at: None,
             start_dir: None,
+            start_command: None,
             activation: None,
             soft_wrap: true,
             scroll_to_end: true,
@@ -746,10 +749,27 @@ sys.exit(r)";
         self.new_tab_with(None);
     }
 
+    /// A Terminal tab running `program args` (a shell in a container), titled `label`. In a
+    /// panel that has only its first, untouched shell, that tab gives way.
+    pub fn new_tab_command(&mut self, label: &str, program: String, args: Vec<String>, replace_first: bool) {
+        let old: Vec<u64> = if replace_first { self.tabs.iter().filter(|t| t.run.is_none()).map(|t| t.id).collect() } else { Vec::new() };
+        self.start_command = Some((label.to_string(), program, args));
+        let before = self.tabs.len();
+        self.new_tab_with(None);
+        if self.tabs.len() > before {
+            for id in old {
+                self.close_tab_id(id);
+            }
+            self.active = self.tabs.len().saturating_sub(1);
+        }
+        self.start_command = None;
+    }
+
     /// A new Terminal tab with shell `which` (an index into [`shells`]), or the default one.
     pub fn new_tab_with(&mut self, which: Option<usize>) {
         let shells = shells();
-        let shell = which.and_then(|i| shells.get(i)).or(shells.first()).cloned();
+        let mut shell = which.and_then(|i| shells.get(i)).or(shells.first()).cloned();
+        let command = self.start_command.take();
         let id = self.next_id;
         self.next_id += 1;
         let tx = self.events.clone();
@@ -771,11 +791,17 @@ sys.exit(r)";
         if let Some(sh) = shell.as_ref().filter(|sh| sh.program != "powershell.exe") {
             opts.shell = Some((sh.program.clone(), sh.args.clone()));
         }
+        let mut command_label = None;
+        if let Some((label, program, args)) = command {
+            opts.shell = Some((program, args));
+            command_label = Some(label);
+            shell = None;
+        }
         match Session::spawn(opts, cols, rows, 8, CELL_H as u16, move |e| {
             let _ = tx.unbounded_send((id, e));
         }) {
             Ok(session) => {
-                let label = shell.map(|s| s.label.to_string()).unwrap_or_else(|| "Local".into());
+                let label = command_label.or_else(|| shell.map(|s| s.label.to_string())).unwrap_or_else(|| "Local".into());
                 let number = (1..).find(|n| !self.tabs.iter().any(|t| t.number == *n && t.shell == label)).unwrap();
                 self.tabs.push(Tab { id, session, title: String::new(), number, shell: label, run: None });
                 self.active = self.tabs.len() - 1;

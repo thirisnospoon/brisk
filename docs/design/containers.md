@@ -135,6 +135,11 @@ the UI. Phase 1 is paused; what has been checked so far:
 - Alpine 3.24 netboot `vmlinuz-virt` (12 MB) and `initramfs-virt` (9 MB) are the candidate
   guest kernel and early userspace; `modloop-virt` (22 MB) carries the kernel modules.
 
+Phase 2 came first, against engines that already exist: `crates/brisk-docker` speaks the
+Engine API over a named pipe, a Unix socket or `ssh host docker system dial-stdio`, and
+Services → Docker lists containers and images with start, stop, restart, remove, logs,
+inspect and an exec terminal. When Brisk's own engine exists it becomes one more pipe.
+
 Next, when phase 1 resumes: boot that kernel under `-accel whpx -m 512 -nographic`, measure
 cold start and host memory, then build the guest image with Docker and brisk-agent (in CI,
 not on a developer machine).

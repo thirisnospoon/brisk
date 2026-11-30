@@ -1,6 +1,7 @@
 //! Services (Alt+8), like PyCharm's Run Dashboard: every Run tab on the left with its
 //! status, ↻ Rerun and ■ Stop per row; the selected run's console (or the database
-//! console's results) on the right.
+//! console's results) on the right. Docker engines follow, with their containers and images
+//! (see `docker_ui.rs`).
 
 use super::{BottomTool, Workspace};
 use crate::terminal_view::RunInfo;
@@ -14,6 +15,19 @@ use std::collections::HashMap;
 pub enum Item {
     Run(u64),
     Database,
+    /// A Docker engine (index into the connections).
+    DockerEngine(usize),
+    /// A container: engine, key of its id.
+    Container(usize, u64),
+    /// An engine's Images node.
+    Images(usize),
+    Image(usize, u64),
+}
+
+impl Item {
+    fn is_docker(self) -> bool {
+        matches!(self, Item::DockerEngine(_) | Item::Container(..) | Item::Images(_) | Item::Image(..))
+    }
 }
 
 pub struct Services {
@@ -66,22 +80,30 @@ impl Workspace {
         if self.bottom != Some(BottomTool::Services) {
             return;
         }
+        self.docker_services_opened(window, cx);
         let has_results = self.db.results(cx).is_some();
+        let docker = self.docker.items();
         let valid = |s: &Option<Item>, runs: &[RunInfo]| match s {
             Some(Item::Run(id)) => runs.iter().any(|r| r.id == *id),
             Some(Item::Database) => has_results,
+            Some(d) => docker.contains(d),
             None => false,
         };
         let runs = self.runs_list(cx);
         if !valid(&self.services.selected, &runs) {
-            self.services.selected = runs.iter().find(|r| r.active).map(|r| Item::Run(r.id)).or(self.db.results(cx).map(|_| Item::Database));
+            self.services.selected =
+                runs.iter().find(|r| r.active).map(|r| Item::Run(r.id)).or(self.db.results(cx).map(|_| Item::Database)).or(docker.first().copied());
         }
         window.focus(&self.services.focus.clone());
         cx.notify();
     }
 
     pub(super) fn services_select(&mut self, item: Item, cx: &mut Context<Self>) {
+        if self.services.selected == Some(item) && matches!(item, Item::Images(_)) {
+            self.docker_toggle(item, cx);
+        }
         self.services.selected = Some(item);
+        self.docker_selected(item, cx);
         if let (Item::Run(id), Some(p)) = (item, self.runs.panel.clone()) {
             p.update(cx, |p, cx| {
                 p.select_run(id);
@@ -119,6 +141,7 @@ impl Workspace {
         if self.db.results(cx).is_some() {
             items.push(Item::Database);
         }
+        items.extend(self.docker.items());
         let at = self.services.selected.and_then(|s| items.iter().position(|i| *i == s));
         match e.keystroke.key.as_str() {
             "down" | "up" if !items.is_empty() => {
@@ -134,6 +157,10 @@ impl Workspace {
                     self.services_stop(id, cx);
                 }
             }
+            "enter" | "right" | "left" => match self.services.selected {
+                Some(it @ (Item::Images(_) | Item::DockerEngine(_))) => self.docker_toggle(it, cx),
+                _ => return false,
+            },
             "escape" => self.focus_editor(window, cx),
             _ => return false,
         }
@@ -252,9 +279,23 @@ impl Workspace {
                     .child(format!("{title} · console")),
             );
         }
+        let docker_rows = self.docker_rows(sel, cx);
+        tree = tree
+            .child(group("Docker").flex().items_center().pr(px(4.)).child(div().flex_1()).child(
+                small(("svc-docker-add", 0), "+", Theme::text_muted(), "Add Docker Connection").on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_popup(super::PopupKind::DockerConnections);
+                    cx.notify();
+                })),
+            ))
+            .when(docker_rows.is_empty(), |t| {
+                t.child(div().px(px(14.)).py(px(4.)).text_color(Theme::text_muted()).child("No engine found: + adds Docker on a host over ssh"))
+            })
+            .children(docker_rows);
         let right: gpui::AnyElement = match (sel, &self.runs.panel) {
             (Some(Item::Run(_)), Some(p)) => div().flex_1().min_w_0().h_full().child(p.clone()).into_any_element(),
             (Some(Item::Database), _) => self.render_db_results(cx),
+            (Some(d), _) if d.is_docker() => self.render_docker_pane(d, cx),
             _ => crate::ui_kit::empty_state("play", "Select a run to see its console. Runs appear here as you start them (Shift+F10, Ctrl+Shift+F10).")
                 .into_any_element(),
         };

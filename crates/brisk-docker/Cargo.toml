@@ -1,0 +1,11 @@
+[package]
+name = "brisk-docker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A Docker Engine API client for Brisk: a local engine's pipe or socket, or a host over ssh"
+
+[dependencies]
+brisk-platform.workspace = true
+brisk-run.workspace = true
+serde_json = "1"

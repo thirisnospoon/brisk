@@ -413,6 +413,15 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Services (`Alt+8`), like PyCharm's Run Dashboard. The tree on the left has a "Run · N running" node with all Run tabs (status, name, "running" or "exit code N · 1.2 s", pytest totals) and Rerun and Stop buttons on each row, and a Database node with database consoles. The right side shows the selected run's console (the whole Run panel) or query results.
 - `↑↓` select, `Delete` stops, `Esc` returns to the editor. Rerun from Services stays in Services.
 
+### Docker
+
+- Services has a Docker node for each engine Brisk can reach without starting anything: `DOCKER_HOST`, Docker Desktop's or Podman's pipe when it is already running, a Unix socket on Linux, and engines on other machines over SSH (`ssh://host`, the same as `docker -H ssh://host`). Brisk talks the Engine API itself, so no `docker` CLI is needed on this machine; for SSH the host needs `docker` and the user must be allowed to use it.
+- Add one with `+` on the Docker group (Add Docker Connection): the local engines found, the hosts from `~/.ssh/config`, or a typed `ssh://user@host`. Saved in `docker.json` in Brisk's settings folder; Remove Connection on the engine forgets it.
+- The engine node shows its version, system, CPUs, memory and counts. Under it: containers (running first, with image and compose project) and an Images group.
+- A container shows its log (live, starting from the last 1000 lines), image, short id, ports and Compose project. Toolbar: Start, Stop, Restart, Terminal (a shell inside the container in a Terminal tab: `docker exec -it … bash`, falling back to `sh`), Inspect (the full JSON; again for the log), and Remove (stopped containers, after a confirmation).
+- An image shows its tags, id, size and age, and can be removed.
+- Lists refresh every 10 seconds while Services is open, and at once after an action.
+
 ### Coverage and profiling
 
 - Run with Coverage (Run → Run with Coverage, Find Action): the selected configuration or current file (script, module, pytest) runs under `coverage run`, with data in `.brisk/coverage.data`. If coverage.py is not installed, a notification offers to install it.
