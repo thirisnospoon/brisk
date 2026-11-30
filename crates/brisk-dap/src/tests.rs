@@ -138,7 +138,7 @@ fn logpoint_and_hit_count() {
     let dir = std::env::temp_dir().join(format!("brisk-dap-log-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("loop.py");
-    std::fs::write(&script, "total = 0\nfor i in range(5):\n    total += i\n    marker = i\nprint('done', total)\n").unwrap();
+    std::fs::write(&script, "total = 0\nfor i in range(5):\n    total += i\n    marker = i\nimport sys\nsys.stdout.write('done %d\\n' % total)\n").unwrap();
     let (client, mut events) = Client::start(&cmd.program, &cmd.args, &dir, &[]).expect("adapter");
     let (etx, erx) = std_mpsc::channel();
     std::thread::spawn(move || {
@@ -184,6 +184,15 @@ fn logpoint_and_hit_count() {
     assert_eq!(i, "2");
     block_on(client.request("continue", json!({"threadId": thread}))).unwrap().unwrap();
     wait_for("terminated");
+    // The last output can come after `terminated`. Logpoint lines come from debugpy's own
+    // thread and can land between the program's writes, so it writes its line at once.
+    while !(out.contains("done 10") && out.contains("i is 4")) {
+        match erx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Event::Dap { event, body }) if event == "output" => out.push_str(body["output"].as_str().unwrap_or("")),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
     for k in 0..5 {
         assert!(out.contains(&format!("i is {k}")), "{out:?}");
     }

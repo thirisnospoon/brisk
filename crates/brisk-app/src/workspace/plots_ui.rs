@@ -194,7 +194,7 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(div().flex_1().min_h_0().overflow_hidden().p(px(8.)).child(img(cur.clone()).size_full().object_fit(ObjectFit::Contain)))
+                .child(div().flex_1().min_h_0().p(px(8.)).child(fitted(cur.clone())))
                 .when(n > 1, |d| {
                     d.child(div().id("plot-thumbs").flex_none().h(px(76.)).px(px(6.)).pb(px(6.)).flex().gap(px(6.)).overflow_x_scroll().children(
                         self.plots.files.iter().enumerate().map(|(i, p)| {
@@ -210,7 +210,7 @@ impl Workspace {
                                 .border_color(if i == sel { Theme::accent() } else { gpui::transparent_black() })
                                 .cursor_pointer()
                                 .hover(|s| s.bg(Theme::hover_row()))
-                                .child(img(p.clone()).size_full().object_fit(ObjectFit::Contain))
+                                .child(fitted(p.clone()))
                                 .on_click(cx.listener(move |t, _, _, cx| {
                                     t.plots.sel = i;
                                     cx.notify();
@@ -231,4 +231,11 @@ impl Workspace {
             .child(body)
             .into_any_element()
     }
+}
+
+/// A picture fitted into its box. Laid out in flow, an `img` takes the picture's aspect
+/// ratio and a tall one grows past a short box; placed absolutely it keeps the box's size
+/// and `Contain` letterboxes it.
+fn fitted(path: PathBuf) -> gpui::Div {
+    div().relative().size_full().overflow_hidden().child(img(path).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Contain))
 }
