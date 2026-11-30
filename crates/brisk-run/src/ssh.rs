@@ -136,6 +136,20 @@ pub fn run_script(host: &str, script: &str, input: Option<&[u8]>) -> Result<Stri
     }
 }
 
+/// Runs a shell script on the host; its stdout as bytes (an archive), or the error.
+pub fn run_script_bytes(host: &str, script: &str) -> Result<Vec<u8>, String> {
+    check_host(host)?;
+    let mut c = ssh_command(host);
+    c.arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = c.output().map_err(|e| format!("Cannot start ssh: {e}"))?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+    Err(if line.is_empty() { format!("ssh {host} failed ({})", out.status) } else { line })
+}
+
 /// Host aliases from `~/.ssh/config` (no wildcards), for the host list.
 pub fn config_hosts() -> Vec<String> {
     let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return Vec::new() };
@@ -272,7 +286,7 @@ pub fn sync(host: &str, root: &Path, remote_root: &str) -> Result<SyncStats, Str
 }
 
 /// One ustar entry; long paths use the 155-byte prefix field.
-fn tar_entry(out: &mut Vec<u8>, path: &str, data: &[u8], mtime: u64) -> Result<(), String> {
+pub(crate) fn tar_entry(out: &mut Vec<u8>, path: &str, data: &[u8], mtime: u64) -> Result<(), String> {
     let mut h = [0u8; 512];
     let bytes = path.as_bytes();
     let (prefix, name) = if bytes.len() <= 100 {
@@ -331,11 +345,17 @@ pub fn to_remote(root: &Path, remote_root: &str, s: &str) -> String {
 /// A path the host printed (`/home/dev/brisk-projects/app/x.py`) as the project's file.
 pub fn to_local(cmd_env: &HashMap<String, String>, path: &str) -> Option<PathBuf> {
     let (rr, local) = cmd_env.get(MAP_ENV)?.split_once('\t')?;
-    let rest = path.strip_prefix(rr)?;
+    remote_to_local(Path::new(local), rr, path)
+}
+
+/// A host path inside `remote_root` as the file under the local `root`.
+pub fn remote_to_local(root: &Path, remote_root: &str, path: &str) -> Option<PathBuf> {
+    let rest = path.strip_prefix(remote_root.trim_end_matches('/'))?;
     if !rest.is_empty() && !rest.starts_with('/') {
         return None;
     }
-    Some(PathBuf::from(local).join(rest.trim_start_matches('/').replace('/', std::path::MAIN_SEPARATOR_STR)))
+    let rel = rest.trim_start_matches('/');
+    Some(if rel.is_empty() { root.to_path_buf() } else { root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)) })
 }
 
 /// The port a web server configuration listens on, for forwarding it to this machine.
@@ -361,28 +381,11 @@ pub fn server_port(kind: RunKind, args: &[String]) -> Option<u16> {
 pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command) -> Command {
     let map = |s: &str| to_remote(root, &remote.remote_root, s);
     let cwd = map(&cmd.cwd.display().to_string());
-    let mut env: Vec<(String, String)> =
-        cmd.env.iter().filter(|(k, _)| !matches!(k.as_str(), "PATH" | "VIRTUAL_ENV" | "PYTHONPATH")).map(|(k, v)| (k.clone(), map(v))).collect();
-    let roots = brisk_project::Structure::load(root);
-    let pp: Vec<String> = std::iter::once(remote.remote_root.clone())
-        .chain(roots.sources.iter().chain(&roots.tests).filter(|d| !d.is_empty()).map(|d| format!("{}/{d}", remote.remote_root)))
-        .collect();
-    env.push(("PYTHONPATH".into(), pp.join(":")));
-    if let Some(bin) = remote.python.rsplit_once('/').map(|(d, _)| d).filter(|d| d.ends_with("/bin")) {
-        let venv = bin.trim_end_matches("/bin");
-        if remote.python.contains("venv") || remote.python.contains("conda") {
-            env.push(("VIRTUAL_ENV".into(), venv.to_string()));
-        }
-    }
-    env.sort();
+    let env = remote_env(root, remote, &cmd.env);
     let args: Vec<String> = cmd.args.iter().map(|a| map(a)).collect();
-    let mut script = format!("cd {} && exec env", quote(&cwd));
+    let mut script = format!("cd {} && {}exec env", quote(&cwd), path_export(remote));
     for (k, v) in &env {
         script.push_str(&format!(" {}", quote(&format!("{k}={v}"))));
-    }
-    if remote.python.contains("/bin/") && (remote.python.contains("venv") || remote.python.contains("conda")) {
-        let bin = remote.python.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        script = script.replacen("exec env", &format!("export PATH={}:\"$PATH\" && exec env", quote(bin)), 1);
     }
     script.push(' ');
     script.push_str(&quote(&remote.python));
@@ -400,6 +403,103 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     local_env.insert(HOST_ENV.to_string(), remote.host.clone());
     local_env.insert(MAP_ENV.to_string(), format!("{}\t{}", remote.remote_root.trim_end_matches('/'), root.display()));
     Command { program: ssh_exe(), args: ssh_args, cwd: cmd.cwd.clone(), env: local_env }
+}
+
+/// The `bin` folder of a venv or conda interpreter on the host (its tools go on `PATH`).
+fn env_bin(remote: &SshInterpreter) -> Option<&str> {
+    let bin = remote.python.rsplit_once('/').map(|(d, _)| d).filter(|d| d.ends_with("/bin"))?;
+    (remote.python.contains("venv") || remote.python.contains("conda")).then_some(bin)
+}
+
+/// `export PATH=<venv bin>:"$PATH" && ` for a venv or conda interpreter, else nothing.
+fn path_export(remote: &SshInterpreter) -> String {
+    env_bin(remote).map(|bin| format!("export PATH={}:\"$PATH\" && ", quote(bin))).unwrap_or_default()
+}
+
+/// A run's environment on the host: the configuration's variables with project paths
+/// mapped (not the local PATH or venv), `PYTHONPATH` with the project and its source and
+/// test roots, and `VIRTUAL_ENV` for a venv interpreter. Sorted.
+pub fn remote_env(root: &Path, remote: &SshInterpreter, env: &HashMap<String, String>) -> Vec<(String, String)> {
+    let map = |s: &str| to_remote(root, &remote.remote_root, s);
+    let mut out: Vec<(String, String)> =
+        env.iter().filter(|(k, _)| !matches!(k.as_str(), "PATH" | "VIRTUAL_ENV" | "PYTHONPATH")).map(|(k, v)| (k.clone(), map(v))).collect();
+    let roots = brisk_project::Structure::load(root);
+    let pp: Vec<String> = std::iter::once(remote.remote_root.clone())
+        .chain(roots.sources.iter().chain(&roots.tests).filter(|d| !d.is_empty()).map(|d| format!("{}/{d}", remote.remote_root)))
+        .collect();
+    out.push(("PYTHONPATH".into(), pp.join(":")));
+    if let Some(bin) = env_bin(remote) {
+        out.push(("VIRTUAL_ENV".into(), bin.trim_end_matches("/bin").to_string()));
+    }
+    out.sort();
+    out
+}
+
+// --- Helpers on the host (debugpy for debugging) --------------------------------------------
+
+/// Makes sure `~/.brisk/helpers/<name>` on the host holds the files of `local` (a folder
+/// shipped with Brisk, such as the bundled debugpy), uploading it once; Windows binaries are
+/// left out. Returns the folder's absolute path on the host.
+pub fn ensure_helper(host: &str, local: &Path, name: &str) -> Result<String, String> {
+    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let check = format!("d=\"$HOME/.brisk/helpers/{name}\"; echo \"$d\"; test -f \"$d/.complete\" && echo READY; true");
+    let out = run_script(host, &check, None)?;
+    let mut lines = out.lines();
+    let dir = lines.next().unwrap_or("").trim().to_string();
+    if !dir.starts_with('/') {
+        return Err(format!("cannot find the home folder on {host}"));
+    }
+    if lines.any(|l| l.trim() == "READY") {
+        return Ok(dir);
+    }
+    let mut tar = Vec::new();
+    let mut stack = vec![local.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if p.file_name().is_some_and(|n| n != "__pycache__") {
+                    stack.push(p);
+                }
+                continue;
+            }
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("dll" | "exe" | "pyd" | "pdb" | "pyc")) {
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(local) else { continue };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let data = std::fs::read(&p).map_err(|e| format!("{rel}: {e}"))?;
+            tar_entry(&mut tar, &rel, &data, 0)?;
+        }
+    }
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    let d = quote(&dir);
+    let script = format!("set -e\nrm -rf {d}\nmkdir -p {d}\ncd {d}\ntar -xmf - 2>/dev/null || tar -xf -\ntouch .complete\n");
+    run_script(host, &script, Some(&tar))?;
+    Ok(dir)
+}
+
+/// debugpy's adapter on the host, talking DAP over the `ssh` connection's stdin and stdout:
+/// `helper` is where [`ensure_helper`] put debugpy. The adapter starts the program there
+/// itself (the `launch` request), so no port is opened. Pure-Python pydevd is used: the
+/// bundled compiled speedups are Windows'.
+pub fn debug_adapter(remote: &SshInterpreter, helper: &str) -> (PathBuf, Vec<String>) {
+    let boot = format!(
+        "import sys, runpy; sys.path.insert(0, {}); sys.argv = ['debugpy.adapter']; runpy.run_module('debugpy.adapter', run_name='__main__', alter_sys=True)",
+        serde_json::to_string(helper).unwrap_or_default()
+    );
+    let script = format!(
+        "mkdir -p {rr} && cd {rr} && {}exec env PYDEVD_USE_CYTHON=NO PYDEVD_USE_FRAME_EVAL=NO {} -c {}",
+        path_export(remote),
+        quote(&remote.python),
+        quote(&boot),
+        rr = quote(&remote.remote_root)
+    );
+    let mut args = vec!["-q".to_string(), "-T".into()];
+    args.extend(connect_args(&remote.host));
+    args.push(script);
+    (ssh_exe(), args)
 }
 
 /// Whether a command is a remote run made by [`wrap`].

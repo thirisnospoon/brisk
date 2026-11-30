@@ -31,6 +31,21 @@ fn breakpoints_json_is_one_based() {
 }
 
 #[test]
+fn paths_map_both_ways() {
+    let m = PathMap { local: PathBuf::from(r"C:\work\app"), remote: "/home/dev/brisk-projects/app".into() };
+    let mut v = json!({"source": {"path": r"c:\WORK\app\pkg\a.py"}, "other": {"path": r"C:\work\application\x.py"}});
+    m.rewrite(&mut v, true);
+    assert_eq!(v["source"]["path"], "/home/dev/brisk-projects/app/pkg/a.py");
+    assert_eq!(v["other"]["path"], r"C:\work\application\x.py");
+    let mut back =
+        json!({"stackFrames": [{"source": {"path": "/home/dev/brisk-projects/app/pkg/a.py"}}, {"source": {"path": "/usr/lib/python3.12/runpy.py"}}]});
+    m.rewrite(&mut back, false);
+    assert_eq!(back["stackFrames"][0]["source"]["path"], PathBuf::from(r"C:\work\app").join("pkg").join("a.py").to_string_lossy().as_ref());
+    assert_eq!(back["stackFrames"][1]["source"]["path"], "/usr/lib/python3.12/runpy.py");
+    assert_eq!(m.to_local("/home/dev/brisk-projects/application/x.py"), None);
+}
+
+#[test]
 fn bootstrap_path_is_a_python_literal() {
     // `{:?}` would write the zero-width space as `\u{200b}`, which Python rejects.
     let boot = bootstrap(Path::new("C:\\Users\\a\"b\\lib\u{200b}"));
@@ -199,4 +214,81 @@ fn logpoint_and_hit_count() {
     assert!(out.contains("done 10"), "{out:?}");
     let _ = block_on(client.request("disconnect", json!({})));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Against a real host: `BRISK_SSH_TEST_HOST=dev-server cargo test -p brisk-dap remote -- --ignored`.
+/// The bundled debugpy goes to the host, its adapter runs there over ssh's stdio, a breakpoint
+/// set on the local path stops on the host and the frame comes back as the local file.
+#[test]
+#[ignore]
+fn remote_debug_over_ssh() {
+    use brisk_run::ssh;
+    let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+    let lib = bundled_debugpy().expect("bundled debugpy");
+    let info = ssh::probe(&host).unwrap();
+    let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
+    let root = std::env::temp_dir().join(format!("brisk-dap-remote-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let script = root.join("prog.py");
+    std::fs::write(&script, "x = 20\ny = x + 1\nprint('y is', y)\n").unwrap();
+    let remote = ssh::SshInterpreter { host: host.clone(), python, version, remote_root: ssh::default_remote_root(&info.home, &root) };
+    ssh::sync(&host, &root, &remote.remote_root).unwrap();
+    let helper = ssh::ensure_helper(&host, &lib, "debugpy-test").unwrap();
+    let (program, args) = ssh::debug_adapter(&remote, &helper);
+    let map = PathMap { local: root.clone(), remote: remote.remote_root.clone() };
+    let (client, mut events) = Client::start_mapped(&program, &args, &root, &[], Some(map.clone())).expect("ssh");
+    let (etx, erx) = std_mpsc::channel();
+    std::thread::spawn(move || {
+        while let Some(e) = block_on(events.next()) {
+            if etx.send(e).is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = String::new();
+    let mut wait_for = |name: &str| -> Value {
+        loop {
+            match erx.recv_timeout(Duration::from_secs(90)).unwrap_or_else(|_| panic!("timed out waiting for {name}")) {
+                Event::Dap { event, body } if event == "output" => out.push_str(body["output"].as_str().unwrap_or("")),
+                Event::Dap { event, body } if event == name => return body,
+                Event::AdapterExited => panic!("adapter exited waiting for {name}"),
+                _ => {}
+            }
+        }
+    };
+    block_on(client.request("initialize", initialize_args())).unwrap().unwrap();
+    let l = Launch {
+        python: PathBuf::from(&remote.python),
+        target: map.to_remote(&script.to_string_lossy()).unwrap(),
+        cwd: PathBuf::from(&remote.remote_root),
+        just_my_code: true,
+        ..Default::default()
+    };
+    let launch = client.request("launch", launch_args(&l));
+    wait_for("initialized");
+    let bp = block_on(client.request("setBreakpoints", set_breakpoints_args(&script, &[SourceBreakpoint { line: 1, ..Default::default() }]))).unwrap().unwrap();
+    assert_eq!(parse_breakpoints(&bp), vec![Some(1)]);
+    block_on(client.request("setExceptionBreakpoints", json!({"filters": []}))).unwrap().unwrap();
+    block_on(client.request("configurationDone", json!({}))).unwrap().unwrap();
+    block_on(launch).unwrap().unwrap();
+    let stopped = wait_for("stopped");
+    let thread = stopped["threadId"].as_i64().unwrap();
+    let frames = parse_frames(&block_on(client.request("stackTrace", json!({"threadId": thread}))).unwrap().unwrap());
+    assert_eq!((frames[0].path.as_deref(), frames[0].line), (Some(script.as_path()), 1), "{frames:?}");
+    let (x, _) =
+        parse_evaluate(&block_on(client.request("evaluate", json!({"expression": "x", "frameId": frames[0].id, "context": "repl"}))).unwrap().unwrap());
+    assert_eq!(x, "20");
+    block_on(client.request("continue", json!({"threadId": thread}))).unwrap().unwrap();
+    wait_for("terminated");
+    while !out.contains("y is 21") {
+        match erx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Event::Dap { event, body }) if event == "output" => out.push_str(body["output"].as_str().unwrap_or("")),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    assert!(out.contains("y is 21"), "{out:?}");
+    let _ = block_on(client.request("disconnect", json!({})));
+    ssh::run_script(&host, &format!("rm -rf {} {}", ssh::quote(&remote.remote_root), ssh::quote(&helper)), None).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
 }

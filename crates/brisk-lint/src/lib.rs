@@ -295,6 +295,7 @@ pub fn check_types_project(
     python: Option<&Path>,
     extra_paths: &[PathBuf],
     exclude: &[String],
+    extra_args: &[String],
 ) -> Result<Vec<Diagnostic>, String> {
     let mut c = command(ty, root);
     c.args(["check", "--output-format", "gitlab", "--exit-zero", "--no-progress"]);
@@ -307,6 +308,7 @@ pub fn check_types_project(
     for d in exclude {
         c.arg("--exclude").arg(format!("{d}/"));
     }
+    c.args(extra_args);
     c.arg(scope);
     let mut v = parse_ty(&run(c, None)?)?;
     for d in &mut v {

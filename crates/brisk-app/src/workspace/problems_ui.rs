@@ -409,14 +409,26 @@ impl Workspace {
         self.problems.project_running = true;
         let root = self.root.clone();
         let scope = self.problems.scope.clone().unwrap_or_else(|| PathBuf::from("."));
-        let python = self.interpreter(cx).map(|i| i.path);
         let marks = brisk_project::Structure::load(&root);
-        let (extra, exclude) = (marks.import_roots(&root), marks.excluded.clone());
+        let (mut extra, exclude) = (marks.import_roots(&root), marks.excluded.clone());
+        // An SSH interpreter: the host's packages as last copied for code insight.
+        let (python, ty_args) = match self.env.read(cx).ssh() {
+            Some(r) => {
+                extra.extend(brisk_run::ssh_libs::cached(&r));
+                let v: Vec<&str> = r.version.split('.').take(2).collect();
+                let mut a = vec!["--python-platform".to_string(), "linux".into()];
+                if v.len() == 2 {
+                    a.extend(["--python-version".to_string(), v.join(".")]);
+                }
+                (None, a)
+            }
+            None => (self.interpreter(cx).map(|i| i.path), Vec::new()),
+        };
         let bg = cx.background_executor().clone();
         let task = cx.background_executor().spawn(async move {
             let types = ty.map(|ty| {
                 let (root, scope) = (root.clone(), scope.clone());
-                bg.spawn(async move { brisk_lint::check_types_project(&ty, &root, &scope, python.as_deref(), &extra, &exclude) })
+                bg.spawn(async move { brisk_lint::check_types_project(&ty, &root, &scope, python.as_deref(), &extra, &exclude, &ty_args) })
             });
             let lint = ruff.map(|ruff| brisk_lint::check_project(&ruff, &root, &scope));
             let types = match types {

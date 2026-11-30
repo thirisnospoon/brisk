@@ -372,6 +372,8 @@ pub struct DebugModel {
     pub exception: Option<String>,
     /// The working directory of the session (relative traceback paths).
     pub cwd: PathBuf,
+    /// A session on an SSH interpreter: the project's folder there (console links map back).
+    pub remote: Option<brisk_dap::PathMap>,
     pub tab: DebugTab,
     pub focus: FocusHandle,
     /// The Debug Console output, virtualized (`console` holds up to 5000 lines; only the
@@ -443,6 +445,7 @@ impl DebugModel {
             edit: None,
             exception: None,
             cwd: root.to_path_buf(),
+            remote: None,
             tab: DebugTab::Debugger,
             focus: cx.focus_handle(),
             console_out: ListState::new(0, ListAlignment::Bottom, px(300.)),

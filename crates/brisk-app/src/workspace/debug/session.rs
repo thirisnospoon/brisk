@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::workspace::install_offer_ui::Then;
+use brisk_run::ssh::SshInterpreter;
 
 impl Workspace {
     pub(in crate::workspace) fn debug_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -134,7 +135,8 @@ impl Workspace {
             self.show_toast(format!("'{}' is a Compound: run it, or debug its configurations one at a time", cfg.name), true, cx);
             return;
         }
-        if self.remote_blocks(&cfg, "Debugging", cx) {
+        let remote = self.ssh_for(&cfg, cx);
+        if remote.is_none() && self.remote_blocks(&cfg, "Debugging", cx) {
             return;
         }
         if self.before_launch(&cfg, crate::workspace::before_launch_ui::Then::Debug, window, cx) {
@@ -149,9 +151,10 @@ impl Workspace {
             d.last = Some(cfg.clone());
             d.last_attach = None;
         }
-        let python = match &cfg.interpreter {
-            Some(p) => Some(brisk_run::resolve(&self.root, p)),
-            None => self.interpreter(cx).map(|i| i.path),
+        let python = match (&remote, &cfg.interpreter) {
+            (Some(r), _) => Some(PathBuf::from(&r.python)),
+            (None, Some(p)) => Some(brisk_run::resolve(&self.root, p)),
+            (None, None) => self.interpreter(cx).map(|i| i.path),
         };
         let Some(python) = python else {
             self.show_toast("No Python interpreter configured: create a .venv or install Python".into(), true, cx);
@@ -163,14 +166,28 @@ impl Workspace {
             return;
         }
         let mut cmd = brisk_run::build(&self.root, &cfg, &python);
-        self.plots_for(&mut cmd, cx);
-        let launch = launch_for(&cmd);
+        if remote.is_none() {
+            self.plots_for(&mut cmd, cx);
+        }
+        let mut launch = launch_for(&cmd);
+        if let Some(r) = &remote {
+            // The same launch, as the host sees it: its paths and environment.
+            let map = |s: &str| brisk_run::ssh::to_remote(&self.root, &r.remote_root, s);
+            launch.target = map(&launch.target);
+            launch.args = launch.args.iter().map(|a| map(a)).collect();
+            launch.cwd = PathBuf::from(map(&cmd.cwd.to_string_lossy()));
+            launch.env = brisk_run::ssh::remote_env(&self.root, r, &cmd.env);
+        }
         let name = cfg.name.clone();
         self.bottom = Some(BottomTool::Debug);
         self.status = format!("Debugging '{name}'");
+        let intro = match &remote {
+            Some(r) => format!("{} (on {})", cmd.display(), r.host),
+            None => cmd.display(),
+        };
         self.debug.update(cx, |d, cx| {
-            d.cwd = launch.cwd.clone();
-            d.start(python, name, cmd.display(), ("launch", brisk_dap::launch_args(&launch)), Then::Debug(cfg), cx);
+            d.cwd = if remote.is_some() { self.root.clone() } else { launch.cwd.clone() };
+            d.start(python, remote, name, intro, ("launch", brisk_dap::launch_args(&launch)), Then::Debug(cfg), cx);
         });
         cx.notify();
     }
@@ -254,7 +271,7 @@ impl Workspace {
         self.status = format!("Attaching to process {pid}");
         let intro = format!("Attaching to {label}");
         let req = ("attach", brisk_dap::attach_args(pid, true));
-        self.debug.update(cx, |d, cx| d.start(python, format!("pid {pid}"), intro, req, Then::Attach(pid, label), cx));
+        self.debug.update(cx, |d, cx| d.start(python, None, format!("pid {pid}"), intro, req, Then::Attach(pid, label), cx));
         cx.notify();
     }
 
@@ -270,7 +287,8 @@ impl Workspace {
 impl DebugModel {
     /// A console link: `File "x.py", line N` (relative to the session's directory).
     pub(super) fn console_link(&self, path: &str, line: usize) -> Option<(PathBuf, usize)> {
-        let p = PathBuf::from(path);
+        let local = self.remote.as_ref().and_then(|m| m.to_local(path));
+        let p = PathBuf::from(local.as_deref().unwrap_or(path));
         let p = if p.is_absolute() { p } else { self.cwd.join(p) };
         p.is_file().then_some((p, line))
     }
@@ -331,8 +349,20 @@ impl DebugModel {
     }
 
     /// Start debugpy's adapter for `python`, then `req` (launch or attach) as session `name`.
-    /// Without debugpy, `then` is what an install starts again.
-    pub(super) fn start(&mut self, python: PathBuf, name: String, intro: impl Into<String>, req: (&'static str, Value), then: Then, cx: &mut Context<Self>) {
+    /// Without debugpy, `then` is what an install starts again. With an SSH interpreter the
+    /// project is uploaded, the bundled debugpy goes to the host once, and the adapter runs
+    /// there over `ssh`, its paths mapped to the project's.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start(
+        &mut self,
+        python: PathBuf,
+        remote: Option<SshInterpreter>,
+        name: String,
+        intro: impl Into<String>,
+        req: (&'static str, Value),
+        then: Then,
+        cx: &mut Context<Self>,
+    ) {
         self.exception = None;
         self.console.clear();
         self.console_changed(false);
@@ -345,15 +375,27 @@ impl DebugModel {
         self.pending = true;
         self.started = Some(std::time::Instant::now());
         let gen = self.gen;
+        self.remote = remote.as_ref().map(|r| brisk_dap::PathMap { local: root.clone(), remote: r.remote_root.clone() });
+        if let Some(r) = &remote {
+            self.info(format!("Uploading the project to {}…", r.host));
+        }
         cx.spawn(async move |this, cx| {
-            let adapter = cx
-                .background_executor()
-                .spawn({
-                    let python = python.clone();
-                    async move { brisk_dap::adapter_command(&python) }
-                })
-                .await;
-            let started = adapter.map(|a| Client::start(&a.program, &a.args, &root, &[]).map_err(|e| format!("cannot start debugpy: {e}")));
+            let started = match remote {
+                Some(r) => {
+                    let task = cx.background_executor().spawn(async move { start_remote(&root, &r) });
+                    Ok(task.await)
+                }
+                None => {
+                    let adapter = cx
+                        .background_executor()
+                        .spawn({
+                            let python = python.clone();
+                            async move { brisk_dap::adapter_command(&python) }
+                        })
+                        .await;
+                    adapter.map(|a| Client::start(&a.program, &a.args, &root, &[]).map_err(|e| format!("cannot start debugpy: {e}")))
+                }
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.gen != gen {
                     // Stopped (or started again) while debugpy was starting.
@@ -806,4 +848,21 @@ impl DebugModel {
                 .into_any_element(),
         )
     }
+}
+
+/// What [`DebugModel::start`] does off the UI thread for an SSH interpreter: upload what
+/// changed, put the bundled debugpy on the host (once per version), start its adapter there.
+fn start_remote(root: &Path, r: &SshInterpreter) -> Result<(Arc<Client>, futures::channel::mpsc::UnboundedReceiver<Event>), String> {
+    use brisk_run::ssh;
+    ssh::sync(&r.host, root, &r.remote_root).map_err(|e| format!("Cannot upload the project: {e}"))?;
+    let lib = brisk_dap::bundled_debugpy().ok_or("debugpy is not bundled with this build of Brisk")?;
+    // `debugpy-1.8.22.dist-info` names the version; a new Brisk with a newer one uploads again.
+    let version = std::fs::read_dir(&lib)
+        .ok()
+        .and_then(|rd| rd.flatten().find_map(|e| e.file_name().to_string_lossy().strip_suffix(".dist-info").map(String::from)))
+        .unwrap_or_else(|| "debugpy".into());
+    let helper = ssh::ensure_helper(&r.host, &lib, &version).map_err(|e| format!("Cannot put debugpy on {}: {e}", r.host))?;
+    let (program, args) = ssh::debug_adapter(r, &helper);
+    let map = brisk_dap::PathMap { local: root.to_path_buf(), remote: r.remote_root.clone() };
+    Client::start_mapped(&program, &args, root, &[], Some(map)).map_err(|e| format!("cannot start ssh: {e}"))
 }

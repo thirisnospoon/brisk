@@ -69,6 +69,8 @@ pub struct Pending {
     name: String,
     python: PathBuf,
     cwd: PathBuf,
+    /// A run on an SSH interpreter: the host, and the run's folder and data file there.
+    remote: Option<(brisk_run::ssh::SshInterpreter, String, String)>,
 }
 
 impl Workspace {
@@ -81,6 +83,31 @@ impl Workspace {
         };
         if cfg.kind == RunKind::Compound {
             self.show_toast(format!("'{}' is a Compound: run its configurations with coverage one at a time", cfg.name), true, cx);
+            return;
+        }
+        if let Some(r) = self.ssh_for(&cfg, cx) {
+            // coverage.py must be importable on the host.
+            let (host, py) = (r.host.clone(), r.python.clone());
+            let task = cx.background_executor().spawn(async move {
+                let script = format!("{} -c 'import coverage'", brisk_run::ssh::quote(&py));
+                brisk_run::ssh::run_script(&host, &script, None)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let res = task.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    match res {
+                        Ok(_) => this.start_coverage_run(cfg, PathBuf::from(&r.python), window, cx),
+                        Err(e) if e.contains("No module named") => this.show_toast(
+                            format!("coverage is not installed for {} on {}: run `{} -m pip install coverage` there", r.python, r.host, r.python),
+                            true,
+                            cx,
+                        ),
+                        Err(e) => this.show_toast(format!("Cannot reach {}: {e}", r.host), true, cx),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
             return;
         }
         if self.remote_blocks(&cfg, "Coverage", cx) {
@@ -123,14 +150,27 @@ impl Workspace {
         if !self.env_files_ok(&cfg, cx) {
             return;
         }
-        let data = coverage::data_file(&self.root);
-        if let Some(dir) = data.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        let remote = self.ssh_for(&cfg, cx);
+        let data = match &remote {
+            Some(r) => PathBuf::from(coverage::remote_data_file(&r.remote_root)),
+            None => coverage::data_file(&self.root),
+        };
+        if remote.is_none() {
+            if let Some(dir) = data.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::remove_file(&data);
         }
-        let _ = std::fs::remove_file(&data);
         let mut cmd = brisk_run::build(&self.root, &cfg, &python);
+        // `coverage run` without `--append` starts the data file afresh, also on the host.
         coverage::wrap(&mut cmd, &cfg, &data);
-        self.cov_pending = Some(Pending { name: cfg.name.clone(), python, cwd: cmd.cwd.clone() });
+        let cwd = cmd.cwd.clone();
+        let remote = remote.map(|r| {
+            let rcwd = brisk_run::ssh::to_remote(&self.root, &r.remote_root, &cwd.to_string_lossy());
+            cmd = brisk_run::ssh::wrap(&self.root, &r, &cfg, &cmd);
+            (r, rcwd, data.to_string_lossy().into_owned())
+        });
+        self.cov_pending = Some(Pending { name: cfg.name.clone(), python, cwd, remote });
         let name = cfg.name.clone();
         self.run_command(cfg, cmd, window, cx);
         self.status = format!("Running '{name}' with coverage");
@@ -146,6 +186,16 @@ impl Workspace {
         let out = data.with_extension("json");
         let name = p.name.clone();
         let task = cx.background_executor().spawn(async move {
+            if let Some((r, rcwd, rdata)) = &p.remote {
+                let text = brisk_run::ssh::run_script(&r.host, &coverage::remote_json_script(&r.python, rdata, rcwd), None).map_err(|e| {
+                    if e.contains("No data") {
+                        "the run produced no coverage data".to_string()
+                    } else {
+                        e
+                    }
+                })?;
+                return coverage::parse_remote(&text, &root, &r.remote_root, rcwd);
+            }
             if !data.is_file() {
                 return Err("the run produced no coverage data".to_string());
             }

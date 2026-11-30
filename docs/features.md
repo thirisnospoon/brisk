@@ -326,7 +326,10 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - The project goes to `~/brisk-projects/<project>` on the host. Before each run Brisk uploads what changed since the last upload (by size and time, files under 50 MB, the same files the project tree shows) and removes deleted ones.
 - Runs of scripts, modules, pytest/unittest, Django, FastAPI and Flask go through `ssh` with the configuration's parameters and environment, `PYTHONPATH` set to the project folder. Stop ends the remote process. A web server's port is forwarded to the same port on this machine, so the printed address opens.
 - Paths in the output are mapped back: a traceback line on the host opens the local file.
-- Not yet: debugging, coverage and profiling say so instead of running locally; tests run without the test tree; code insight, the Python console and Python Packages use a local interpreter.
+- Debug runs on the host: the debugpy that ships with Brisk is uploaded there once (to `~/.brisk/helpers`), its adapter talks to Brisk over the `ssh` connection, and breakpoints, the stack and console links use the local files. Nothing has to be installed on the host and no port is opened.
+- Run with Coverage runs coverage.py on the host and shows the report on the local files. coverage must be installed for that interpreter; if it is not, Brisk says what to run there.
+- Code insight: ty runs on this machine with the host's Python version and Linux as the platform. The `.py` / `.pyi` sources of the host's installed packages are copied once to `%LOCALAPPDATA%\Brisk\remote-libs` (gzipped on the way, about 10 MB for a typical system Python) and are copied again only after packages change there. Inspect Code uses the same copy.
+- Not yet: profiling says so instead of running locally; tests run without the test tree; the Python console and Python Packages use a local interpreter.
 
 ### uv and Poetry projects
 

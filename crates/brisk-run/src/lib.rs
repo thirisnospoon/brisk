@@ -17,6 +17,7 @@ pub mod pyproj;
 pub mod pytest;
 pub mod run_anything;
 pub mod ssh;
+pub mod ssh_libs;
 pub mod web;
 
 pub use config::{

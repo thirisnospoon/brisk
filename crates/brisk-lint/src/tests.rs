@@ -133,11 +133,11 @@ fn ty_checks_a_project() {
     std::fs::create_dir_all(root.join("pkg")).unwrap();
     std::fs::write(root.join("pkg").join("m.py"), "x: int = 'a'\n").unwrap();
     std::fs::write(root.join("ok.py"), "y: int = 1\n").unwrap();
-    let all = check_types_project(&ty, &root, Path::new("."), None, &[], &[]).unwrap();
+    let all = check_types_project(&ty, &root, Path::new("."), None, &[], &[], &[]).unwrap();
     assert_eq!(all.iter().map(|d| (d.file.clone(), d.code.as_str())).collect::<Vec<_>>(), [(root.join("pkg").join("m.py"), "invalid-assignment")]);
     // Scoped to a folder that has no problems.
     std::fs::create_dir_all(root.join("clean")).unwrap();
     std::fs::write(root.join("clean").join("c.py"), "z = 1\n").unwrap();
-    assert!(check_types_project(&ty, &root, Path::new("clean"), None, &[], &[]).unwrap().is_empty());
+    assert!(check_types_project(&ty, &root, Path::new("clean"), None, &[], &[], &[]).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }

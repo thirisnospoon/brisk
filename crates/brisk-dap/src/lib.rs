@@ -29,7 +29,61 @@ pub enum Event {
     AdapterExited,
 }
 
+/// A debugger on another machine (an SSH interpreter): the project's folder there. Every
+/// `path` in requests goes out as the host's path, and every `path` that comes back inside
+/// the project as the local file; paths outside it (the host's libraries) stay as they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathMap {
+    pub local: PathBuf,
+    pub remote: String,
+}
+
+impl PathMap {
+    /// A local path inside the project as the host's.
+    pub fn to_remote(&self, s: &str) -> Option<String> {
+        let local = self.local.to_string_lossy();
+        let head = s.get(..local.len())?;
+        let rest = &s[local.len()..];
+        if !head.eq_ignore_ascii_case(&local) || !(rest.is_empty() || rest.starts_with(['\\', '/'])) {
+            return None;
+        }
+        Some(format!("{}{}", self.remote.trim_end_matches('/'), rest.replace('\\', "/")))
+    }
+
+    /// A host path inside the project folder as the local file.
+    pub fn to_local(&self, s: &str) -> Option<String> {
+        let rest = s.strip_prefix(self.remote.trim_end_matches('/'))?;
+        if !(rest.is_empty() || rest.starts_with('/')) {
+            return None;
+        }
+        let rel = rest.trim_start_matches('/');
+        let p = if rel.is_empty() { self.local.clone() } else { self.local.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)) };
+        Some(p.to_string_lossy().into_owned())
+    }
+
+    /// Rewrites every `"path"` string in `v` (sources in breakpoints, frames, goto targets).
+    pub fn rewrite(&self, v: &mut Value, outgoing: bool) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m.iter_mut() {
+                    if let (true, Value::String(s)) = (k == "path", &*x) {
+                        let mapped = if outgoing { self.to_remote(s) } else { self.to_local(s) };
+                        if let Some(n) = mapped {
+                            *x = Value::String(n);
+                        }
+                    } else {
+                        self.rewrite(x, outgoing);
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| self.rewrite(x, outgoing)),
+            _ => {}
+        }
+    }
+}
+
 pub struct Client {
+    map: Option<PathMap>,
     stdin: Mutex<ChildStdin>,
     pending: Pending,
     next: AtomicI64,
@@ -74,6 +128,17 @@ fn read_msg(r: &mut impl BufRead) -> Option<Value> {
 impl Client {
     /// Start the adapter. Events arrive on the returned receiver.
     pub fn start(program: &Path, args: &[String], cwd: &Path, env: &[(String, String)]) -> std::io::Result<(Arc<Client>, mpsc::UnboundedReceiver<Event>)> {
+        Self::start_mapped(program, args, cwd, env, None)
+    }
+
+    /// [`Client::start`] for an adapter on another machine, with its paths mapped.
+    pub fn start_mapped(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        map: Option<PathMap>,
+    ) -> std::io::Result<(Arc<Client>, mpsc::UnboundedReceiver<Event>)> {
         let mut c = Command::new(program);
         c.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         for (k, v) in env {
@@ -85,6 +150,7 @@ impl Client {
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let client = Arc::new(Client {
+            map: map.clone(),
             stdin: Mutex::new(stdin),
             pending: Arc::default(),
             next: AtomicI64::new(1),
@@ -96,7 +162,10 @@ impl Client {
         let (pending, alive) = (client.pending.clone(), client.alive.clone());
         std::thread::spawn(move || {
             let mut r = BufReader::new(stdout);
-            while let Some(msg) = read_msg(&mut r) {
+            while let Some(mut msg) = read_msg(&mut r) {
+                if let (Some(m), Some(body)) = (&map, msg.get_mut("body")) {
+                    m.rewrite(body, false);
+                }
                 match msg.get("type").and_then(Value::as_str) {
                     Some("response") => {
                         let Some(id) = msg.get("request_seq").and_then(Value::as_i64) else { continue };
@@ -160,6 +229,10 @@ impl Client {
         }
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(seq, tx);
+        let mut arguments = arguments;
+        if let Some(m) = &self.map {
+            m.rewrite(&mut arguments, true);
+        }
         let v = json!({"seq": seq, "type": "request", "command": command, "arguments": arguments});
         let mut w = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
         if write_msg(&mut *w, &v).is_err() {

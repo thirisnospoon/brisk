@@ -85,16 +85,47 @@ impl Workspace {
         };
         self.lsp.state = TyState::Starting;
         let root = self.root.clone();
-        let python = self.interpreter(cx).map(|i| i.path);
+        let remote = self.env.read(cx).ssh();
+        // With an SSH interpreter ty resolves imports from a local copy of the host's
+        // packages (see `brisk_run::ssh_libs`), not from a local interpreter.
+        let python = if remote.is_some() { None } else { self.interpreter(cx).map(|i| i.path) };
         let epoch = self.lsp.epoch;
         let marks = brisk_project::Structure::load(&root);
-        let settings = brisk_lsp::ty_settings(&marks.import_roots(&root), &marks.excluded);
-        let task = cx.background_executor().spawn(async move { Ty::start(&tool, &root, python.as_deref(), settings) });
+        let mut extra = marks.import_roots(&root);
+        let excluded = marks.excluded.clone();
+        if let Some(r) = &remote {
+            self.status = format!("Reading the packages of {}…", r.label());
+        }
+        let task = cx.background_executor().spawn(async move {
+            let mut note = None;
+            if let Some(r) = &remote {
+                match brisk_run::ssh_libs::mirror(r) {
+                    Ok(m) => {
+                        if m.fetched {
+                            note = Some(format!("Copied the packages of {} for code insight ({} KB)", r.label(), m.bytes.div_ceil(1024)));
+                        }
+                        extra.extend(m.dirs);
+                    }
+                    Err(e) => {
+                        note = Some(format!("Cannot read the packages of {} ({e}): code insight uses the last copy", r.host));
+                        extra.extend(brisk_run::ssh_libs::cached(r));
+                    }
+                }
+            }
+            let mut settings = brisk_lsp::ty_settings(&extra, &excluded);
+            if let Some(r) = &remote {
+                remote_environment(&mut settings, &r.version);
+            }
+            (Ty::start(&tool, &root, python.as_deref(), settings), note)
+        });
         cx.spawn(async move |this, cx| {
-            let res = task.await;
+            let (res, note) = task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.lsp.epoch != epoch {
                     return;
+                }
+                if let Some(n) = note {
+                    this.status = n;
                 }
                 match res {
                     Ok(ty) => {
@@ -1524,5 +1555,37 @@ mod comment_tests {
         assert!(!super::in_line_comment("const url = 'http://x'; u.", "//"));
         assert!(!super::in_line_comment("s = \"a#b\"; s.", "#"));
         assert!(super::in_line_comment("s = 'a' # c", "#"));
+    }
+}
+
+/// ty's settings for a Python on another machine: its version, and Linux as the platform
+/// (ty would otherwise check against this machine's).
+pub(super) fn remote_environment(settings: &mut serde_json::Value, version: &str) {
+    if !settings.is_object() {
+        *settings = serde_json::json!({"configuration": {}});
+    }
+    let env = &mut settings["configuration"]["environment"];
+    if !env.is_object() {
+        *env = serde_json::json!({});
+    }
+    let v: Vec<&str> = version.split('.').take(2).collect();
+    if v.len() == 2 {
+        env["python-version"] = serde_json::json!(v.join("."));
+    }
+    env["python-platform"] = serde_json::json!("linux");
+}
+
+#[cfg(test)]
+mod remote_env_tests {
+    #[test]
+    fn version_and_platform_go_with_extra_paths() {
+        let mut s = brisk_lsp::ty_settings(&[std::path::PathBuf::from("lib")], &[]);
+        super::remote_environment(&mut s, "3.12.3");
+        assert_eq!(s["configuration"]["environment"]["python-version"], "3.12");
+        assert_eq!(s["configuration"]["environment"]["python-platform"], "linux");
+        assert_eq!(s["configuration"]["environment"]["extra-paths"][0], "lib");
+        let mut empty = serde_json::Value::Null;
+        super::remote_environment(&mut empty, "");
+        assert_eq!(empty["configuration"]["environment"]["python-platform"], "linux");
     }
 }

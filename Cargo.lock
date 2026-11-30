@@ -724,6 +724,7 @@ name = "brisk-dap"
 version = "0.4.3"
 dependencies = [
  "brisk-platform",
+ "brisk-run",
  "futures",
  "serde_json",
 ]
@@ -818,6 +819,7 @@ dependencies = [
  "brisk-platform",
  "brisk-project",
  "brisk-terminal",
+ "flate2",
  "roxmltree",
  "serde",
  "serde_json",

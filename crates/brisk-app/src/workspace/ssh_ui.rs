@@ -17,8 +17,8 @@ impl Workspace {
         }
     }
 
-    /// Debug, coverage and profiling are Python's and run locally: for an npm or Node.js
-    /// configuration, or with an SSH interpreter, they say so instead of quietly using a local
+    /// Debug, coverage and profiling are Python's: for an npm or Node.js configuration, or
+    /// (profiling) with an SSH interpreter, they say so instead of quietly using a local
     /// Python. True when blocked.
     pub(super) fn remote_blocks(&mut self, cfg: &RunConfig, what: &str, cx: &mut Context<Self>) -> bool {
         if cfg.kind.is_node() {
