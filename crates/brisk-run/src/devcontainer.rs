@@ -728,4 +728,30 @@ mod tests {
         ssh::run_script(&via, &format!("cd {dir} && docker compose -p {} down && cd && rm -rf {dir}", project_name(&root)), None).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// A Feature from ghcr.io: `-- --ignored registry_feature_up` (downloads the git Feature
+    /// and git's packages on the engine's host).
+    #[test]
+    #[ignore]
+    fn registry_feature_up() {
+        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let root = std::env::temp_dir().join(format!("brisk-feat-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
+        let json = r#"{
+  "image": "IMAGE",
+  "runArgs": ["--label", "brisk.test=1"],
+  "features": { "ghcr.io/devcontainers/features/git:1": { "version": "os-provided" } }
+}"#;
+        std::fs::write(root.join(".devcontainer/devcontainer.json"), json.replace("IMAGE", &image)).unwrap();
+        let t = targets(&root).remove(0);
+        let res = up(&root, &t, Some(&via), false, &|m| eprintln!("{m}"));
+        let n = root.file_name().unwrap().to_string_lossy().to_string();
+        let c = format!("brisk-dev-{}", project_name(&root));
+        let got = res.as_ref().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "git --version", None));
+        let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{n}"), None);
+        let _ = std::fs::remove_dir_all(&root);
+        let out = got.unwrap().unwrap();
+        assert!(out.starts_with("git version"), "{out}");
+    }
 }
