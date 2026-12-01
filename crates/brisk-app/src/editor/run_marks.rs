@@ -1,5 +1,6 @@
 //! Run icons in the gutter, like PyCharm's: `if __name__ == "__main__":`, pytest tests and
-//! `Test*` classes in test files, and `def main` when the file has no `__main__` block.
+//! `Test*` classes in test files, and `def main` when the file has no `__main__` block;
+//! `package.json` scripts; Compose services and a Dockerfile's `FROM`.
 //! A click asks the workspace for the Run / Debug menu; pytest results color the icon.
 
 use super::Editor;
@@ -15,6 +16,8 @@ pub enum RunTarget {
     Test(Vec<String>),
     /// A script of `package.json`.
     Npm(String),
+    /// `docker compose up` of a Compose file, or `docker build` of a Dockerfile.
+    Docker(brisk_run::devcontainer::DockerMark),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,13 +90,21 @@ pub fn run_marks(text: &str, test_file: bool) -> Vec<RunMark> {
     out
 }
 
-/// The marks of a file: `package.json` scripts, else Python's.
-fn marks_for(text: &str, test_file: bool, package_json: bool) -> Vec<RunMark> {
-    if package_json {
+/// The marks of the file `name`: `package.json` scripts, Compose services, a Dockerfile's
+/// build, else Python's.
+fn marks_for(text: &str, test_file: bool, name: &str) -> Vec<RunMark> {
+    if is_docker_name(name) {
+        return brisk_run::devcontainer::docker_marks(name, text).into_iter().map(|(line, m)| RunMark { line, target: RunTarget::Docker(m) }).collect();
+    }
+    if name == "package.json" {
         brisk_run::node::scripts(text).into_iter().map(|s| RunMark { line: s.line, target: RunTarget::Npm(s.name) }).collect()
     } else {
         run_marks(text, test_file)
     }
+}
+
+fn is_docker_name(name: &str) -> bool {
+    brisk_run::devcontainer::is_compose_file(name) || brisk_run::devcontainer::is_dockerfile(name)
 }
 
 /// The node key of a test result: `TestA::test_b` (parametrize ids dropped).
@@ -103,7 +114,11 @@ pub fn scope_key(scope: &[String]) -> String {
 
 impl Editor {
     pub fn run_slot(&self) -> Pixels {
-        if self.show_gutter && !self.is_field && self.path.is_some() && (self.is_python() || self.is_package_json() || self.is_stylesheet()) {
+        if self.show_gutter
+            && !self.is_field
+            && self.path.is_some()
+            && (self.is_python() || self.is_stylesheet() || matches!(self.file_name().as_str(), n if n == "package.json" || is_docker_name(n)))
+        {
             px(SLOT)
         } else {
             px(0.)
@@ -124,8 +139,8 @@ impl Editor {
         self.is_stylesheet().then(|| brisk_syntax::css::first_color(&self.buffer.line(line))).flatten()
     }
 
-    fn is_package_json(&self) -> bool {
-        self.path.as_deref().and_then(|p| p.file_name()).is_some_and(|n| n == "package.json")
+    fn file_name(&self) -> String {
+        self.path.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     /// The marks of the current text (cached by buffer version).
@@ -137,7 +152,7 @@ impl Editor {
         if self.run_cache.0 != v {
             let test = self.path.as_deref().is_some_and(brisk_run::is_test_file);
             self.text();
-            self.run_cache = (v, marks_for(&self.text_cache.1, test, self.is_package_json()));
+            self.run_cache = (v, marks_for(&self.text_cache.1, test, &self.file_name()));
         }
         self.run_cache.1.clone()
     }
@@ -171,9 +186,9 @@ impl Editor {
                         return None;
                     }
                     let test = e.path.as_deref().is_some_and(brisk_run::is_test_file);
-                    let npm = e.is_package_json();
+                    let name = e.file_name();
                     let text = e.text().to_string();
-                    Some(cx.background_executor().spawn(async move { marks_for(&text, test, npm) }))
+                    Some(cx.background_executor().spawn(async move { marks_for(&text, test, &name) }))
                 })
                 .ok()
                 .flatten();
@@ -207,7 +222,7 @@ impl Editor {
     pub fn test_status(&self, target: &RunTarget) -> Option<TestStatus> {
         match target {
             RunTarget::Test(scope) => self.test_results.get(&scope_key(scope)).copied(),
-            RunTarget::Script | RunTarget::Npm(_) => None,
+            RunTarget::Script | RunTarget::Npm(_) | RunTarget::Docker(_) => None,
         }
     }
 

@@ -40,6 +40,14 @@ $h = [IntPtr]0
 for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]0; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle }
 if ($h -eq [IntPtr]0) { Stop-Process -Id $p.Id -Force; throw "no window" }
 Start-Sleep -Milliseconds $StartWait
+# The first window the process shows may be a small helper one: take the main window again
+# until it is the IDE's (wider than 400 px).
+for ($i = 0; $i -lt 20; $i++) {
+  $p.Refresh(); $h = $p.MainWindowHandle
+  $r0 = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r0)
+  if ($r0.R - $r0.L -gt 400) { break }
+  Start-Sleep -Milliseconds 500
+}
 
 function Shot($name) {
   $r = New-Object W+RECT

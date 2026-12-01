@@ -89,11 +89,16 @@ impl Workspace {
     pub(super) fn run_mark_menu(&mut self, ed: Entity<Editor>, line: usize, at: Point<Pixels>, cx: &mut Context<Self>) {
         let (path, mark) = ed.update(cx, |e, _| (e.path.clone(), e.run_marks().into_iter().find(|m| m.line == line)));
         let (Some(path), Some(mark)) = (path, mark) else { return };
+        if let RunTarget::Docker(m) = &mark.target {
+            self.docker_mark_menu(path, m.clone(), at, cx);
+            return;
+        }
         let kind = self.default_test_kind(cx);
         let cfg = match &mark.target {
             RunTarget::Script => RunConfig::for_file(&self.root, &path),
             RunTarget::Test(scope) => RunConfig::for_tests_with(&self.root, &path, scope, kind),
             RunTarget::Npm(script) => RunConfig::for_npm(&self.root, &path, script),
+            RunTarget::Docker(_) => return,
         };
         let can_debug = !cfg.kind.is_node();
         let run_cfg = cfg.clone();

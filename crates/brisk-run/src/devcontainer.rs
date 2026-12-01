@@ -7,6 +7,8 @@ use crate::ssh::{self, quote};
 use serde_json::Value;
 use std::path::Path;
 
+mod features;
+
 /// Compose file names, in the order `docker compose` looks for them.
 const COMPOSE_FILES: [&str; 4] = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
 
@@ -69,10 +71,16 @@ pub fn targets(root: &Path) -> Vec<Target> {
 /// The service names of a Compose file: the keys one level under the top-level `services:`.
 /// Enough of YAML for the block style Compose files use.
 pub fn compose_services(text: &str) -> Vec<String> {
+    compose_lines(text).into_iter().filter_map(|(_, s)| s).collect()
+}
+
+/// The `services:` line of a Compose file (None) and the line of each service (its name),
+/// 0-based.
+fn compose_lines(text: &str) -> Vec<(usize, Option<String>)> {
     let mut out = Vec::new();
     let mut inside = false;
     let mut indent: Option<usize> = None;
-    for line in text.lines() {
+    for (n, line) in text.lines().enumerate() {
         let t = line.trim_end();
         if t.trim_start().is_empty() || t.trim_start().starts_with('#') {
             continue;
@@ -80,6 +88,9 @@ pub fn compose_services(text: &str) -> Vec<String> {
         let lead = t.len() - t.trim_start().len();
         if lead == 0 {
             inside = t.starts_with("services:");
+            if inside {
+                out.push((n, None));
+            }
             indent = None;
             continue;
         }
@@ -93,11 +104,96 @@ pub fn compose_services(text: &str) -> Vec<String> {
         if let Some(key) = t.trim_start().strip_suffix(':').or_else(|| t.trim_start().split_once(':').filter(|(_, r)| r.trim().is_empty()).map(|(k, _)| k)) {
             let key = key.trim().trim_matches('"').trim_matches('\'');
             if !key.is_empty() && !key.starts_with('-') {
-                out.push(key.to_string());
+                out.push((n, Some(key.to_string())));
             }
         }
     }
     out
+}
+
+/// A run icon of a Compose file or a Dockerfile, as PyCharm puts them in the gutter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DockerMark {
+    /// `docker compose up -d`: every service (on `services:`) or one.
+    Compose(Option<String>),
+    /// `docker build` of a Dockerfile (on its first `FROM`).
+    Build,
+}
+
+/// `compose.yaml`, `docker-compose.yml`, `compose.prod.yaml` and the like.
+pub fn is_compose_file(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.starts_with("compose") || n.starts_with("docker-compose")) && (n.ends_with(".yml") || n.ends_with(".yaml"))
+}
+
+/// `Dockerfile`, `Dockerfile.dev`, `app.dockerfile`.
+pub fn is_dockerfile(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == "dockerfile" || n.starts_with("dockerfile.") || n.ends_with(".dockerfile")
+}
+
+/// The run icons of the file `name` with `text`: (0-based line, what it runs).
+pub fn docker_marks(name: &str, text: &str) -> Vec<(usize, DockerMark)> {
+    if is_compose_file(name) {
+        return compose_lines(text).into_iter().map(|(n, s)| (n, DockerMark::Compose(s))).collect();
+    }
+    if is_dockerfile(name) {
+        let from = text.lines().position(|l| l.trim_start().get(..5).is_some_and(|w| w.eq_ignore_ascii_case("from ")));
+        return from.map(|n| (n, DockerMark::Build)).into_iter().collect();
+    }
+    Vec::new()
+}
+
+/// The project folder where the engine behind `via` sees it: uploaded to
+/// `~/brisk-projects/<name>` for an engine over ssh, the folder itself here. Blocks.
+pub fn project_dir(root: &Path, via: Option<&str>) -> Result<String, String> {
+    match via {
+        Some(h) => {
+            let home = ssh::run_script(h, "printf %s \"$HOME\"", None)?;
+            let dir = ssh::default_remote_root(&home, root);
+            ssh::sync(h, root, &dir)?;
+            Ok(dir)
+        }
+        None => Ok(root.display().to_string()),
+    }
+}
+
+/// The `docker` arguments of `mark` in the file `file` (relative to the project, with `/`),
+/// the project being at `dir` for the engine behind `via`.
+pub fn mark_args(root: &Path, via: Option<&str>, dir: &str, file: &str, mark: &DockerMark) -> Vec<String> {
+    let place = Place { via, dir: dir.to_string(), root };
+    let name = project_name(root);
+    match mark {
+        DockerMark::Compose(service) => {
+            let mut a = vec!["compose".to_string(), "-f".into(), place.path(file), "-p".into(), name, "up".into(), "-d".into()];
+            a.extend(service.clone());
+            a
+        }
+        DockerMark::Build => {
+            let (folder, base) = file.rsplit_once('/').unwrap_or(("", file));
+            // `Dockerfile` builds `<project>:latest`; `Dockerfile.dev` and `dev.dockerfile`
+            // build `<project>-dev:latest`.
+            let lower = base.to_ascii_lowercase();
+            let suffix = lower.strip_prefix("dockerfile.").or_else(|| lower.strip_suffix(".dockerfile")).unwrap_or("");
+            let tag = if suffix.is_empty() { format!("{name}:latest") } else { format!("{name}-{}:latest", project_name(Path::new(suffix))) };
+            let context = if folder.is_empty() { "." } else { folder };
+            vec!["build".to_string(), "-t".into(), tag, "-f".into(), place.path(file), place.path(context)]
+        }
+    }
+}
+
+/// A Run tab's process for `docker args…` in the project folder `dir`: through ssh for an
+/// engine's host, else the local CLI.
+pub fn docker_command(root: &Path, via: Option<&str>, dir: &str, args: &[String]) -> crate::Command {
+    match via {
+        Some(h) => {
+            let line: Vec<String> = args.iter().map(|a| quote(a)).collect();
+            let mut a = ssh::connect_args(h);
+            a.push(format!("cd {} && docker {}", quote(dir), line.join(" ")));
+            crate::Command { program: ssh::ssh_exe(), args: a, cwd: root.to_path_buf(), env: Default::default() }
+        }
+        None => crate::Command { program: ssh::docker_exe(), args: args.to_vec(), cwd: root.to_path_buf(), env: Default::default() },
+    }
 }
 
 /// JSON with comments and trailing commas, as `devcontainer.json` allows.
@@ -183,6 +279,10 @@ pub fn project_name(root: &Path) -> String {
 pub struct Up {
     pub container: String,
     pub workspace: Option<String>,
+    /// `forwardPorts` of a dev container: each has a relay in the container on
+    /// `relay_port(p)`; for an engine over ssh the caller keeps them open with
+    /// [`ssh::port_tunnel`] (a local engine publishes them on 127.0.0.1).
+    pub ports: Vec<u16>,
 }
 
 /// Where `docker` runs: this machine (the project folder as it is) or an engine's host over
@@ -234,21 +334,42 @@ impl Place<'_> {
 /// again (with Docker's cache) and makes a new container, as Rebuild Container does in other
 /// IDEs; an image named in devcontainer.json is used as it is.
 pub fn up(root: &Path, target: &Target, via: Option<&str>, rebuild: bool, progress: &dyn Fn(&str)) -> Result<Up, String> {
-    let dir = match via {
-        Some(h) => {
-            progress("Uploading the project…");
-            let home = ssh::run_script(h, "printf %s \"$HOME\"", None)?;
-            let dir = ssh::default_remote_root(&home, root);
-            ssh::sync(h, root, &dir)?;
-            dir
-        }
-        None => root.display().to_string(),
-    };
+    if via.is_some() {
+        progress("Uploading the project…");
+    }
+    let dir = project_dir(root, via)?;
     let place = Place { via, dir, root };
     match target {
-        Target::Compose { file, service } => compose_up(&place, root, file, service, rebuild, progress).map(|container| Up { container, workspace: None }),
-        Target::Dev { file, .. } => dev_up(&place, root, file, rebuild, progress),
+        Target::Compose { file, service } => {
+            compose_up(&place, root, file, service, rebuild, progress).map(|container| Up { container, workspace: None, ports: Vec::new() })
+        }
+        Target::Dev { file, .. } => {
+            let mut up = dev_up(&place, root, file, rebuild, progress)?;
+            let spec = std::fs::read_to_string(root.join(file)).ok().and_then(|t| parse_jsonc(&t)).unwrap_or_default();
+            lifecycle(&place, &spec, &up.container, up.workspace.as_deref(), &["postAttachCommand"], progress)?;
+            up.ports = forward_ports(&spec);
+            for &p in &up.ports {
+                // A relay already running from an earlier bring-up keeps the port; this one
+                // then exits.
+                let script = format!("P=$(command -v python3 || command -v python) && exec \"$P\" -c \"$0\" {p} {}", ssh::relay_port(p));
+                place.docker(&["exec".into(), "-d".into(), up.container.clone(), "sh".into(), "-c".into(), script, ssh::RELAY.into()])?;
+            }
+            Ok(up)
+        }
     }
+}
+
+/// The numeric ports of `forwardPorts` (`"service:port"` entries of Compose-based ones are
+/// left out).
+fn forward_ports(spec: &Value) -> Vec<u16> {
+    let Some(Value::Array(a)) = spec.get("forwardPorts") else { return Vec::new() };
+    a.iter()
+        .filter_map(|v| match v {
+            Value::Number(n) => n.as_u64().and_then(|n| u16::try_from(n).ok()),
+            Value::String(s) => s.parse().ok(),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `docker compose up -d`; a rebuild builds the images again and recreates the containers.
@@ -273,28 +394,31 @@ fn compose_up(place: &Place, root: &Path, file: &str, service: &str, rebuild: bo
     out.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string).ok_or_else(|| format!("{service} is not running after docker compose up"))
 }
 
+/// `p`, relative to the project folder `folder` (with `/`), as a path relative to the project.
+fn relative(folder: &str, p: &str) -> String {
+    let mut parts: Vec<&str> = if folder.is_empty() { Vec::new() } else { folder.split('/').collect() };
+    for seg in p.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
 fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn Fn(&str)) -> Result<Up, String> {
     let text = std::fs::read_to_string(root.join(file)).map_err(|e| format!("Cannot read {file}: {e}"))?;
     let spec = parse_jsonc(&text).ok_or_else(|| format!("{file} is not valid JSON"))?;
     let folder = file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     // Paths in devcontainer.json are relative to its folder.
-    let rel = |p: &str| {
-        let mut parts: Vec<&str> = if folder.is_empty() { Vec::new() } else { folder.split('/').collect() };
-        for seg in p.split('/') {
-            match seg {
-                "" | "." => {}
-                ".." => {
-                    parts.pop();
-                }
-                s => parts.push(s),
-            }
-        }
-        if parts.is_empty() {
-            ".".to_string()
-        } else {
-            parts.join("/")
-        }
-    };
+    let rel = |p: &str| relative(folder, p);
     let name = project_name(root);
     let str_of = |k: &str| spec.get(k).and_then(Value::as_str).map(str::to_string);
 
@@ -333,7 +457,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         // every bring-up here; they are meant to be safe to repeat.
         lifecycle(place, &spec, &container, workspace.as_deref(), &CREATE, progress)?;
         lifecycle(place, &spec, &container, workspace.as_deref(), &["postStartCommand"], progress)?;
-        return Ok(Up { container, workspace });
+        return Ok(Up { container, workspace, ports: Vec::new() });
     }
 
     let container = format!("brisk-dev-{name}");
@@ -357,7 +481,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
                 place.docker(&["start".into(), container.clone()])?;
                 lifecycle(place, &spec, &container, Some(&workspace), &["postStartCommand"], progress)?;
             }
-            return Ok(Up { container, workspace: Some(workspace) });
+            return Ok(Up { container, workspace: Some(workspace), ports: Vec::new() });
         }
         progress(if rebuild { "Removing the container…" } else { "devcontainer.json changed: recreating the container…" });
         place.docker(&["rm".into(), "-f".into(), container.clone()])?;
@@ -389,6 +513,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         }
         (None, None) => return Err(format!("{file} has neither image, build nor dockerComposeFile")),
     };
+    let image = features::build(place, &spec, &text, folder, &image, &name, progress)?;
 
     progress("Starting the dev container…");
     let mut a = vec![
@@ -408,6 +533,12 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
             a.extend(["-e".into(), format!("{k}={}", v.as_str().unwrap_or_default())]);
         }
     }
+    // On this machine's engine the forwarded ports are published, to their relays.
+    if place.via.is_none() {
+        for p in forward_ports(&spec) {
+            a.extend(["-p".into(), format!("127.0.0.1:{p}:{}", ssh::relay_port(p))]);
+        }
+    }
     if let Some(Value::Array(run)) = spec.get("runArgs") {
         a.extend(run.iter().filter_map(Value::as_str).map(str::to_string));
     }
@@ -420,7 +551,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
     place.docker(&a)?;
     lifecycle(place, &spec, &container, Some(&workspace), &CREATE, progress)?;
     lifecycle(place, &spec, &container, Some(&workspace), &["postStartCommand"], progress)?;
-    Ok(Up { container, workspace: Some(workspace) })
+    Ok(Up { container, workspace: Some(workspace), ports: Vec::new() })
 }
 
 /// The commands run once, when the container is made.
@@ -472,6 +603,28 @@ mod tests {
     }
 
     #[test]
+    fn marks_of_compose_files_and_dockerfiles() {
+        let compose = "# app\nservices:\n  web:\n    build: .\n  db:\n    image: postgres\nvolumes:\n  data:\n";
+        assert_eq!(
+            docker_marks("compose.yaml", compose),
+            [(1, DockerMark::Compose(None)), (2, DockerMark::Compose(Some("web".into()))), (4, DockerMark::Compose(Some("db".into())))]
+        );
+        assert_eq!(docker_marks("Dockerfile.dev", "# syntax=docker/dockerfile:1\nARG V=3\nFROM python:3.12\nFROM x\n"), [(2, DockerMark::Build)]);
+        assert!(docker_marks("notes.yaml", compose).is_empty());
+        assert!(
+            is_compose_file("docker-compose.prod.yml") && is_dockerfile("app.Dockerfile") && !is_compose_file("compose.json") && !is_dockerfile("Dockerfiles")
+        );
+        let root = Path::new("C:/work/My App");
+        let a = mark_args(root, Some("h"), "/home/u/brisk-projects/my-app", "docker/Dockerfile.dev", &DockerMark::Build);
+        assert_eq!(
+            a,
+            ["build", "-t", "my-app-dev:latest", "-f", "/home/u/brisk-projects/my-app/docker/Dockerfile.dev", "/home/u/brisk-projects/my-app/docker"]
+        );
+        let a = mark_args(root, Some("h"), "/p", "compose.yaml", &DockerMark::Compose(Some("web".into())));
+        assert_eq!(a, ["compose", "-f", "/p/compose.yaml", "-p", "my-app", "up", "-d", "web"]);
+    }
+
+    #[test]
     fn finds_targets() {
         let root = std::env::temp_dir().join(format!("brisk-devc-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
@@ -501,15 +654,33 @@ mod tests {
         let root = std::env::temp_dir().join(format!("brisk-devup-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
         std::fs::write(root.join("app.py"), "print('hi')\n").unwrap();
-        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"IMAGE\",\n \"runArgs\": [\"--label\", \"brisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n \"postStartCommand\": [\"sh\", \"-c\", \"echo x >> /tmp/started\"],\n}\n".replace("IMAGE", &image)).unwrap();
+        // A Feature next to devcontainer.json: its option reaches install.sh, its containerEnv the container.
+        std::fs::create_dir_all(root.join(".devcontainer/hello")).unwrap();
+        std::fs::write(
+            root.join(".devcontainer/hello/devcontainer-feature.json"),
+            r#"{"id": "hello", "options": {"greeting": {"type": "string", "default": "hello"}}, "containerEnv": {"HELLO_FEATURE": "on"}}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join(".devcontainer/hello/install.sh"), "#!/bin/sh\nset -e\necho \"$GREETING $_REMOTE_USER\" > /etc/hello-feature\n").unwrap();
+        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"IMAGE\",\n \"runArgs\": [\"--label\", \"brisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n \"postStartCommand\": [\"sh\", \"-c\", \"echo x >> /tmp/started\"],\n \"postAttachCommand\": \"echo a >> /tmp/attached\",\n \"forwardPorts\": [8765],\n \"features\": { \"./hello\": { \"greeting\": \"hiya\" } },\n}\n".replace("IMAGE", &image)).unwrap();
         let t = targets(&root).remove(0);
         let up = up(&root, &t, Some(&via), false, &|_| {}).unwrap();
         let host = ssh::container_host(&up.container, Some(&via));
         let ws = up.workspace.clone().unwrap();
         assert_eq!(ssh::run_script(&host, &format!("cat {ws}/app.py && ls /tmp/created && cat /tmp/started"), None).unwrap(), "print('hi')\n/tmp/created\nx\n");
-        // Unchanged and running: the same container, nothing run again.
+        assert_eq!(up.ports, [8765]);
+        assert_eq!(ssh::run_script(&host, "cat /etc/hello-feature && printf %s \"$HELLO_FEATURE\"", None).unwrap(), "hiya root\non");
+        // forwardPorts: a server on the container's loopback, reached here through the tunnel.
+        ssh::run_script(&host, "cd /tmp && (python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 1", None).unwrap();
+        let mut tunnel = ssh::port_tunnel(&up.container, &via, &up.ports).unwrap().spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let got = std::process::Command::new("curl").args(["-s", "-o", "NUL", "-w", "%{http_code}", "http://127.0.0.1:8765/"]).output().unwrap();
+        let _ = tunnel.kill();
+        let _ = tunnel.wait();
+        assert_eq!(String::from_utf8_lossy(&got.stdout), "200");
+        // Unchanged and running: the same container; only postAttachCommand runs again.
         assert_eq!(super::up(&root, &t, Some(&via), false, &|_| {}).unwrap(), up);
-        assert_eq!(ssh::run_script(&host, "cat /tmp/started", None).unwrap(), "x\n");
+        assert_eq!(ssh::run_script(&host, "cat /tmp/started /tmp/attached", None).unwrap(), "x\na\na\n");
         // Stopped: started again, and postStartCommand runs again.
         ssh::run_script(&via, &format!("docker stop -t 1 {}", up.container), None).unwrap();
         assert_eq!(super::up(&root, &t, Some(&via), false, &|_| {}).unwrap(), up);
@@ -517,8 +688,16 @@ mod tests {
         // Rebuild: a new container, so /tmp starts empty and both commands run once.
         assert_eq!(super::up(&root, &t, Some(&via), true, &|_| {}).unwrap(), up);
         assert_eq!(ssh::run_script(&host, "ls /tmp/created && cat /tmp/started", None).unwrap(), "/tmp/created\nx\n");
-        ssh::run_script(&via, &format!("docker rm -f {} && rm -rf ~/brisk-projects/{}", up.container, root.file_name().unwrap().to_string_lossy()), None)
-            .unwrap();
+        ssh::run_script(
+            &via,
+            &format!(
+                "docker rm -f {c} && docker rmi {c}-features && rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{n}",
+                c = up.container,
+                n = root.file_name().unwrap().to_string_lossy()
+            ),
+            None,
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 

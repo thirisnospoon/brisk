@@ -63,6 +63,18 @@ pub struct Docker {
     /// A brought-up dev container and the project folder mounted in it: the interpreter
     /// picked there uses that folder.
     mount: Option<(String, String)>,
+    /// `ssh -N` tunnels of dev containers' forwardPorts, by container host; ended when
+    /// replaced or when the window closes.
+    tunnels: std::collections::HashMap<String, Tunnel>,
+}
+
+/// A forwardPorts tunnel; killed when dropped.
+pub struct Tunnel(std::process::Child);
+
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        brisk_platform::process::kill_tree(&mut self.0);
+    }
 }
 
 /// A stable small key for a container or image id (the tree's items are `Copy`).
@@ -538,6 +550,9 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(up) => {
                     let host = brisk_run::ssh::container_host(&up.container, via.as_deref());
+                    if let (Some(v), false) = (via.as_deref(), up.ports.is_empty()) {
+                        this.docker_tunnel(host.clone(), up.container.clone(), v.to_string(), up.ports.clone(), cx);
+                    }
                     this.docker.mount = up.workspace.map(|w| (host.clone(), w));
                     this.ssh_pick_host(host, window, cx);
                 }
@@ -546,6 +561,109 @@ impl Workspace {
                     this.show_toast(format!("Cannot start {label} on {place}: {e}"), true, cx);
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// A click on a Compose or Dockerfile run icon: Up / Build on each engine that can run
+    /// the docker CLI (this machine's, or a host's over ssh).
+    pub(super) fn docker_mark_menu(
+        &mut self,
+        path: std::path::PathBuf,
+        mark: brisk_run::devcontainer::DockerMark,
+        at: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        use super::menu_ui::Entry;
+        use brisk_run::devcontainer::DockerMark;
+        self.docker.load();
+        let what = match &mark {
+            DockerMark::Compose(Some(s)) => format!("Up '{s}'"),
+            DockerMark::Compose(None) => "Up All Services".to_string(),
+            DockerMark::Build => "Build Image".to_string(),
+        };
+        let mut entries = Vec::new();
+        for e in &self.docker.engines {
+            let Some(via) = exec_via(&e.engine) else { continue };
+            let (path, mark) = (path.clone(), mark.clone());
+            entries.push(Entry::Item {
+                label: format!("{what} in {}", e.engine.label()),
+                shortcut: String::new(),
+                enabled: true,
+                run: std::rc::Rc::new(move |this: &mut Workspace, w: &mut Window, cx: &mut Context<Workspace>| {
+                    this.docker_mark_run(path.clone(), mark.clone(), via.clone(), w, cx)
+                }),
+            });
+        }
+        if entries.is_empty() {
+            entries.push(Entry::Item {
+                label: "No Docker engine: add one in Services (Alt+8)".into(),
+                shortcut: String::new(),
+                enabled: false,
+                run: std::rc::Rc::new(|_: &mut Workspace, _: &mut Window, _: &mut Context<Workspace>| {}),
+            });
+        }
+        self.open_menu(at, entries, cx);
+    }
+
+    /// Runs a Compose or Dockerfile icon's command in a Run tab, after uploading the project
+    /// for an engine over ssh.
+    pub(super) fn docker_mark_run(
+        &mut self,
+        path: std::path::PathBuf,
+        mark: brisk_run::devcontainer::DockerMark,
+        via: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use brisk_run::devcontainer::{self as dc, DockerMark};
+        let Ok(rel) = path.strip_prefix(&self.root) else {
+            self.show_toast("Only files of the project can be run on a Docker engine".into(), true, cx);
+            return;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let name = match &mark {
+            DockerMark::Compose(Some(s)) => format!("{rel}: {s}"),
+            DockerMark::Compose(None) => rel.clone(),
+            DockerMark::Build => format!("{rel}: build"),
+        };
+        let root = self.root.clone();
+        if via.is_some() {
+            self.status = format!("'{name}': uploading the project…");
+            cx.notify();
+        }
+        let v = via.clone();
+        let task = cx.background_executor().spawn(async move { dc::project_dir(&root, v.as_deref()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(dir) => {
+                    let args = dc::mark_args(&this.root, via.as_deref(), &dir, &rel, &mark);
+                    let cmd = dc::docker_command(&this.root, via.as_deref(), &dir, &args);
+                    let cfg = brisk_run::RunConfig { name, ..Default::default() };
+                    this.run_command_now(cfg, cmd, None, window, cx);
+                }
+                Err(e) => this.show_toast(format!("'{name}': {e}"), true, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Keeps a dev container's forwardPorts open here (replacing an older tunnel to it).
+    fn docker_tunnel(&mut self, host: String, container: String, via: String, ports: Vec<u16>, cx: &mut Context<Self>) {
+        self.docker.tunnels.remove(&host);
+        let task = cx
+            .background_executor()
+            .spawn(async move { brisk_run::ssh::port_tunnel(&container, &via, &ports).and_then(|mut c| c.spawn().map_err(|e| e.to_string())) });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |this, cx| match res {
+                Ok(child) => {
+                    brisk_platform::process::adopt(&child);
+                    this.docker.tunnels.insert(host, Tunnel(child));
+                }
+                Err(e) => this.show_toast(format!("Cannot forward the dev container's ports: {e}"), true, cx),
             });
         })
         .detach();

@@ -31,7 +31,7 @@ pub const FORWARD_ENV: &str = "BRISK_REMOTE_FORWARD";
 /// Runs next to a server in a container: listens on the relay port on all of the container's
 /// addresses and passes each connection to the server's port on the container's loopback,
 /// where dev servers listen by default. Ends when the server does (its parent changes).
-const RELAY: &str = r#"import os,socket,sys,threading,time
+pub(crate) const RELAY: &str = r#"import os,socket,sys,threading,time
 p,r=int(sys.argv[1]),int(sys.argv[2])
 pp=os.getppid()
 s=socket.socket()
@@ -78,7 +78,7 @@ while True:
 "#;
 
 /// The relay's port in the container for a server's `port`: away from the usual dev ports.
-fn relay_port(port: u16) -> u16 {
+pub(crate) fn relay_port(port: u16) -> u16 {
     if port < 45000 {
         port + 20000
     } else {
@@ -914,14 +914,36 @@ pub fn resolve_forward(cmd: &mut Command) -> Result<(), String> {
     let Some((name, Some(via))) = cmd.env.get(HOST_ENV).and_then(|h| container_of(h).map(|(n, v)| (n.to_string(), v.map(str::to_string)))) else {
         return Ok(());
     };
-    let out = run_script(&via, &format!("docker inspect -f {} {}", quote("{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"), quote(&name)), None)?;
     // A container on the host's network has no address of its own: its ports are the host's.
-    let ip = out.split_whitespace().next().unwrap_or("127.0.0.1").to_string();
+    let ip = container_ip(&name, &via)?;
     let prefix = format!("{p}:");
     if let Some(i) = cmd.args.windows(2).position(|a| a[0] == "-L" && a[1].starts_with(&prefix)) {
         cmd.args[i + 1] = format!("{p}:{ip}:{r}");
     }
     Ok(())
+}
+
+/// The address of container `name` on its engine's host `via` (the host's own for a
+/// container on the host's network).
+fn container_ip(name: &str, via: &str) -> Result<String, String> {
+    let out = run_script(via, &format!("docker inspect -f {} {}", quote("{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"), quote(name)), None)?;
+    Ok(out.split_whitespace().next().unwrap_or("127.0.0.1").to_string())
+}
+
+/// An `ssh -N` that keeps `ports` of container `name` (on the engine behind `via`) on the same
+/// ports here, through the relays in the container (see [`crate::devcontainer`]'s
+/// forwardPorts). Blocks on ssh to find the container's address.
+pub fn port_tunnel(name: &str, via: &str, ports: &[u16]) -> Result<std::process::Command, String> {
+    let ip = container_ip(name, via)?;
+    let mut c = std::process::Command::new(ssh_exe());
+    c.args(["-N", "-o", "ExitOnForwardFailure=no"]);
+    for &p in ports {
+        c.args(["-L".to_string(), format!("{p}:{ip}:{}", relay_port(p))]);
+    }
+    c.args(connect_args(via));
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    brisk_platform::process::no_window(&mut c);
+    Ok(c)
 }
 
 pub fn sync_target(cmd: &Command) -> Option<(String, PathBuf, String)> {
