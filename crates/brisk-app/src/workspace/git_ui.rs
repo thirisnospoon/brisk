@@ -1725,13 +1725,46 @@ impl Workspace {
                         .h(ui_px(LOG_ROW_H))
                         .flex_shrink_0();
                         let remotes: Vec<&str> = g.branches.iter().filter(|b| b.remote).map(|b| b.name.as_str()).collect();
-                        // Two labels at most, each whole up to a width; the rest fold into
-                        // "+N", whose tooltip names them.
+                        // Labels are shown whole (up to a width), as many as fit beside a
+                        // readable subject, two at most; the rest fold into "+N", whose tooltip
+                        // names them. Only a single label that cannot fit is cut.
                         let mut pills = ref_pills(&c.refs, &remotes);
-                        if pills.len() > 2 {
-                            let rest: Vec<String> = pills.drain(1..).map(|p| p.2).collect();
+                        let font = window.text_style().font();
+                        let label_w = |text: &str, icon: bool| -> f32 {
+                            let run = gpui::TextRun {
+                                len: text.len(),
+                                font: font.clone(),
+                                color: Theme::text(),
+                                background_color: None,
+                                underline: None,
+                                strikethrough: None,
+                            };
+                            let w: f32 = window.text_system().shape_line(text.to_string().into(), ui_px(11.), &[run], None).width.into();
+                            (w + 13. + if icon { f32::from(ui_px(11.)) + 3. } else { 0. }).min(150.)
+                        };
+                        let room = list_w - graph_w - 16. - 110. - if show_author { 110. } else { 0. } - if show_date { 118. } else { 0. };
+                        let more_w = 34.;
+                        let mut used = 0.;
+                        let mut keep = 0;
+                        for (k, p) in pills.iter().enumerate().take(2) {
+                            let w = label_w(&p.1, !p.0.is_empty()) + if k > 0 { 4. } else { 0. };
+                            let reserve = if pills.len() > k + 1 { more_w } else { 0. };
+                            if k > 0 && used + w + reserve > room {
+                                break;
+                            }
+                            used += w;
+                            keep = k + 1;
+                        }
+                        if pills.len() > keep {
+                            let rest: Vec<String> = pills.drain(keep..).map(|p| p.2).collect();
                             pills.push(("", format!("+{}", rest.len()), rest.join("\n"), gpui::rgb(0x9a9da3)));
                         }
+                        // Room for a cut first label and "+N" beside it.
+                        let pills_min = match pills.len() {
+                            0 => 0.,
+                            1 => 52.,
+                            _ => 76.,
+                        };
                         let refs = pills.into_iter().enumerate().map(|(k, (icon, label, tip, color))| {
                             let color: gpui::Hsla = color.into();
                             div()
@@ -1740,8 +1773,10 @@ impl Workspace {
                                 .pl(px(if icon.is_empty() { 6. } else { 5. }))
                                 .pr(px(6.))
                                 .flex()
-                                .flex_shrink()
-                                .min_w(px(48.))
+                                // Only the first label gives way, and only when it is alone.
+                                .when(k == 0, |d| d.flex_shrink())
+                                .when(k > 0, |d| d.flex_shrink_0())
+                                .when(!icon.is_empty(), |d| d.min_w(px(48.)))
                                 .items_center()
                                 .gap(px(3.))
                                 .max_w(px(150.))
@@ -1782,17 +1817,17 @@ impl Workspace {
                             .child(graph)
                             // On a narrow log the labels, the author and the date give way (cut
                             // with "…") before the subject goes below a readable width.
+                            .child(div().flex().items_center().gap(px(4.)).flex_shrink().overflow_hidden().min_w(px(pills_min)).children(refs))
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .flex_shrink()
+                                    .pl(px(6.))
+                                    .mr(px(10.))
+                                    .flex_1()
+                                    .min_w(px(if pills_min > 0. { 110. } else { 140. }))
                                     .overflow_hidden()
-                                    .min_w(px(if c.refs.is_empty() { 0. } else { 52. }))
-                                    .children(refs),
+                                    .one_line()
+                                    .child(c.subject.clone()),
                             )
-                            .child(div().pl(px(6.)).mr(px(10.)).flex_1().min_w(px(140.)).overflow_hidden().one_line().child(c.subject.clone()))
                             .when(show_author, |d| {
                                 d.child(
                                     div()
