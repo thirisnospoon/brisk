@@ -263,6 +263,7 @@ impl Workspace {
             .pl(px(6.))
             .child(crate::icons::ui_icon("search", 14., Theme::text_dim()))
             .child(crate::ui_kit::editor_slot(&g.filter.field, "Text or hash", focused_hint, h - 2.));
+        // An unset filter is only its name ("Branch"), as in PyCharm; a set one shows its value.
         let chip = |id: &'static str, label: String, active: bool| {
             div()
                 .id(id)
@@ -280,24 +281,24 @@ impl Workspace {
                 .gap(px(3.))
                 .child(crate::icons::glyph(label, 14., if active { Theme::text() } else { Theme::text_muted() }))
         };
-        let branch = chip("log-filter-branch", format!("Branch: {}", q.branch.as_deref().unwrap_or("All")), q.branch.is_some())
+        let branch = chip("log-filter-branch", q.branch.as_deref().map_or("Branch".to_string(), |b| format!("Branch: {b}")), q.branch.is_some())
             .child(crate::icons::ui_icon("chevron-down", 12., Theme::text_muted()))
             .relative()
             .child(track(0))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| this.branch_filter_menu(e.position, cx)));
-        let user = chip("log-filter-user", format!("User: {}", q.author.as_deref().unwrap_or("All")), q.author.is_some())
+        let user = chip("log-filter-user", q.author.as_deref().map_or("User".to_string(), |a| format!("User: {a}")), q.author.is_some())
             .child(crate::icons::ui_icon("chevron-down", 12., Theme::text_muted()))
             .relative()
             .child(track(1))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| this.author_filter_menu(e.position, cx)));
         let date_label = q.date_label();
-        let date = chip("log-filter-date", format!("Date: {date_label}"), q.since_days.is_some())
+        let date = chip("log-filter-date", if q.since_days.is_some() { format!("Date: {date_label}") } else { "Date".to_string() }, q.since_days.is_some())
             .child(crate::icons::ui_icon("chevron-down", 12., Theme::text_muted()))
             .relative()
             .child(track(2))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| this.date_filter_menu(e.position, cx)));
         let path_label = q.path_label();
-        let paths = chip("log-filter-path", format!("Paths: {path_label}"), q.path.is_some())
+        let paths = chip("log-filter-path", if q.path.is_some() { format!("Paths: {path_label}") } else { "Paths".to_string() }, q.path.is_some())
             .child(crate::icons::ui_icon("chevron-down", 12., Theme::text_muted()))
             .relative()
             .child(track(3))

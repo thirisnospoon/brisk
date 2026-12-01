@@ -230,8 +230,10 @@ impl Place<'_> {
 
 /// Brings `target` up on the engine reached through `via` (None: this machine's) and returns
 /// the container to run Python in. Blocks: uploads, builds and starts can take minutes.
-/// `progress` hears what is happening ("Building the image…").
-pub fn up(root: &Path, target: &Target, via: Option<&str>, progress: &dyn Fn(&str)) -> Result<Up, String> {
+/// `progress` hears what is happening ("Building the image…"). `rebuild` builds the image
+/// again (with Docker's cache) and makes a new container, as Rebuild Container does in other
+/// IDEs; an image named in devcontainer.json is used as it is.
+pub fn up(root: &Path, target: &Target, via: Option<&str>, rebuild: bool, progress: &dyn Fn(&str)) -> Result<Up, String> {
     let dir = match via {
         Some(h) => {
             progress("Uploading the project…");
@@ -244,16 +246,26 @@ pub fn up(root: &Path, target: &Target, via: Option<&str>, progress: &dyn Fn(&st
     };
     let place = Place { via, dir, root };
     match target {
-        Target::Compose { file, service } => compose_up(&place, root, file, service, progress).map(|container| Up { container, workspace: None }),
-        Target::Dev { file, .. } => dev_up(&place, root, file, progress),
+        Target::Compose { file, service } => compose_up(&place, root, file, service, rebuild, progress).map(|container| Up { container, workspace: None }),
+        Target::Dev { file, .. } => dev_up(&place, root, file, rebuild, progress),
     }
 }
 
-fn compose_up(place: &Place, root: &Path, file: &str, service: &str, progress: &dyn Fn(&str)) -> Result<String, String> {
+/// `docker compose up -d`; a rebuild builds the images again and recreates the containers.
+fn compose_up_args(rebuild: bool) -> Vec<String> {
+    let mut a = vec!["up".to_string(), "-d".into()];
+    if rebuild {
+        a.extend(["--build".into(), "--force-recreate".into()]);
+    }
+    a
+}
+
+fn compose_up(place: &Place, root: &Path, file: &str, service: &str, rebuild: bool, progress: &dyn Fn(&str)) -> Result<String, String> {
     progress(&format!("Starting {service} (docker compose up)…"));
     let base = vec!["compose".to_string(), "-f".into(), place.path(file), "-p".into(), project_name(root)];
     let mut a = base.clone();
-    a.extend(["up".into(), "-d".into(), service.to_string()]);
+    a.extend(compose_up_args(rebuild));
+    a.push(service.to_string());
     place.docker(&a)?;
     let mut a = base;
     a.extend(["ps".into(), "--format".into(), "{{.Name}}".into(), service.to_string()]);
@@ -261,7 +273,7 @@ fn compose_up(place: &Place, root: &Path, file: &str, service: &str, progress: &
     out.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string).ok_or_else(|| format!("{service} is not running after docker compose up"))
 }
 
-fn dev_up(place: &Place, root: &Path, file: &str, progress: &dyn Fn(&str)) -> Result<Up, String> {
+fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn Fn(&str)) -> Result<Up, String> {
     let text = std::fs::read_to_string(root.join(file)).map_err(|e| format!("Cannot read {file}: {e}"))?;
     let spec = parse_jsonc(&text).ok_or_else(|| format!("{file} is not valid JSON"))?;
     let folder = file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -301,7 +313,8 @@ fn dev_up(place: &Place, root: &Path, file: &str, progress: &dyn Fn(&str)) -> Re
         }
         base.extend(["-p".into(), format!("{name}_devcontainer")]);
         let mut a = base.clone();
-        a.extend(["up".into(), "-d".into(), service.clone()]);
+        a.extend(compose_up_args(rebuild));
+        a.push(service.clone());
         if let Some(Value::Array(more)) = spec.get("runServices") {
             a.extend(more.iter().filter_map(Value::as_str).map(str::to_string));
         }
@@ -316,7 +329,10 @@ fn dev_up(place: &Place, root: &Path, file: &str, progress: &dyn Fn(&str)) -> Re
             .map(str::to_string)
             .ok_or_else(|| format!("{service} is not running after docker compose up"))?;
         let workspace = str_of("workspaceFolder");
-        post_create(place, &spec, &container, workspace.as_deref(), progress)?;
+        // Compose does not say whether it made the container, so the create commands run on
+        // every bring-up here; they are meant to be safe to repeat.
+        lifecycle(place, &spec, &container, workspace.as_deref(), &CREATE, progress)?;
+        lifecycle(place, &spec, &container, workspace.as_deref(), &["postStartCommand"], progress)?;
         return Ok(Up { container, workspace });
     }
 
@@ -335,14 +351,15 @@ fn dev_up(place: &Place, root: &Path, file: &str, progress: &dyn Fn(&str)) -> Re
     ])?;
     if let Some(line) = existing.lines().map(str::trim).find(|l| !l.is_empty()) {
         let (state, label) = line.split_once(' ').unwrap_or((line, ""));
-        if label == stamp {
+        if label == stamp && !rebuild {
             if state != "running" {
                 progress("Starting the dev container…");
                 place.docker(&["start".into(), container.clone()])?;
+                lifecycle(place, &spec, &container, Some(&workspace), &["postStartCommand"], progress)?;
             }
             return Ok(Up { container, workspace: Some(workspace) });
         }
-        progress("devcontainer.json changed: recreating the container…");
+        progress(if rebuild { "Removing the container…" } else { "devcontainer.json changed: recreating the container…" });
         place.docker(&["rm".into(), "-f".into(), container.clone()])?;
     }
 
@@ -401,14 +418,18 @@ fn dev_up(place: &Place, root: &Path, file: &str, progress: &dyn Fn(&str)) -> Re
         a.push(image);
     }
     place.docker(&a)?;
-    post_create(place, &spec, &container, Some(&workspace), progress)?;
+    lifecycle(place, &spec, &container, Some(&workspace), &CREATE, progress)?;
+    lifecycle(place, &spec, &container, Some(&workspace), &["postStartCommand"], progress)?;
     Ok(Up { container, workspace: Some(workspace) })
 }
 
-/// `onCreateCommand`, `postCreateCommand` (and `updateContentCommand` between them), in the
-/// workspace folder: a string runs in a shell, an array as the program and its arguments.
-fn post_create(place: &Place, spec: &Value, container: &str, workspace: Option<&str>, progress: &dyn Fn(&str)) -> Result<(), String> {
-    for key in ["onCreateCommand", "updateContentCommand", "postCreateCommand"] {
+/// The commands run once, when the container is made.
+const CREATE: [&str; 3] = ["onCreateCommand", "updateContentCommand", "postCreateCommand"];
+
+/// The lifecycle commands `keys` of devcontainer.json, in the workspace folder: a string runs
+/// in a shell, an array as the program and its arguments.
+fn lifecycle(place: &Place, spec: &Value, container: &str, workspace: Option<&str>, keys: &[&str], progress: &dyn Fn(&str)) -> Result<(), String> {
+    for &key in keys {
         let Some(cmd) = spec.get(key) else { continue };
         let line = match cmd {
             Value::String(s) => s.clone(),
@@ -469,23 +490,33 @@ mod tests {
     }
 
     /// Against an engine's host: `BRISK_DOCKER_TEST_HOST=dev-server cargo test -p brisk-run -- --ignored dev_container_up`.
-    /// Needs `python:3.12-slim` there. Brings up a dev container from an image with a
-    /// postCreateCommand, checks the project is mounted, then removes the container.
+    /// Needs `python:3.12-slim` there, or the image in `BRISK_DOCKER_TEST_IMAGE`. Brings up a
+    /// dev container from an image with postCreateCommand and postStartCommand, checks the
+    /// project is mounted, starts it again stopped, rebuilds it, then removes it.
     #[test]
     #[ignore]
     fn dev_container_up() {
         let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
         let root = std::env::temp_dir().join(format!("brisk-devup-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
         std::fs::write(root.join("app.py"), "print('hi')\n").unwrap();
-        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"python:3.12-slim\",\n \"runArgs\": [\"--label\", \"brisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n}\n").unwrap();
+        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"IMAGE\",\n \"runArgs\": [\"--label\", \"brisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n \"postStartCommand\": [\"sh\", \"-c\", \"echo x >> /tmp/started\"],\n}\n".replace("IMAGE", &image)).unwrap();
         let t = targets(&root).remove(0);
-        let up = up(&root, &t, Some(&via), &|_| {}).unwrap();
+        let up = up(&root, &t, Some(&via), false, &|_| {}).unwrap();
         let host = ssh::container_host(&up.container, Some(&via));
         let ws = up.workspace.clone().unwrap();
-        assert_eq!(ssh::run_script(&host, &format!("cat {ws}/app.py && ls /tmp/created"), None).unwrap(), "print('hi')\n/tmp/created\n");
-        // Unchanged: the same container again.
-        assert_eq!(super::up(&root, &t, Some(&via), &|_| {}).unwrap(), up);
+        assert_eq!(ssh::run_script(&host, &format!("cat {ws}/app.py && ls /tmp/created && cat /tmp/started"), None).unwrap(), "print('hi')\n/tmp/created\nx\n");
+        // Unchanged and running: the same container, nothing run again.
+        assert_eq!(super::up(&root, &t, Some(&via), false, &|_| {}).unwrap(), up);
+        assert_eq!(ssh::run_script(&host, "cat /tmp/started", None).unwrap(), "x\n");
+        // Stopped: started again, and postStartCommand runs again.
+        ssh::run_script(&via, &format!("docker stop -t 1 {}", up.container), None).unwrap();
+        assert_eq!(super::up(&root, &t, Some(&via), false, &|_| {}).unwrap(), up);
+        assert_eq!(ssh::run_script(&host, "cat /tmp/started", None).unwrap(), "x\nx\n");
+        // Rebuild: a new container, so /tmp starts empty and both commands run once.
+        assert_eq!(super::up(&root, &t, Some(&via), true, &|_| {}).unwrap(), up);
+        assert_eq!(ssh::run_script(&host, "ls /tmp/created && cat /tmp/started", None).unwrap(), "/tmp/created\nx\n");
         ssh::run_script(&via, &format!("docker rm -f {} && rm -rf ~/brisk-projects/{}", up.container, root.file_name().unwrap().to_string_lossy()), None)
             .unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -511,7 +542,7 @@ mod tests {
         .unwrap();
         let t = targets(&root).remove(0);
         assert_eq!(t, Target::Compose { file: "compose.yaml".into(), service: "app".into() });
-        let up = up(&root, &t, Some(&via), &|_| {}).unwrap();
+        let up = up(&root, &t, Some(&via), false, &|_| {}).unwrap();
         let host = ssh::container_host(&up.container, Some(&via));
         assert!(ssh::run_script(&host, "python3 -c 'print(6*7)'", None).unwrap().contains("42"));
         let dir = format!("~/brisk-projects/{}", root.file_name().unwrap().to_string_lossy());

@@ -455,8 +455,20 @@ impl Workspace {
                     label: t.label(),
                     detail: format!("{} · {}", t.file(), e.engine.label()),
                     hint: String::new(),
-                    target: Target::DockerUp(i, via.clone()),
+                    target: Target::DockerUp(i, via.clone(), false),
                 });
+            }
+            let mut rebuild = Vec::new();
+            for (i, t) in self.docker.project.iter().enumerate() {
+                let label = format!("Rebuild {}", t.label());
+                if matches!(t, brisk_run::devcontainer::Target::Dev { .. }) && label.to_lowercase().contains(&ql) {
+                    rebuild.push(PopupItem {
+                        label,
+                        detail: format!("a new container from a fresh image · {}", e.engine.label()),
+                        hint: String::new(),
+                        target: Target::DockerUp(i, via.clone(), true),
+                    });
+                }
             }
             for c in e.containers.iter().filter(|c| c.running()) {
                 if !(c.name.to_lowercase().contains(&ql) || c.image.to_lowercase().contains(&ql)) {
@@ -473,6 +485,8 @@ impl Workspace {
                     target: Target::DockerPython(host),
                 });
             }
+            // Rebuilds last: they are what one picks least often.
+            v.extend(rebuild);
         }
         if waiting {
             v.push(PopupItem { label: "Loading containers…".into(), detail: String::new(), hint: String::new(), target: Target::Cancel });
@@ -493,13 +507,14 @@ impl Workspace {
     }
 
     /// A dev container or Compose service of the project: brought up on the engine (built,
-    /// started, its postCreateCommand run), then its Pythons are listed as for a running
-    /// container.
-    pub(super) fn docker_up(&mut self, i: usize, via: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// started, its postCreateCommand run; `rebuild` makes the container anew from a fresh
+    /// image), then its Pythons are listed as for a running container.
+    pub(super) fn docker_up(&mut self, i: usize, via: Option<String>, rebuild: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         let Some(target) = self.docker.project.get(i).cloned() else { return };
         let place = via.clone().unwrap_or_else(|| "this machine".into());
-        self.status = format!("{}: starting on {place}…", target.label());
+        let what = if rebuild { "rebuilding" } else { "starting" };
+        self.status = format!("{}: {what} on {place}…", target.label());
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
         let root = self.root.clone();
@@ -508,7 +523,7 @@ impl Workspace {
             let progress = move |m: &str| {
                 let _ = tx.unbounded_send(m.to_string());
             };
-            brisk_run::devcontainer::up(&root, &t, v.as_deref(), &progress)
+            brisk_run::devcontainer::up(&root, &t, v.as_deref(), rebuild, &progress)
         });
         cx.spawn_in(window, async move |this, cx| {
             use futures::StreamExt as _;

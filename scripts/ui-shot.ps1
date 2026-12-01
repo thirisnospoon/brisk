@@ -2,7 +2,8 @@ param([string]$Exe, [string]$Project, [string]$AppData, [string]$OutDir, [string
 # $Exe has to be a build with the smoke feature, target/smoke/brisk.exe (docs/testing.md).
 # Starts brisk on $Project (optionally with "NAME=value,NAME2=value" in $Env), waits $StartWait ms,
 # then runs $Steps against its window like debug-mouse-smoke.ps1: "shot:name; click:x,y; dbl:x,y;
-# rclick:x,y; key:vk; skey:vk; mkey:SCA,vk; char:text; move:x,y; drag:x1,y1,x2,y2; wait:ms".
+# rclick:x,y; key:vk; skey:vk; mkey:SCA,vk; char:text; move:x,y; drag:x1,y1,x2,y2; wait:ms;
+# size:w,h".
 # char: posts WM_CHAR, which reaches the focused editor but not a popup's query; type:text
 # presses the keys of the US layout instead (layout:00000409 first if the window's layout differs).
 # Shots are PrintWindow captures of the whole window, for checking layout pixel by pixel.
@@ -15,6 +16,7 @@ public class W {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
@@ -62,7 +64,9 @@ function Press($mods, $vk) {
   $me = [W]::GetCurrentThreadId(); $them = [W]::GetWindowThreadProcessId($h, [IntPtr]0)
   [void][W]::AttachThreadInput($me, $them, $true)
   $ks = New-Object byte[] 256; [void][W]::GetKeyboardState($ks); foreach ($m in $vks) { $ks[$m] = 0x80 }; [void][W]::SetKeyboardState($ks)
-  [void][W]::PostMessage($h, 0x100, [IntPtr]([int]$vk), [IntPtr]1); Start-Sleep -Milliseconds 40; [void][W]::PostMessage($h, 0x101, [IntPtr]([int]$vk), [IntPtr]0xC0000001)
+  # With Alt, Windows sends WM_SYSKEYDOWN / WM_SYSKEYUP with the context bit (29) set.
+  if ($mods -match 'A') { $down = 0x104; $up = 0x105; $ld = 0x20000001; $lu = 0xE0000001 } else { $down = 0x100; $up = 0x101; $ld = 1; $lu = 0xC0000001 }
+  [void][W]::PostMessage($h, $down, [IntPtr]([int]$vk), [IntPtr]$ld); Start-Sleep -Milliseconds 40; [void][W]::PostMessage($h, $up, [IntPtr]([int]$vk), [IntPtr]([int64]$lu))
   Start-Sleep -Milliseconds 120
   foreach ($m in $vks) { $ks[$m] = 0 }; [void][W]::SetKeyboardState($ks)
   [void][W]::AttachThreadInput($me, $them, $false)
@@ -98,6 +102,15 @@ foreach ($s in ($Steps -split ';')) {
       if ($k -eq 'skey') { $mods = 'S'; $vk = $v } else { $mods, $vk = $v -split ',' }
       Press $mods $vk
       Start-Sleep -Milliseconds 180
+    }
+    'size' {
+      # size:W,H makes the client area W x H (1093,614 is a 13" laptop at 125%), then waits
+      # for the layout.
+      $cw, $ch = ($v -split ',') | ForEach-Object { [int]$_ }
+      $wr = New-Object W+RECT; $cr = New-Object W+RECT
+      [void][W]::GetWindowRect($h, [ref]$wr); [void][W]::GetClientRect($h, [ref]$cr)
+      [void][W]::MoveWindow($h, $wr.L, $wr.T, $cw + ($wr.R - $wr.L) - $cr.R, $ch + ($wr.B - $wr.T) - $cr.B, $true)
+      Start-Sleep -Milliseconds 800
     }
     'layout' { [void][W]::PostMessage($h, 0x50, [IntPtr]0, [W]::LoadKeyboardLayout($v, 0)); Start-Sleep -Milliseconds 300 }
     'type' {

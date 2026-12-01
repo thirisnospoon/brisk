@@ -46,11 +46,13 @@ pub struct Git {
     pub(super) branches: Vec<Branch>,
     pub(super) log: Vec<Commit>,
     graph: Vec<GraphRow>,
-    graph_w: f32,
     pub(super) log_selected: Option<usize>,
     details: Option<Details>,
     details_sel: Option<usize>,
     log_scroll: UniformListScrollHandle,
+    /// The commit list's width at the last paint: a narrow list drops the author and date
+    /// columns, as PyCharm's does.
+    log_width: std::rc::Rc<std::cell::Cell<f32>>,
     pub log_focus: FocusHandle,
     pub(super) busy: Option<&'static str>,
     /// A status refresh is scheduled or running (the status bar's tasks indicator).
@@ -110,11 +112,11 @@ impl Git {
             branches: Vec::new(),
             log: Vec::new(),
             graph: Vec::new(),
-            graph_w: LANE_W,
             log_selected: None,
             details: None,
             details_sel: None,
             log_scroll: UniformListScrollHandle::new(),
+            log_width: std::rc::Rc::new(std::cell::Cell::new(1000.)),
             log_focus: cx.focus_handle(),
             busy: None,
             refreshing: false,
@@ -553,8 +555,6 @@ impl Workspace {
         if let Some((log, graph)) = log {
             let sel_hash = g.log_selected.and_then(|i| g.log.get(i)).map(|c| c.hash.clone());
             g.graph = graph;
-            let lanes = g.graph.iter().map(|r| r.width).max().unwrap_or(1).min(16);
-            g.graph_w = lanes as f32 * LANE_W + 8.;
             g.log = log;
             g.log_selected = sel_hash.and_then(|h| g.log.iter().position(|c| c.hash == h));
         }
@@ -1649,13 +1649,14 @@ impl Workspace {
 
         // Commit list.
         let n = g.log.len();
-        let graph_w = g.graph_w;
         let commits = uniform_list(
             "git-log",
             n,
             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                 let Some(g) = this.git(cx) else { return Vec::new() };
                 let focused = g.log_focus.is_focused(window);
+                let list_w = g.log_width.get();
+                let (show_author, show_date) = (list_w >= 470., list_w >= 340.);
                 range
                     .map(|i| {
                         let c = &g.log[i];
@@ -1672,6 +1673,12 @@ impl Workspace {
                             Theme::panel()
                         };
                         let head = c.refs.iter().any(|r| r == "HEAD" || r.starts_with("HEAD -> "));
+                        // As wide as this row's lanes (up to 16), so text starts right after
+                        // the graph as in PyCharm, not after the widest row of the history.
+                        let lanes =
+                            row.top.iter().chain(&row.bottom).flat_map(|s| [s.from, s.to]).chain([row.node, row.width.saturating_sub(1)]).max().unwrap_or(0)
+                                + 1;
+                        let graph_w = lanes.min(16) as f32 * LANE_W + 8.;
                         let graph = canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
@@ -1733,7 +1740,8 @@ impl Workspace {
                                 .pl(px(if icon.is_empty() { 6. } else { 5. }))
                                 .pr(px(6.))
                                 .flex()
-                                .flex_shrink_0()
+                                .flex_shrink()
+                                .min_w(px(48.))
                                 .items_center()
                                 .gap(px(3.))
                                 .max_w(px(150.))
@@ -1772,37 +1780,59 @@ impl Workspace {
                                 }),
                             )
                             .child(graph)
-                            // Labels keep their width (each at most 150 px, cut with "…"); the
-                            // subject gives way.
-                            .child(div().flex().items_center().gap(px(4.)).flex_shrink_0().children(refs))
-                            .child(div().pl(px(6.)).mr(px(10.)).flex_1().min_w(px(140.)).overflow_hidden().one_line().child(c.subject.clone()))
+                            // On a narrow log the labels, the author and the date give way (cut
+                            // with "…") before the subject goes below a readable width.
                             .child(
                                 div()
-                                    .w(px(102.))
-                                    .mr(px(8.))
-                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .flex_shrink()
                                     .overflow_hidden()
-                                    .one_line()
-                                    .text_color(Theme::text_muted())
-                                    .child(c.author.clone()),
+                                    .min_w(px(if c.refs.is_empty() { 0. } else { 52. }))
+                                    .children(refs),
                             )
-                            .child(
-                                div()
-                                    .w(px(130.))
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .text_color(Theme::text_muted())
-                                    .text_size(ui_px(12.))
-                                    .child(fmt_time(c.time)),
-                            )
+                            .child(div().pl(px(6.)).mr(px(10.)).flex_1().min_w(px(140.)).overflow_hidden().one_line().child(c.subject.clone()))
+                            .when(show_author, |d| {
+                                d.child(
+                                    div()
+                                        .w(px(102.))
+                                        .mr(px(8.))
+                                        .flex_shrink_0()
+                                        .overflow_hidden()
+                                        .one_line()
+                                        .text_color(Theme::text_muted())
+                                        .child(c.author.clone()),
+                                )
+                            })
+                            .when(show_date, |d| {
+                                d.child(
+                                    div().w(px(118.)).flex_shrink_0().one_line().text_color(Theme::text_muted()).text_size(ui_px(12.)).child(fmt_time(c.time)),
+                                )
+                            })
                     })
                     .collect()
             }),
         )
         .track_scroll(g.log_scroll.clone())
         .flex_1();
+        let width_cell = g.log_width.clone();
+        let probe = canvas(
+            move |bounds, window, _| {
+                let w: f32 = bounds.size.width.into();
+                if (width_cell.get() - w).abs() > 1. {
+                    width_cell.set(w);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         let center = div()
             .id("git-log-pane")
+            .relative()
+            .child(probe)
             .track_focus(&log_focused)
             .key_context("GitLog")
             .flex_1()
@@ -1908,7 +1938,19 @@ impl Workspace {
                     .child(div().flex_none().text_color(Theme::text()).child("Log"))
                     .child(self.render_log_filters(cx))
                     .child(div().flex_1())
-                    .child(div().flex_none().whitespace_nowrap().text_color(Theme::text_dim()).text_size(ui_px(12.)).child(format!("{n} commits")))
+                    // The count gives way first when the panel is narrow, so the filters stay whole.
+                    .child(
+                        div()
+                            .map(|mut d| {
+                                d.style().flex_shrink = Some(100.);
+                                d
+                            })
+                            .min_w_0()
+                            .one_line()
+                            .text_color(Theme::text_dim())
+                            .text_size(ui_px(12.))
+                            .child(format!("{n} commits")),
+                    )
                     .child(
                         div()
                             .id("log-refresh")

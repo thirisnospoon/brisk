@@ -322,8 +322,9 @@ enum Target {
     /// A container's "host" (see `brisk_run::ssh::container_host`): list its Pythons.
     DockerPython(String),
     /// A dev container or Compose service of the project (an index into what Add Docker
-    /// Interpreter read), to bring up on the engine behind the SSH host (None: this machine's).
-    DockerUp(usize, Option<String>),
+    /// Interpreter read), to bring up on the engine behind the SSH host (None: this machine's);
+    /// true: rebuilt first.
+    DockerUp(usize, Option<String>, bool),
     KeymapPick(Action),
     KeymapAdd(Action),
     /// The action and the shortcut to remove (`chord_id` form).
@@ -2005,7 +2006,7 @@ impl Workspace {
                     Some(Target::SshHost(h)) => self.ssh_pick_host(h, window, cx),
                     Some(Target::AddDocker) => self.docker_interpreter_start(cx),
                     Some(Target::DockerPython(h)) => self.ssh_pick_host(h, window, cx),
-                    Some(Target::DockerUp(i, via)) => self.docker_up(i, via, window, cx),
+                    Some(Target::DockerUp(i, via, rebuild)) => self.docker_up(i, via, rebuild, window, cx),
                     Some(Target::DockerConnect(spec)) => self.docker_add_connection(spec, window, cx),
                     Some(Target::SshPython(h, p, v)) => self.ssh_pick_python(h, p, v, window, cx),
                     Some(Target::SshUse(uri)) => self.ssh_use(uri, window, cx),

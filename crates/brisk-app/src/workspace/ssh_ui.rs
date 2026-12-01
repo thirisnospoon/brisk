@@ -101,7 +101,7 @@ impl Workspace {
         if "add docker interpreter".contains(ql) {
             v.push(PopupItem {
                 label: "Add Docker Interpreter…".into(),
-                detail: "a Python in a running container, through docker exec".into(),
+                detail: "a Python in a container or one of the project's dev containers".into(),
                 hint: String::new(),
                 target: Target::AddDocker,
             });
