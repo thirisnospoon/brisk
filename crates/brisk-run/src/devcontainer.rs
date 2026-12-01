@@ -435,13 +435,31 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         for f in &files {
             base.extend(["-f".into(), place.path(&rel(f))]);
         }
-        base.extend(["-p".into(), format!("{name}_devcontainer")]);
-        let mut a = base.clone();
-        a.extend(compose_up_args(rebuild));
-        a.push(service.clone());
+        let project = format!("{name}_devcontainer");
+        base.extend(["-p".into(), project.clone()]);
+        let mut services = vec![service.clone()];
         if let Some(Value::Array(more)) = spec.get("runServices") {
-            a.extend(more.iter().filter_map(Value::as_str).map(str::to_string));
+            services.extend(more.iter().filter_map(Value::as_str).filter(|s| *s != service).map(str::to_string));
         }
+        let mut a = match compose_features(place, &spec, &text, folder, &base, &project, &services, rebuild, progress)? {
+            // The service runs the image with the Features, named in one more Compose file;
+            // the images were built just now, so Compose builds none of them again.
+            Some(over) => {
+                base.extend(["-f".into(), over]);
+                let mut a = base.clone();
+                a.extend(["up".into(), "-d".into()]);
+                if rebuild {
+                    a.push("--force-recreate".into());
+                }
+                a
+            }
+            None => {
+                let mut a = base.clone();
+                a.extend(compose_up_args(rebuild));
+                a
+            }
+        };
+        a.extend(services);
         place.docker(&a)?;
         let mut a = base;
         a.extend(["ps".into(), "--format".into(), "{{.Name}}".into(), service.clone()]);
@@ -513,7 +531,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         }
         (None, None) => return Err(format!("{file} has neither image, build nor dockerComposeFile")),
     };
-    let image = features::build(place, &spec, &text, folder, &image, &name, progress)?;
+    let image = features::build(place, &spec, &text, folder, &image, &name, rebuild, progress)?;
 
     progress("Starting the dev container…");
     let mut a = vec![
@@ -552,6 +570,47 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
     lifecycle(place, &spec, &container, Some(&workspace), &CREATE, progress)?;
     lifecycle(place, &spec, &container, Some(&workspace), &["postStartCommand"], progress)?;
     Ok(Up { container, workspace: Some(workspace), ports: Vec::new() })
+}
+
+/// Features of a Compose-based dev container (Compose files `files`, which are the
+/// `compose -f … -p project` arguments): builds `service`'s image (and on a rebuild the other
+/// `services`' too), then the Features on top of it, and returns one more Compose file that
+/// gives the service that image. None when there are no Features.
+#[allow(clippy::too_many_arguments)]
+fn compose_features(
+    place: &Place,
+    spec: &Value,
+    text: &str,
+    folder: &str,
+    files: &[String],
+    project: &str,
+    services: &[String],
+    rebuild: bool,
+    progress: &dyn Fn(&str),
+) -> Result<Option<String>, String> {
+    if !spec.get("features").and_then(Value::as_object).is_some_and(|f| !f.is_empty()) {
+        return Ok(None);
+    }
+    let service = &services[0];
+    let mut a = files.to_vec();
+    a.extend(["config".into(), "--format".into(), "json".into()]);
+    let config: Value = serde_json::from_str(&place.docker(&a)?).map_err(|e| format!("docker compose config: {e}"))?;
+    let svc = config.get("services").and_then(|s| s.get(service)).ok_or_else(|| format!("The Compose files have no service {service}"))?;
+    // Compose names a built image after the project and the service.
+    let image = svc.get("image").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("{project}-{service}"));
+    let missing = place.docker(&["image".into(), "inspect".into(), image.clone()]).is_err();
+    if svc.get("build").is_some() && (rebuild || missing) || rebuild && services.len() > 1 {
+        progress("Building the images (docker compose build)…");
+        let mut a = files.to_vec();
+        a.push("build".into());
+        a.extend(if rebuild { services.to_vec() } else { vec![service.clone()] });
+        place.docker(&a)?;
+    }
+    let tag = features::build(place, spec, text, folder, &image, &format!("{}-{service}", project_name(place.root)), rebuild, progress)?;
+    let dir = place.scratch(&format!("brisk-compose-{project}"))?;
+    let over = place.join(&dir, "features.yaml");
+    place.write(&over, format!("services:\n  {service}:\n    image: {}\n", serde_json::to_string(&tag).unwrap_or_default()).as_bytes())?;
+    Ok(Some(over))
 }
 
 /// The commands run once, when the container is made.
@@ -727,6 +786,58 @@ mod tests {
         let dir = format!("~/brisk-projects/{}", root.file_name().unwrap().to_string_lossy());
         ssh::run_script(&via, &format!("cd {dir} && docker compose -p {} down && cd && rm -rf {dir}", project_name(&root)), None).unwrap();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Features of a Compose-based dev container whose service is built from a Dockerfile:
+    /// installed in the order dependsOn and installsAfter ask for, and not built again on
+    /// the next bring-up.
+    #[test]
+    #[ignore]
+    fn compose_dev_features() {
+        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let root = std::env::temp_dir().join(format!("brisk-cfeat-{}", std::process::id()));
+        let dc = root.join(".devcontainer");
+        std::fs::create_dir_all(&dc).unwrap();
+        std::fs::write(dc.join("Dockerfile"), format!("FROM {image}\n")).unwrap();
+        std::fs::write(dc.join("compose.yaml"), "services:\n  app:\n    build: .\n    command: sleep 600\n    labels:\n      brisk.test: \"1\"\n").unwrap();
+        std::fs::write(
+            dc.join("devcontainer.json"),
+            r#"{
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/",
+  "features": { "./a": {}, "./b": {} }
+}"#,
+        )
+        .unwrap();
+        let feature = |id: &str, more: &str| {
+            std::fs::create_dir_all(dc.join(id)).unwrap();
+            std::fs::write(dc.join(id).join("devcontainer-feature.json"), format!(r#"{{"id": "{id}"{more}}}"#)).unwrap();
+            std::fs::write(dc.join(id).join("install.sh"), format!("#!/bin/sh\necho {id} >> /etc/features-order\n")).unwrap();
+        };
+        feature("a", r#", "installsAfter": ["./b"], "dependsOn": {"./c": {}}"#);
+        feature("b", "");
+        feature("c", "");
+        let t = targets(&root).into_iter().find(|t| matches!(t, Target::Dev { .. })).unwrap();
+        let first = up(&root, &t, Some(&via), false, &|m| eprintln!("{m}"));
+        let order = first.as_ref().ok().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "cat /etc/features-order", None));
+        let built = std::cell::Cell::new(false);
+        let again = up(&root, &t, Some(&via), false, &|m| built.set(built.get() || m.contains("Installing Features")));
+        let n = root.file_name().unwrap().to_string_lossy().to_string();
+        let p = project_name(&root);
+        let _ = ssh::run_script(
+            &via,
+            &format!(
+                "cd ~/brisk-projects/{n}/.devcontainer && docker compose -p {p}_devcontainer down; docker rmi brisk-dev-{p}-app-features {p}_devcontainer-app; rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{p}-app /tmp/brisk-compose-{p}_devcontainer"
+            ),
+            None,
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        first.unwrap();
+        assert_eq!(order.unwrap().unwrap(), "b\nc\na\n");
+        assert!(!again.unwrap().container.is_empty());
+        assert!(!built.get(), "the Features were built again");
     }
 
     /// A Feature from ghcr.io: `-- --ignored registry_feature_up` (downloads the git Feature
