@@ -385,7 +385,7 @@ Writes `backend/app/__init__.py` and `main.py` with `import app`. Checks that ty
 
 Folder: empty. Needs a host reachable with `ssh <host>` without a password, with Python 3.
 
-Makes the host's first Python the project interpreter, runs `app.py` (it imports `pkg/util.py` and raises), checks the output and that the first traceback link opens the local `app.py`, edits it and runs again (one file uploaded), then removes `~/brisk-projects/<folder>` on the host. `cargo test -p brisk-run ssh -- --ignored` with `BRISK_SSH_TEST_HOST=<host>` checks the upload and a run without the UI.
+Makes the host's first Python the project interpreter, runs `app.py` (it imports `pkg/util.py` and raises), checks the output and that the first traceback link opens the local `app.py`, edits it and runs again (one file uploaded), debugs it with a breakpoint on its `print` line (the stop must be in the local `app.py`), then removes `~/brisk-projects/<folder>` on the host. A container works as the host too: `BRISK_SMOKE_SSH=docker:<container>@<engine host>` (for example a dev container Brisk brought up), which checks running and debugging inside it. `cargo test -p brisk-run ssh -- --ignored` with `BRISK_SSH_TEST_HOST=<host>` checks the upload and a run without the UI.
 
 ### `BRISK_SMOKE_WEBNAV=1`
 

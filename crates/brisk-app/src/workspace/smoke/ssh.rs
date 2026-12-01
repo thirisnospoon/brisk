@@ -77,6 +77,58 @@ impl Workspace {
                     eprintln!("smoke-ssh: run {round} status {:?}, first link {link:?}", this.status);
                 });
             }
+            // Debug on the host: a breakpoint in the local file stops there (the host's path
+            // mapped back to it), with the frames and variables of the remote process.
+            let path = root.join("app.py");
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.open_file(&path, window, cx);
+                let Some(ed) = this.active_editor().cloned() else { return };
+                let line = ed.read(cx).buffer.text().lines().position(|l| l.starts_with("print(")).unwrap_or(0);
+                ed.update(cx, |e, cx| {
+                    e.set_breakpoints(&[]);
+                    e.go_to_line(line, cx);
+                });
+                this.dispatch(crate::workspace::Action::ToggleBreakpoint, window, cx);
+                this.dispatch(crate::workspace::Action::DebugContext, window, cx);
+            });
+            let state =
+                |this: &gpui::WeakEntity<Workspace>, cx: &mut gpui::AsyncWindowContext| this.update(cx, |t, cx| t.debug.read(cx).state()).ok().flatten();
+            let mut paused = false;
+            for _ in 0..600 {
+                pause(100).await;
+                if matches!(state(&this, cx), Some(crate::workspace::debug::State::Paused(_))) {
+                    paused = true;
+                    break;
+                }
+            }
+            pause(500).await;
+            let _ = this.update(cx, |t, cx| {
+                let d = t.debug.read(cx);
+                let frames: Vec<String> = d.frames.iter().map(|f| format!("{}:{} {:?}", f.name, f.line + 1, f.path)).collect();
+                let vars: Vec<String> = d.vars.iter().filter(|r| r.depth == 0).take(6).map(|r| format!("{}={}", r.var.name, r.var.value)).collect();
+                let exec = t.active_editor().and_then(|e| e.read(cx).exec_line).map(|l| l + 1);
+                eprintln!("smoke-ssh: debug paused={paused} exec_line={exec:?} frames={frames:?} vars={vars:?}");
+            });
+            // On to the end (past the uncaught exception if the debugger stops there).
+            let mut ended = false;
+            for _ in 0..5 {
+                let _ = this.update_in(cx, |t, w, cx| t.dispatch(crate::workspace::Action::Resume, w, cx));
+                for _ in 0..300 {
+                    pause(100).await;
+                    match state(&this, cx) {
+                        Some(crate::workspace::debug::State::Paused(_)) => break,
+                        Some(crate::workspace::debug::State::Ended) | None => {
+                            ended = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                if ended {
+                    break;
+                }
+            }
+            eprintln!("smoke-ssh: debug ended={ended}");
             let rr = this.update(cx, |t, cx| t.env.read(cx).ssh().map(|s| s.remote_root)).ok().flatten().unwrap_or_default();
             if rr.contains("brisk-projects/") {
                 let h = host.clone();
