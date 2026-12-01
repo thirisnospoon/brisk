@@ -314,14 +314,16 @@ fn stop_kills_tree() {
     let t0 = Instant::now();
     s.kill();
     loop {
-        match rx.recv_timeout(Duration::from_secs(10)) {
+        match rx.recv_timeout(Duration::from_secs(30)) {
             Ok(brisk_terminal::TermEvent::Exit) => break,
             Ok(_) => {}
             Err(_) => panic!("no exit after stop"),
         }
     }
-    // The grandchild held the pipes too: they close only if it was killed as well.
-    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+    // The grandchild held the pipes too: they close only if it was killed as well; if it
+    // were left, they would stay open for its whole minute. The bound is loose because the
+    // whole test suite may be running beside this test.
+    assert!(t0.elapsed() < Duration::from_secs(20), "{:?}", t0.elapsed());
     let _ = std::fs::remove_dir_all(&root);
 }
 

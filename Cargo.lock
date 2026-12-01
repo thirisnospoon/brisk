@@ -712,7 +712,6 @@ dependencies = [
  "brisk-terminal",
  "brisk-text",
  "brisk-update",
- "brisk-vm",
  "brisk-web",
  "embed-resource",
  "futures",
