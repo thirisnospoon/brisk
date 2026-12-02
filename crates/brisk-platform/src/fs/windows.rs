@@ -55,5 +55,3 @@ pub fn to_trash(p: &Path) -> std::io::Result<()> {
 pub fn same_path(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
 }
-
-pub const PATH_LIST_SEP: &str = ";";
