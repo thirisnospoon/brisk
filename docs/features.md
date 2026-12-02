@@ -213,7 +213,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - The selected item shows its documentation on the right. Kind markers: `c` class, `f` function, `m` method, `v` variable or value, `p` field or property, `▣` module, `k` keyword.
 - `Ctrl+P` Parameter Info opens after `(` and updates after `,`, with the active parameter highlighted (by position or by `key=`). Overloaded functions show one line per overload; the ones that match the call are not dimmed. A function without parameters shows `<no parameters>`.
 - Postfix completion after `expr.`: `if`, `not`, `for`, `print`, `return`, `par`. For example `x > 1.if` → `if x > 1:`, `items.for` → `for item in items:`, `f(x).par` → `(f(x))`. Works without ty.
-- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line, in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
+- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line in its group (standard library, installed packages, the project, relative imports, as Optimize Imports sorts them), in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
 
 ### Intentions (`Alt+Enter`)
 

@@ -219,6 +219,12 @@ Checks `Alt+Enter` → Import and its undo, Optimize Imports, auto-import in com
 - `usages`: the Find Usages tree for `add`.
 - `inlay`: the end of the run, with inlay hints.
 
+### `BRISK_SMOKE_AUTOIMPORT=1`
+
+Folder: empty, with a virtual environment in `.venv` (`python -m venv --without-pip .venv`). Writes `app/models.py`, a package `fakehttp` (with its `.dist-info`) in site-packages and `main.py` that uses `Account` and `HttpClient` without importing them.
+
+Checks `Alt+Enter` on both names: an import from the project for `Account`, the package's public module before its `_private` one for `HttpClient`. Applies both and checks where they go: after `import os` / `from pathlib import Path`, the package and the project each in a group of their own. `=popup` stops with the popup for `HttpClient` open, for screenshots at 1093x614.
+
 ### `BRISK_SMOKE_COMPLETE=1`
 
 Folder: empty. Writes `comp.py`.

@@ -328,13 +328,6 @@ impl Editor {
         (brisk_syntax::intentions_at(tree, &text, byte), brisk_syntax::create_function(tree, &text, byte), brisk_syntax::hint_target(tree, &text, byte))
     }
 
-    /// Where an import line goes in this file.
-    pub fn import_edit(&mut self, line: &str) -> Option<(Range<usize>, String)> {
-        let text = self.text().to_string();
-        let tree = self.python_tree()?;
-        Some(brisk_syntax::import_edit(tree, &text, line))
-    }
-
     /// A byte offset of the text as a line and character column.
     pub fn byte_pos(&self, byte: usize) -> brisk_lint::Pos {
         let rope = self.buffer.rope();
