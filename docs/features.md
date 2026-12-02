@@ -219,7 +219,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 
 Next to ruff's fixes, `Alt+Enter` offers PyCharm's intentions. Without ty only the purely syntactic ones are available. Each is one undo step.
 
-- Import `'pkg.mod.name'` from the project's own symbol index, when ty did not already offer the same import.
+- Import `'pkg.mod.name'` from the symbol indexes, when ty did not already offer the same import: the project's modules first, then the installed packages' (with the package on the right); in each, public modules before `_private` ones, modules outside tests first, shallower first.
 - Create function `'name'` on a call to an unknown name: `def name(arg, …): pass` before the current top-level statement, with PEP 8 blank lines. For a capitalized name, Create class `'Name'` comes first: a class whose `__init__` takes the arguments and stores them.
 - Create parameter `'x'` for an unknown name inside a function: `x=None` is added to its parameters (before `*args` and keyword-only ones), so existing calls keep working.
 - Create attribute `'x'` for an unknown `self.x` in a method: `self.x = None` at the end of `__init__`, which is written if the class has none.

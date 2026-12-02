@@ -440,10 +440,16 @@ impl Workspace {
         }
         l.building = true;
         l.site = Some((site.clone(), fp));
+        // A first build takes a while (two threads in background mode); reading back is quick.
+        const INDEXING: &str = "Indexing packages…";
+        self.status = INDEXING.into();
         let task = cx.background_executor().spawn(async move { brisk_index::env::load_or_build(&brisk_index::cache_dir(), &site) });
         cx.spawn(async move |this, cx| {
             let env = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.status == INDEXING {
+                    this.status.clear();
+                }
                 let l = &mut this.symbols.lib;
                 l.building = false;
                 if let Some(e) = env {
@@ -455,6 +461,27 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// The modules that define `name` at their top level: the project's (not `this_file`)
+    /// and the installed packages', for Alt+Enter's imports.
+    pub(super) fn import_modules(&self, name: &str, this_file: Option<&Path>) -> (Vec<String>, Vec<String>) {
+        let mut project = Vec::new();
+        if let (Some(list), Some(files)) = (&self.symbols.list, &self.symbols.files) {
+            for f in brisk_index::imports::defining_files(&list.0, name) {
+                let abs = files.abs(f as usize);
+                if this_file != Some(abs.as_path()) {
+                    project.extend(brisk_lsp::module_name(&self.root, &abs));
+                }
+            }
+        }
+        let mut packages = Vec::new();
+        if let (Some(list), Some(files)) = (&self.symbols.lib.list, &self.symbols.lib.files) {
+            for f in brisk_index::imports::defining_files(&list.0, name) {
+                packages.extend(brisk_index::imports::module_of(&files.files[f as usize]));
+            }
+        }
+        (project, packages)
     }
 
     fn lib_hits(&self, q: &str, classes_only: bool) -> Vec<Hit> {
