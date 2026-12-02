@@ -201,7 +201,7 @@ impl Workspace {
                            // Files changed by other programs reach the index in the background; the search runs
                            // again when they change what it finds.
         if !self.find.open {
-            self.ensure_text_index(true, cx);
+            self.ensure_text_index(super::text_index_ui::Refresh::Disk, cx);
         }
         // Ctrl+Shift+F searches the project; Find in Directory sets its folder after this.
         if !self.find.open {
