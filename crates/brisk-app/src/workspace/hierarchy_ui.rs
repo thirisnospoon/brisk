@@ -148,7 +148,7 @@ impl Workspace {
         };
         let prep = move |at: Pos| ty.prepare_hierarchy(&path, at, calls);
         let (first, second) = (prep(p), fallback.map(prep));
-        let ty = self.lsp.ty.clone();
+        let ty = self.lsp.ty();
         let ty = match ed.read(cx).path.as_deref().and_then(|f| self.server_for(f)).or(ty) {
             Some(t) => t,
             None => return self.no_ty(what),

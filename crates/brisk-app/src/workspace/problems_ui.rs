@@ -1353,7 +1353,7 @@ impl Workspace {
                     }
                     n += 1;
                 }
-                if let (Some(ty), false) = (&this.lsp.ty, on_disk.is_empty()) {
+                if let (Some(ty), false) = (this.lsp.ty(), on_disk.is_empty()) {
                     ty.files_changed(&on_disk);
                 }
                 let msg = match (reformat, n) {

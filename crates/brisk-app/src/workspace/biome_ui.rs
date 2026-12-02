@@ -4,11 +4,12 @@
 //! Alt+Enter offers its quick fixes and suppressions; Reformat Code and Fix All run its
 //! command line. Without an executable, a balloon offers the download (about 38 MB).
 
-use super::lsp_ui::TyState;
+use super::lsp_ui::{TyState, BIOME};
 use super::problems_ui::Intent;
 use super::{PopupItem, PopupKind, Target, Workspace};
 use crate::editor::{DiagSource, Editor};
 use crate::theme::{ui_px, Theme};
+use brisk_lsp::manager::Policy;
 use brisk_lsp::{biome, Ty};
 use gpui::prelude::*;
 use gpui::{div, px, Context, Entity, Window};
@@ -18,7 +19,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) struct BiomeLsp {
-    pub server: Option<Arc<Ty>>,
     pub state: TyState,
     /// Buffer version the server last saw for each open file.
     synced: HashMap<PathBuf, u64>,
@@ -34,15 +34,7 @@ pub(super) struct BiomeLsp {
 
 impl Default for BiomeLsp {
     fn default() -> Self {
-        BiomeLsp {
-            server: None,
-            state: TyState::Unknown,
-            synced: HashMap::new(),
-            offer: false,
-            declined: false,
-            downloading: false,
-            in_use: Default::default(),
-        }
+        BiomeLsp { state: TyState::Unknown, synced: HashMap::new(), offer: false, declined: false, downloading: false, in_use: Default::default() }
     }
 }
 
@@ -68,9 +60,9 @@ impl Workspace {
 
     /// Start the server once a Biome file needs it. Cheap to call often.
     fn ensure_biome(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = &self.lsp.biome.server {
-            if !s.is_alive() {
-                self.lsp.biome.server = None;
+        if self.lsp.biome.state == TyState::Ready {
+            if self.lsp.servers.get(BIOME).is_none() {
+                self.lsp.servers.remove(BIOME);
                 self.lsp.biome.synced.clear();
                 self.lsp.biome.state = TyState::Failed("Biome exited".into());
                 self.status = "Biome exited; reopen the project to restart it".into();
@@ -96,8 +88,10 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 match res {
                     Ok(s) => {
-                        this.lsp.biome.server = Some(Arc::new(s));
+                        this.lsp.servers.insert(BIOME, s, Policy::for_server(BIOME));
+                        this.lsp.biome.synced.clear();
                         this.lsp.biome.state = TyState::Ready;
+                        this.sweep_servers(cx);
                         this.relint_all(cx);
                     }
                     Err(e) => {
@@ -111,9 +105,15 @@ impl Workspace {
         .detach();
     }
 
+    /// The server was stopped for idleness or memory: start it again on the next need.
+    pub(super) fn biome_stopped(&mut self) {
+        self.lsp.biome.synced.clear();
+        self.lsp.biome.state = TyState::Unknown;
+    }
+
     /// The server with the file's current text, when it runs.
     fn biome_sync(&mut self, path: &Path, version: u64, text: &str) -> Option<Arc<Ty>> {
-        let server = self.lsp.biome.server.clone()?;
+        let server = self.lsp.servers.get(BIOME)?;
         match self.lsp.biome.synced.get(path) {
             Some(&v) if v == version => {}
             Some(_) => server.did_change(path, version, text),
@@ -146,7 +146,7 @@ impl Workspace {
     /// A tab closed: Biome can forget the unsaved text.
     pub(super) fn biome_close(&mut self, path: &Path) {
         if self.lsp.biome.synced.remove(path).is_some() {
-            if let Some(s) = &self.lsp.biome.server {
+            if let Some(s) = self.lsp.servers.get(BIOME) {
                 s.did_close(path);
             }
         }

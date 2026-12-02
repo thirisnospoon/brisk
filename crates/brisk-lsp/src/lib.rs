@@ -36,6 +36,9 @@ pub struct Client {
     /// The answer to `workspace/configuration` for the server's own section.
     config: Arc<Mutex<Value>>,
     pushed: Arc<Mutex<Pushed>>,
+    /// When we last sent the server something (see [`manager`]'s idle shutdown).
+    last_sent: Mutex<std::time::Instant>,
+    pid: u32,
 }
 
 fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
@@ -84,6 +87,7 @@ impl Client {
         brisk_platform::process::adopt(&child);
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
+        let pid = child.id();
         let client = Arc::new(Client {
             stdin: Mutex::new(stdin),
             pending: Arc::default(),
@@ -92,6 +96,8 @@ impl Client {
             alive: Arc::new(AtomicBool::new(true)),
             config: Arc::new(Mutex::new(Value::Null)),
             pushed: Arc::default(),
+            last_sent: Mutex::new(std::time::Instant::now()),
+            pid,
         });
         let weak = Arc::downgrade(&client);
         let (pending, alive, config, pushed) = (client.pending.clone(), client.alive.clone(), client.config.clone(), client.pushed.clone());
@@ -169,6 +175,7 @@ impl Client {
     }
 
     fn send(&self, v: Value) {
+        *self.last_sent.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
         let mut w = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
         if write_msg(&mut *w, &v).is_err() {
             self.alive.store(false, Ordering::SeqCst);
@@ -177,6 +184,21 @@ impl Client {
 
     pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::SeqCst)
+    }
+
+    /// How long ago we last sent the server a request or notification.
+    pub fn idle_for(&self) -> std::time::Duration {
+        self.last_sent.lock().unwrap_or_else(|e| e.into_inner()).elapsed()
+    }
+
+    /// Requests still waiting for the server's answer.
+    pub fn in_flight(&self) -> usize {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// The server's process id.
+    pub fn pid(&self) -> u32 {
+        self.pid
     }
 
     pub fn request(&self, method: &str, params: Value) -> oneshot::Receiver<Reply> {
@@ -819,6 +841,11 @@ impl Server {
         self.client.is_alive()
     }
 
+    /// The JSON-RPC connection (activity, process id).
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
     pub fn did_open(&self, path: &Path, version: u64, text: &str) {
         self.client.notify(
             "textDocument/didOpen",
@@ -1061,6 +1088,7 @@ mod tests;
 
 pub mod biome;
 mod encoding;
+pub mod manager;
 mod markdown;
 pub mod typescript;
 pub use encoding::Encoding;
