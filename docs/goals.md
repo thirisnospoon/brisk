@@ -55,7 +55,7 @@ These exist to keep the IDE light.
 
 | Component | Purpose | Status |
 |---|---|---|
-| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | Done for the project: a memory-mapped index of classes, functions and module-level names in Brisk's cache folder, read back on open and updated for changed files only. Site-packages signatures are planned. |
+| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | Done for the project: a memory-mapped index of classes, functions and module-level names in Brisk's cache folder, read back on open and updated for changed files only. Site-packages: classes, functions and methods, one index per environment keyed by what is installed. |
 | Language server manager | Lazy start, idle shutdown, memory limits | Done in `brisk_lsp::manager` for ty, TypeScript and Biome; other servers (Volar, ESLint) plug into the same API. |
 | Trigram index | Instant Find in Files in a monorepo | Done: Find in Files reads only the files the index allows, and falls back to the parallel scan for queries it cannot narrow. |
 | Python environment detection | Read `pyvenv.cfg`, `uv.lock`, `poetry.lock` and conda without starting Python; cache `sys.path` | `pyvenv.cfg` and conda are read directly. The rest is planned. |

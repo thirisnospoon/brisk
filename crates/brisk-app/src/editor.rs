@@ -679,11 +679,12 @@ impl Editor {
         }
         self.text();
         let large = self.is_big();
+        let off_thread = self.buffer.len_lines() > big::BG_PARSE_LINES;
         if let Some(s) = &mut self.syntax {
-            // A large file with a tree: only shift the tree on this thread, the parse runs in
-            // the background (`background_parse`). Even an incremental parse there takes
-            // tens of ms while a statement is half typed (error recovery).
-            if large && s.tree().is_some() {
+            // A long file with a tree: only shift the tree on this thread, the parse runs in
+            // the background (`background_parse`). Even an incremental parse of a few
+            // thousand lines takes tens of ms while a statement is half typed (error recovery).
+            if off_thread && s.tree().is_some() {
                 s.shift(&self.text_cache.1);
             } else {
                 s.parse_within(&self.text_cache.1, large.then_some(big::PARSE_BUDGET));
@@ -1815,6 +1816,8 @@ impl EntityInputHandler for Editor {
     }
 
     fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+        crate::stall::key_handled();
+        let _s = crate::stall::span("editor.input");
         if self.read_error.is_some() {
             return;
         }
@@ -1974,6 +1977,7 @@ impl Element for EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
+        let _all = crate::stall::span("editor.prepaint");
         // One-line fields (filters, names, find) use the UI font like the rest of the chrome.
         let is_field = self.editor.read(cx).is_field;
         let font_size = px(if is_field { crate::ui_kit::FIELD_TEXT } else { brisk_settings::font_size() });
@@ -1987,26 +1991,73 @@ impl Element for EditorElement {
                 window.request_animation_frame();
             }
             ed.mark_drawn();
-            ed.reparse();
-            ed.background_parse(cx);
-            ed.schedule_folds(cx);
-            ed.update_occurrences(cx);
-            ed.refresh_vcs(cx);
-            ed.refresh_line_extent();
-            ed.sync_folds();
-            ed.sync_bookmarks();
-            ed.refresh_run_marks(cx);
+            crate::stall::editor_drawn(ed.buffer.version());
+            {
+                let _s = crate::stall::span("ed.reparse");
+                ed.reparse();
+            }
+            {
+                let _s = crate::stall::span("ed.background_parse");
+                ed.background_parse(cx);
+            }
+            {
+                let _s = crate::stall::span("ed.schedule_folds");
+                ed.schedule_folds(cx);
+            }
+            {
+                let _s = crate::stall::span("ed.update_occurrences");
+                ed.update_occurrences(cx);
+            }
+            {
+                let _s = crate::stall::span("ed.refresh_vcs");
+                ed.refresh_vcs(cx);
+            }
+            {
+                let _s = crate::stall::span("ed.refresh_line_extent");
+                ed.refresh_line_extent();
+            }
+            {
+                let _s = crate::stall::span("ed.sync_folds");
+                ed.sync_folds();
+            }
+            {
+                let _s = crate::stall::span("ed.sync_bookmarks");
+                ed.sync_bookmarks();
+            }
+            {
+                let _s = crate::stall::span("ed.refresh_run_marks");
+                ed.refresh_run_marks(cx);
+            }
             if ed.soft_wrap() {
                 // The text area in columns, less room for the wrap sign.
                 let digits = ed.buffer.len_lines().to_string().len().max(3);
                 let gutter = if ed.show_gutter { char_w * digits as f32 + px(46.) + ed.annotation_width(char_w) + ed.run_slot() } else { px(0.) };
                 let w = f32::from(bounds.size.width - gutter) - 8.0 - scroll::BAR - 2.0 * f32::from(char_w);
-                ed.sync_wrap((w / f32::from(char_w).max(1.0)).floor().max(1.0) as usize);
+                {
+                    let _s = crate::stall::span("ed.sync_wrap");
+                    ed.sync_wrap((w / f32::from(char_w).max(1.0)).floor().max(1.0) as usize);
+                }
             }
-            ed.update_sticky();
-            ed.update_guides();
-            ed.update_stripe();
-            ed.update_whitespace(f32::from(bounds.size.height));
+            {
+                let _s = crate::stall::span("ed.refresh_outline");
+                ed.refresh_outline(cx);
+            }
+            {
+                let _s = crate::stall::span("ed.update_sticky");
+                ed.update_sticky();
+            }
+            {
+                let _s = crate::stall::span("ed.update_guides");
+                ed.update_guides();
+            }
+            {
+                let _s = crate::stall::span("ed.update_stripe");
+                ed.update_stripe();
+            }
+            {
+                let _s = crate::stall::span("ed.update_whitespace");
+                ed.update_whitespace(f32::from(bounds.size.height));
+            }
 
             if ed.show_gutter {
                 ed.fold_headers()
@@ -2052,7 +2103,10 @@ impl Element for EditorElement {
             }
             let range = line_bytes(rows[i])..end_bytes(rows[j]);
             spans.extend(match &ed.syntax {
-                Some(s) => s.highlights(&ed.text_cache.1, range),
+                Some(s) => {
+                    let _s = crate::stall::span("editor.highlights");
+                    s.highlights(&ed.text_cache.1, range)
+                }
                 None if ed.is_sql() => brisk_syntax::highlight_sql(&ed.text_cache.1, range),
                 None => Vec::new(),
             });
@@ -2071,6 +2125,7 @@ impl Element for EditorElement {
         let mut inline_vals = Vec::new();
         let mut chips = Vec::new();
         let mut si = 0;
+        let lines_span = crate::stall::span("editor.lines");
         for (ri, &l) in rows.iter().enumerate() {
             let folded = ed.is_folded_header(l);
             if folded || (ed.gutter_hover && headers.binary_search(&l).is_ok()) {
@@ -2137,6 +2192,7 @@ impl Element for EditorElement {
             let color = if l == caret_line { Theme::gutter_fg_active() } else { Theme::gutter_fg() };
             numbers.push(window.text_system().shape_line(SharedString::from(num.clone()), font_size, &[run(num.len(), color)], None));
         }
+        drop(lines_span);
         let placeholder = window.text_system().shape_line("...".into(), font_size, &[run(3, Theme::text_muted())], None);
         let wrap_sign = wrapping.then(|| window.text_system().shape_line("\u{21B5}".into(), font_size, &[run(3, Theme::text_dim())], None));
         let mut bookmark_marks = Vec::new();
@@ -2236,6 +2292,7 @@ impl Element for EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let _paint = crate::stall::span("editor.paint");
         let focus = self.editor.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.editor.clone()), cx);
         let focused = focus.is_focused(window);

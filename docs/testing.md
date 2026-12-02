@@ -219,6 +219,12 @@ Checks `Alt+Enter` → Import and its undo, Optimize Imports, auto-import in com
 - `usages`: the Find Usages tree for `add`.
 - `inlay`: the end of the run, with inlay hints.
 
+### `BRISK_SMOKE_AUTOIMPORT=1`
+
+Folder: empty, with a virtual environment in `.venv` (`python -m venv --without-pip .venv`). Writes `app/models.py`, a package `fakehttp` (with its `.dist-info`) in site-packages and `main.py` that uses `Account` and `HttpClient` without importing them.
+
+Checks `Alt+Enter` on both names: an import from the project for `Account`, the package's public module before its `_private` one for `HttpClient`. Applies both and checks where they go: after `import os` / `from pathlib import Path`, the package and the project each in a group of their own. `=popup` stops with the popup for `HttpClient` open, for screenshots at 1093x614.
+
 ### `BRISK_SMOKE_COMPLETE=1`
 
 Folder: empty. Writes `comp.py`.
@@ -584,6 +590,18 @@ Folder: a copy of the project. Writes `mb_flood.py` and `mb_tabs/`.
 Runs a script that prints 200,000 lines, opens and closes 50 tabs, runs Find in Files, and prints the working set, private bytes and the number of live child processes. Exits with code 1 if the working set is over budget (250 MB by default, `=<MB>` sets another). `=hold` leaves the window open.
 
 Between opening and closing the tabs, background tabs drop their syntax trees, as idle tabs do after a few minutes. The line before the tab totals shows how much that frees.
+
+### `BRISK_SMOKE_PULLS=1`
+
+Folder: a Git repository whose `origin` is a GitHub repository with open pull requests, for example `git init` plus `git remote add origin https://github.com/cli/cli.git` (no commits needed), on a branch that is not pushed. `gh` has to be signed in; with a fresh `APPDATA`, set `GH_CONFIG_DIR` to the real `%APPDATA%\GitHub CLI`.
+
+Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
+
+### `BRISK_SMOKE_TYPING=1|report`
+
+Folder: empty. Set `BRISK_TSC` for the TypeScript part.
+
+Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it. It prints p50 / p95 / max, the split into queue, wait for the frame and the frame itself, frames over 30 ms with their slowest parts, and the slowest parts per frame. GPUI draws on the next vsync, so up to 16.7 ms of each key is spent waiting for it. Exits with code 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over 50 ms; `=report` only prints.
 
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 

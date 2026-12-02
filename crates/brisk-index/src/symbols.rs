@@ -357,17 +357,24 @@ impl SymbolIndex {
     /// modification time are those in `old` keep their symbols from it instead of being
     /// parsed again.
     pub fn build(list: &FileList, old: Option<&SymbolIndex>) -> SymbolIndex {
-        Self::build_with(list, old, None)
+        Self::build_with(list, old, None, false)
     }
 
     /// `old` brought up to date with `list` when only the files in `changed` (relative
     /// paths) can differ from what `old` has: those and the files `old` does not have are
     /// read, every other file keeps its symbols without its folder being listed.
     pub fn update(list: &FileList, old: &SymbolIndex, changed: &std::collections::HashSet<String>) -> SymbolIndex {
-        Self::build_with(list, Some(old), Some(changed))
+        Self::build_with(list, Some(old), Some(changed), false)
     }
 
-    fn build_with(list: &FileList, old: Option<&SymbolIndex>, changed: Option<&std::collections::HashSet<String>>) -> SymbolIndex {
+    /// Classes, functions and methods only (no module-level names): an environment's
+    /// packages, where the names are what Search Everywhere looks for. Built on two threads
+    /// in background mode.
+    pub(crate) fn build_defs(list: &FileList, old: Option<&SymbolIndex>) -> SymbolIndex {
+        Self::build_with(list, old, None, true)
+    }
+
+    fn build_with(list: &FileList, old: Option<&SymbolIndex>, changed: Option<&std::collections::HashSet<String>>, defs_only: bool) -> SymbolIndex {
         // A changed file is read again even when its size and time look the same.
         let by_path: Option<HashMap<&str, usize>> =
             old.map(|o| (0..o.n_files).map(|f| (o.path(f as u32), f)).filter(|(p, _)| !changed.is_some_and(|c| c.contains(*p))).collect());
@@ -388,16 +395,32 @@ impl SymbolIndex {
                     break;
                 }
                 let rel = &list.files[i];
-                out.push((i, read_part(&list.root.join(rel), rel, stamps[i], old_ref)));
+                let mut part = read_part(&list.root.join(rel), rel, stamps[i], old_ref);
+                if let (true, Part::Parsed(_, raw, _)) = (defs_only, &mut part) {
+                    raw.retain(|r| r.kind != SymKind::Variable);
+                }
+                out.push((i, part));
             }
             out
         };
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 8).min(n / 256 + 1);
-        let mut parts: Vec<(usize, Part)> = if threads == 1 {
+        // Installed packages: two threads in background mode, out of the way of the editor
+        // and of the project's own index.
+        let threads = if defs_only { threads.min(2) } else { threads };
+        let mut parts: Vec<(usize, Part)> = if threads == 1 && !defs_only {
             work()
         } else {
             std::thread::scope(|s| {
-                let hs: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+                let hs: Vec<_> = (0..threads)
+                    .map(|_| {
+                        s.spawn(|| {
+                            if defs_only {
+                                brisk_platform::thread::background();
+                            }
+                            work()
+                        })
+                    })
+                    .collect();
                 hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
             })
         };

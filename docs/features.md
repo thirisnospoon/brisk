@@ -123,7 +123,9 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - After an edit, the syntax tree is reparsed only around the change, so highlighting keeps up in a 50,000-line file.
 - In files over 20,000 lines, full reparses, usage highlighting and run marks are computed on a background thread. Until a reparse finishes, the previous highlighting is kept and shifted with the text. The first parse when opening such a file also runs in the background.
 - In files over 20,000 lines, inlay hints are off, the longest-line width updates at most once a second, and completion without ty takes words from the 2,000 lines around the caret. A notification says so when the file opens.
-- In files from 5,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
+- In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
 
 ## Navigation and search
 
@@ -136,7 +138,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Search Everywhere (`Shift Shift`) with tabs All / Classes / Files / Symbols / Actions. Switch tabs with a click, `Tab` or by repeating the shortcut.
 - `Ctrl+N` Go to Class, `Ctrl+Shift+N` Go to File, `Ctrl+Alt+Shift+N` Go to Symbol, `Ctrl+Shift+A` Find Action, `Ctrl+E` Recent Files, `Ctrl+G` Go to Line (accepts `line:column`).
 - Find Action matches a whole word or the start of words (`sf` finds Show Files, not every title with an s and an f), and an action reachable from several menus is listed once.
-- Files are indexed in the background, respecting `.gitignore`, with fuzzy matching. Classes and functions of all `.py` files, and of JS / TS files (classes, interfaces, enums, functions, methods, `const f = () => …` and top-level constants; minified bundles and `.d.ts` are skipped), are indexed by tree-sitter in the background and updated after each save. The index is saved in Brisk's cache folder, so on the next open Search Everywhere finds symbols at once, before the project has been walked; then only files with a different size or modification time are parsed again. Structure, breadcrumbs and sticky lines use the same outline. This does not need ty or a TypeScript server.
+- Files are indexed in the background, respecting `.gitignore`, with fuzzy matching. Classes and functions of all `.py` files, and of JS / TS files (classes, interfaces, enums, functions, methods, `const f = () => …` and top-level constants; minified bundles and `.d.ts` are skipped), are indexed by tree-sitter in the background and updated after each save. The index is saved in Brisk's cache folder, so on the next open Search Everywhere finds symbols at once, before the project has been walked; then only files with a different size or modification time are parsed again. The classes, functions and methods of the project interpreter's packages (its site-packages) follow the project's own in the Classes and Symbols tabs, with the package name on the right. Their index is built once per environment, kept in the same cache folder and shared by every project that uses the environment; after an install or upgrade it is rebuilt from the previous one, parsing only what changed. Structure, breadcrumbs and sticky lines use the same outline. This does not need ty or a TypeScript server.
 - Names match by prefix and by word starts: `fbp` finds `find_by_prefix`, `UR` finds `UserRepository`, `Repo.ad` finds member `ad…` of class `Repo…`. Go to Symbol also lists module-level variables and constants (`MAX_RETRIES`).
 - `Ctrl+F12` File Structure (with a filter), `Alt+↑/↓` previous / next method.
 - `Ctrl+Shift+T` Go to Test: from `shapes.py` to `test_shapes.py` or `shapes_test.py` (the one closest in the tree first) and back, landing on `test_area` from `area`, `TestShape` from `Shape` and the other way round. When there is no test, Create New Test… writes `test_shapes.py` into the project's `tests` folder (or next to the module) with an import and a failing test for the function or class at the caret: pytest style, or a `TestCase` when the default test runner is Unittests.
@@ -211,13 +213,13 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - The selected item shows its documentation on the right. Kind markers: `c` class, `f` function, `m` method, `v` variable or value, `p` field or property, `▣` module, `k` keyword.
 - `Ctrl+P` Parameter Info opens after `(` and updates after `,`, with the active parameter highlighted (by position or by `key=`). Overloaded functions show one line per overload; the ones that match the call are not dimmed. A function without parameters shows `<no parameters>`.
 - Postfix completion after `expr.`: `if`, `not`, `for`, `print`, `return`, `par`. For example `x > 1.if` → `if x > 1:`, `items.for` → `for item in items:`, `f(x).par` → `(f(x))`. Works without ty.
-- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line, in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
+- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line in its group (standard library, installed packages, the project, relative imports, as Optimize Imports sorts them), in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
 
 ### Intentions (`Alt+Enter`)
 
 Next to ruff's fixes, `Alt+Enter` offers PyCharm's intentions. Without ty only the purely syntactic ones are available. Each is one undo step.
 
-- Import `'pkg.mod.name'` from the project's own symbol index, when ty did not already offer the same import.
+- Import `'pkg.mod.name'` from the symbol indexes, when ty did not already offer the same import: the project's modules first, then the installed packages' (with the package on the right); in each, public modules before `_private` ones, modules outside tests first, shallower first.
 - Create function `'name'` on a call to an unknown name: `def name(arg, …): pass` before the current top-level statement, with PEP 8 blank lines. For a capitalized name, Create class `'Name'` comes first: a class whose `__init__` takes the arguments and stores them.
 - Create parameter `'x'` for an unknown name inside a function: `x=None` is added to its parameters (before `*args` and keyword-only ones), so existing calls keep working.
 - Create attribute `'x'` for an unknown `self.x` in a method: `self.x = None` at the end of `__init__`, which is written if the class has none.
@@ -564,6 +566,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 ## Version control (Git)
 
 - Git is used through the installed `git`, so credential helpers, hooks and LFS work. All calls run in the background.
+- The status is read again after saves, file operations, Git operations, changes in expanded folders of the Project view and on returning to the window. Calls within 200 ms make one `git status`. While another application is in front, nothing is read; returning reads it once.
 - Gutter change marks against `HEAD` (added, modified, deleted), including unsaved text. A click on a mark opens a popup with the lines as they are in `HEAD` (changed words marked) and Previous / Next Change, Rollback Lines, Show Diff and Copy. `Ctrl+Alt+Z` with the caret in a change rolls back just those lines.
 - File colours by status in the tree and on tabs: modified blue, new green, unversioned red.
 - Commit (`Alt+0`, `Ctrl+K`): Changes and Unversioned Files with checkboxes, the message, Amend, Commit (`Ctrl+Enter`) and Commit and Push (`Ctrl+Alt+K`: commit, then the Push dialog). Exactly the checked files are committed. In the diff of a modified file, each change block has a checkbox: unchecked blocks stay out of the commit (the file's checkbox shows `−`), and the file is committed as `HEAD` plus the checked blocks. `↑/↓`, `Space`, `F4`, `Ctrl+D` or double click shows the diff. Create Git Repository… appears if the project is not under Git yet.
@@ -582,6 +585,17 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Stash Changes…: a message and Include untracked files (`Alt+U`). Open files are saved first. Unstash Changes…: the stash list with Apply, Pop and Drop (`Enter`, `Shift+Enter`, `Delete`) and the files of the selected stash; clicking a file shows its diff against the commit the stash was made on. A conflict on apply opens Conflicts.
 - Show History (VCS Operations, or Git: Show History in the context menu of a file in the tree or editor): the file's commits, following renames, with the selected commit's patch on the right. `Enter`, `Ctrl+D` or double click opens the full diff. With a selection in the editor, Show History for Selection lists only the commits that changed those lines (`git log -L`).
 - Success and error notifications. After operations, open files are reloaded from disk; unsaved edits are left alone.
+
+### GitHub pull requests
+
+- Pull Requests tool window, as in PyCharm. Open it from Git › View Pull Requests, View › Tool Windows, or the stripe button (shown when a remote is on github.com). It works through the GitHub CLI (`gh`), so `gh auth login` is the only sign-in and Brisk stores no token. Without `gh`, the window says how to install it. `BRISK_GH` points to another `gh`.
+- The list on the left shows Open, Merged, Closed or All (the 100 most recently updated). Each row has the number, title, author and last update. `↑/↓` move through it, `Esc` returns to the editor, and ↻ reads it again.
+- On the right is the selected pull request. Its header has the state, the review decision and the branches. Checkout puts its branch in the working tree (`gh pr checkout`), and ↗ opens it on GitHub. It has three tabs:
+  - Overview: the description, then the conversation (comments and reviews with their verdicts) in time order, then the review comment threads with their file and line.
+  - Files: changed files with `+`/`−` counts. The selected file's diff has review comments under the lines they are on; outdated ones come at the end.
+  - Checks: failed first, then running, passed and skipped. A click opens the check's page.
+- New Pull Request (`+` in the header, or Git › Create Pull Request…) comes from the current branch. The title and description come from the last commit and the base is the default branch; Draft is optional. `Ctrl+Enter` creates the pull request and `Esc` cancels. If the branch is not pushed, has unpushed commits or is the base itself, the form says so and stays disabled.
+- Not yet: posting comments or reviews, and merging. Use Open on GitHub for these.
 
 ## Database
 

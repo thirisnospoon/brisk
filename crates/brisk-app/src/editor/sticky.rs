@@ -25,7 +25,7 @@ impl Editor {
         if !self.show_gutter || self.is_field || !brisk_settings::sticky_lines() || self.scroll_y <= 0.0 {
             return;
         }
-        let outline = self.outline_cached();
+        let outline = self.outline_view();
         if outline.is_empty() {
             return;
         }
