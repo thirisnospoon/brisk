@@ -281,6 +281,18 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - `Tab` after an Emmet abbreviation expands it: tags, `.class`, `#id`, `[attr=value]`, `{text}`, `*3` with `$` numbering, `>` for children, `+` for siblings, `^` to climb. A tag-less `.card` is a `div`; `a`, `img`, `input`, `link` and a few others get their usual attributes. The caret goes to the first empty attribute or element. In JSX and TSX `class` becomes `className`, and only abbreviations with an operator expand (a bare `div` stays code).
 - In CSS, SCSS and Less files the gutter shows a swatch of the first colour on each line: `#rgb` / `#rrggbb` (with alpha too), `rgb()` / `rgba()`, `hsl()` / `hsla()` and named colours. Variables (`var(--x)`, `$x`) are not resolved.
 - Inside a rule, typing a property name lists the common properties (accepting one adds `: `), and after the colon the property's keyword values; colour properties also list the named colours. `Ctrl+Space` opens the same list. The table is built in, about 140 properties, so newer or rare ones are not offered.
+- Classes, ids and CSS variables are followed between markup and stylesheets: `class` / `className` / `id` values in HTML, Vue, Svelte, Astro, JSX and TSX (also `className={"…"}`, template literals and the strings in `clsx()`, `cn()`, `classnames()`, `cva()` and `twMerge()` calls), selectors and `--name:` declarations in CSS, SCSS, Less and `<style>` blocks, `var(--name)` anywhere, and Tailwind's `@apply`.
+- `Ctrl+B` / `Ctrl+Click` on a class, id or variable where it is used goes to its definition (several: listed in the Find tool window); on a selector it lists the usages, as PyCharm does. `Alt+F7` lists the usages across the project.
+- Typing in a `class` / `className` value lists the project's classes (with the file that defines them), in an `id` value its ids; after `var(` the custom properties. `Ctrl+Space` opens the same lists.
+
+### Tailwind CSS
+
+- Brisk sees Tailwind in a project by a `tailwind.config.js` (or `.cjs`, `.mjs`, `.ts`), a stylesheet with `@import "tailwindcss"` or `@tailwind`, or `tailwindcss` in `package.json`. No Node process runs.
+- Typing in a `class` / `className` value (and the class helper calls above) or after `@apply` lists Tailwind's utilities after the project's own classes, and the variants (`hover:`, `md:`, `dark:` …). The panel beside the list shows the CSS the selected class makes. After a variant (`md:`) the list starts again.
+- Hovering a class, or `Ctrl+Q` on it, shows its CSS rule, also with variants (`md:hover:bg-sky-500` inside its `@media`), negative values (`-mt-2`), arbitrary values (`p-[3px]`, `bg-[#123]`), any spacing multiple in Tailwind 4 (`p-13`) and opacity modifiers (`bg-sky-500/50`).
+- The theme is the project's: Tailwind's defaults from its installed package (`node_modules/tailwindcss/theme.css` for Tailwind 4, `colors.js` for Tailwind 3), then `theme` / `theme.extend` of the config (colours, spacing, font sizes, radii, screens, fonts, shadows) and the `@theme { --color-brand: … }` blocks of its stylesheets. Without the package, Brisk's built-in copy of the default theme is used (Tailwind 3's colour values).
+- Not yet: class names built from strings at run time, plugins' utilities (`@tailwindcss/forms`, `typography`) and colour swatches in the list.
+
 
 ## Refactoring
 

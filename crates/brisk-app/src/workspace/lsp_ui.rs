@@ -411,14 +411,23 @@ impl Workspace {
         // Templates, URL names and static files of a web project, also in templates.
         if action == A::GotoDeclaration {
             if let Some(ed) = self.focused_editor(window, cx).or_else(|| self.active_editor().cloned()) {
-                if self.js_goto(&ed, None, window, cx) || self.web_goto(&ed, None, window, cx) {
+                if self.css_goto(&ed, None, window, cx) || self.js_goto(&ed, None, window, cx) || self.web_goto(&ed, None, window, cx) {
                     return true;
                 }
             }
         }
         if matches!(action, A::CodeCompletion | A::SmartCompletion) {
             if let Some(ed) = self.focused_editor(window, cx) {
-                if self.js_path_completion(&ed, cx) || self.css_completion(&ed, cx) {
+                if self.js_path_completion(&ed, cx) || self.css_name_completion(&ed, cx) || self.css_completion(&ed, cx) {
+                    return true;
+                }
+            }
+        }
+        // Classes, ids and variables of web files (css_ui).
+        if matches!(action, A::FindUsages | A::ShowUsages | A::QuickDocumentation) {
+            if let Some(ed) = self.focused_editor(window, cx).or_else(|| self.active_editor().cloned()) {
+                let done = if action == A::QuickDocumentation { self.css_doc(&ed, None, cx) } else { self.css_find_usages(&ed, None, window, cx) };
+                if done {
                     return true;
                 }
             }
@@ -457,6 +466,8 @@ impl Workspace {
                     if web && matches!(c, '/' | '"' | '\'' | '`' | '(') && !ed.read(cx).completion_open() {
                         self.js_path_completion(&ed, cx);
                     }
+                    // Class names in class attributes, variables after `var(` (css_ui).
+                    self.css_typed(&ed, c, cx);
                     // CSS properties and values as you type.
                     if (c.is_ascii_alphabetic() || matches!(c, '-' | ':' | ' ')) && !ed.read(cx).completion_open() && ed.read(cx).is_stylesheet() {
                         let after_colon = {
@@ -503,7 +514,8 @@ impl Workspace {
             // While the debugger is paused the hover shows the value (falls back to the docs).
             E::HoverDoc(pos, at) if self.debug_hover(&ed, pos, at, cx) => {}
             E::HoverDoc(pos, at) => self.quick_doc(ed, Some((pos, at)), cx),
-            E::CtrlClick(pos) if self.js_goto(&ed, Some(pos), window, cx) || self.web_goto(&ed, Some(pos), window, cx) => {}
+            E::CtrlClick(pos)
+                if self.css_goto(&ed, Some(pos), window, cx) || self.js_goto(&ed, Some(pos), window, cx) || self.web_goto(&ed, Some(pos), window, cx) => {}
             E::CtrlClick(pos) => self.goto_declaration(ed, Some(pos), false, window, cx),
             E::OpenLocation(ref path, line) => self.open_symbol(path.clone(), line, 0, window, cx),
             E::ResolveCompletion(ref raw) => self.resolve_completion(ed, raw.clone(), cx),
@@ -573,6 +585,10 @@ impl Workspace {
 
     /// Ctrl+Q at the caret, or the mouse resting on a word.
     pub(super) fn quick_doc(&mut self, ed: Entity<Editor>, mouse: Option<(usize, gpui::Point<gpui::Pixels>)>, cx: &mut Context<Self>) {
+        // A Tailwind class: the CSS it makes (css_ui). Hover in web files is only for that.
+        if self.css_doc(&ed, mouse, cx) || mouse.is_some() && !ed.read(cx).is_python() {
+            return;
+        }
         let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else {
             if mouse.is_none() {
                 self.no_ty("Quick Documentation");
@@ -906,6 +922,9 @@ impl Workspace {
     /// Alt+F7: usages in the Find tool window, like PyCharm's Find Usages.
     fn find_usages(&mut self, ed: Entity<Editor>, at: Option<Pos>, window: &mut Window, cx: &mut Context<Self>) {
         if self.fixture_find_usages(&ed, at, window, cx) {
+            return;
+        }
+        if self.css_find_usages(&ed, at.map(|p| ed.read(cx).buffer.line_col_to_pos(p.line, p.col)), window, cx) {
             return;
         }
         let Some((ty, path, p)) = self.ty_at_caret(&ed, cx) else { return self.local_usages(ed, window, cx) };

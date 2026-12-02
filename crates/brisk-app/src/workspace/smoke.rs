@@ -49,6 +49,7 @@ mod vcs;
 mod w7;
 mod w7_2;
 mod web;
+mod web_css;
 mod webnav;
 mod whitespace;
 pub(super) mod win_input;
@@ -81,6 +82,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     if let Some(f) = std::env::var_os("BRISK_SMOKE_BIG") {
         let f = PathBuf::from(f);
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.big_smoke(f, window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_CSS").is_some() {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.css_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_COMPLETE").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.complete_smoke(window, cx));

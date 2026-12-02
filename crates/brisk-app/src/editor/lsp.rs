@@ -431,7 +431,8 @@ impl Editor {
     /// Called from mouse move when no problem tooltip is shown: after a rest on a word,
     /// ask the workspace for its documentation.
     pub(super) fn hover_for_doc(&mut self, pos: Option<usize>, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if !self.is_python() {
+        // Elsewhere hover shows Tailwind classes' CSS (workspace/css_ui.rs).
+        if !self.is_python() && !self.path.as_deref().is_some_and(|p| brisk_web::css::file_kind(p).is_some()) {
             return;
         }
         let word = pos.filter(|&p| p < self.buffer.len_chars() && is_ident(self.buffer.rope().char(p))).map(|p| self.buffer.word_range_at(p).start);
@@ -478,6 +479,11 @@ impl Editor {
         let mut out = Vec::new();
         let Some(l) = self.layout.as_ref() else { return out };
         let origin = l.bounds.origin;
+        // Popups stay inside the editor: near its right edge they move left (a Tailwind class
+        // list at the end of a long line would be cut off otherwise).
+        let width = l.bounds.size.width;
+        let fit = |x: Pixels, w: f32| x.min(width - px(w + 4.)).max(px(0.));
+        let char_w = l.char_w;
         let caret = self.buffer.primary().head;
         // Parameter info sits above the caret line.
         if let Some(sig) = &self.insight.signature {
@@ -540,7 +546,8 @@ impl Editor {
         }
         if let Some(c) = &self.insight.completion {
             if let Some(p) = self.point_of(c.start) {
-                let rel = p - origin + point(px(-22.), px(line_height() + 2.));
+                let mut rel = p - origin + point(px(-22.), px(line_height() + 2.));
+                rel.x = fit(rel.x, 440.);
                 let rows = c.shown.iter().enumerate().skip(c.top).take(VISIBLE).map(|(i, &ix)| {
                     let it = &c.items[ix];
                     let (badge, color) = kind_badge(it.kind);
@@ -582,12 +589,21 @@ impl Editor {
                 let doc = c.shown.get(c.selected).map(|&i| c.items[i].doc.trim()).filter(|d| !d.is_empty());
                 if let Some(doc) = doc {
                     let blocks = brisk_lsp::doc_blocks(doc);
+                    // Beside the list when it fits, else on its left, else under it.
+                    let list_h = VISIBLE.min(c.shown.len()) as f32 * ROW_H + 6.;
+                    let (dx, dy) = if rel.x + px(444. + 380.) <= width {
+                        (rel.x + px(444.), rel.y)
+                    } else if rel.x >= px(384.) {
+                        (rel.x - px(384.), rel.y)
+                    } else {
+                        (rel.x, rel.y + px(list_h))
+                    };
                     out.push(
                         gpui::div()
                             .id("completion-doc")
                             .absolute()
-                            .left(rel.x.max(px(0.)) + px(444.))
-                            .top(rel.y)
+                            .left(dx)
+                            .top(dy)
                             .w(px(380.))
                             .max_h(px(VISIBLE.min(c.shown.len()).max(6) as f32 * ROW_H + 4.))
                             .overflow_hidden()
@@ -633,7 +649,20 @@ impl Editor {
                 Anchor::Mouse(pos, m) => self.point_of(pos).map(|p| point(m.x.min(p.x + px(400.)), p.y)),
             };
             if let Some(p) = at {
-                let rel = p - origin + point(px(0.), px(line_height() + 2.));
+                let mut rel = p - origin + point(px(0.), px(line_height() + 2.));
+                // Width guess for keeping the popup inside the editor: code lines by their
+                // length, wrapped text at the popup's full width.
+                let guess = d
+                    .blocks
+                    .iter()
+                    .map(|b| match b {
+                        DocBlock::Code(c) => c.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * f32::from(char_w) + 24.,
+                        DocBlock::Text(t) if t.len() < 60 => t.len() as f32 * 7.5 + 24.,
+                        _ => 620.,
+                    })
+                    .fold(160f32, f32::max)
+                    .min(620.);
+                rel.x = fit(rel.x, guess).max(px(4.));
                 let blocks = super::doc_view::doc_elements(&d.blocks, "quick-doc-text", false);
                 // The definition's module and line on top, as PyCharm's header link.
                 let source = d.source.clone().map(|(path, line, label)| {
