@@ -45,6 +45,8 @@ pub(super) struct Lsp {
     pub ts: super::ts_ui::TsLsp,
     /// Biome's server for its problems in JS, TS, CSS and JSON (workspace/biome_ui.rs).
     pub biome: super::biome_ui::BiomeLsp,
+    /// Volar and ESLint, from the project's node_modules (workspace/web_lsp_ui.rs).
+    pub web: super::web_lsp_ui::WebLsp,
 }
 
 impl Lsp {
@@ -58,6 +60,7 @@ impl Lsp {
             moved: None,
             ts: Default::default(),
             biome: Default::default(),
+            web: Default::default(),
         }
     }
 
@@ -201,7 +204,7 @@ impl Workspace {
                             this.lsp.ts.state = TyState::Unknown;
                         }
                         BIOME => this.biome_stopped(),
-                        _ => {}
+                        key => this.web_lsp_stopped(key),
                     }
                     if matches!(stop.reason, Reason::Memory(_)) {
                         this.status = stop.message();
@@ -263,6 +266,9 @@ impl Workspace {
     /// ty for a request at the editor's caret, with the text synced first.
     pub(super) fn ty_at_caret(&mut self, ed: &Entity<Editor>, cx: &mut Context<Self>) -> Option<(Arc<Ty>, PathBuf, Pos)> {
         let path = ed.read(cx).path.clone()?;
+        if brisk_lsp::web::is_vue(&path) {
+            return self.volar_at_caret(ed, cx);
+        }
         let ts = is_ts_path(&path);
         self.lsp.ts.last = ts;
         if !ts && !ed.read(cx).is_python() {
@@ -325,6 +331,7 @@ impl Workspace {
     /// A tab closed: ty can drop the unsaved text and fall back to the file on disk.
     pub(super) fn ty_close(&mut self, path: &Path) {
         self.biome_close(path);
+        self.web_lsp_close(path);
         let synced = if is_ts_path(path) { &mut self.lsp.ts.synced } else { &mut self.lsp.synced };
         if synced.remove(path).is_some() {
             if let Some(ty) = self.server_for(path) {
@@ -439,7 +446,7 @@ impl Workspace {
     fn editor_for_lsp(&self, window: &Window, cx: &gpui::App) -> Option<Entity<Editor>> {
         self.focused_editor(window, cx)
             .or_else(|| self.active_editor().cloned())
-            .filter(|e| e.read(cx).is_python() || e.read(cx).path.as_deref().is_some_and(is_ts_path))
+            .filter(|e| e.read(cx).is_python() || e.read(cx).path.as_deref().is_some_and(|p| is_ts_path(p) || brisk_lsp::web::is_vue(p)))
     }
 
     /// Code-insight actions; false when the action is not one of them.
@@ -547,12 +554,20 @@ impl Workspace {
                             self.css_completion(&ed, cx);
                         }
                     }
-                    if !ed.read(cx).path.as_deref().is_some_and(is_ts_path) || ed.read(cx).completion_open() {
+                    let vue = self.volar_ready(&ed, cx);
+                    if !(vue || ed.read(cx).path.as_deref().is_some_and(is_ts_path)) || ed.read(cx).completion_open() {
                         return;
                     }
                 }
-                let ts = ed.read(cx).path.as_deref().is_some_and(is_ts_path);
-                let ready = if ts { self.lsp.ts.state == TyState::Ready } else { self.lsp.state == TyState::Ready };
+                let vue = self.volar_ready(&ed, cx);
+                let ts = vue || ed.read(cx).path.as_deref().is_some_and(is_ts_path);
+                let ready = if vue {
+                    true
+                } else if ts {
+                    self.lsp.ts.state == TyState::Ready
+                } else {
+                    self.lsp.state == TyState::Ready
+                };
                 let (open, sig_open, word, requery) = {
                     let e = ed.read(cx);
                     let (line, col) = e.caret_line_col();
