@@ -121,8 +121,36 @@ pub(super) struct Symbols {
     last: std::cell::RefCell<Option<LastHits>>,
 }
 
+/// `BRISK_BUDGET_QUERY=<text>` with `BRISK_BUDGET`: Search Everywhere's All query for the text
+/// is run as soon as symbols are there, and the moment it has answered is reported
+/// (`search_answered`).
+fn budget_query() -> Option<String> {
+    std::env::var_os("BRISK_BUDGET").and(std::env::var("BRISK_BUDGET_QUERY").ok())
+}
+
 fn saved_index(root: &Path) -> PathBuf {
     brisk_index::cache_file(&brisk_index::cache_dir(), root, "symbols")
+}
+
+type Prefetch = (PathBuf, std::thread::JoinHandle<Option<brisk_index::SymbolIndex>>);
+static PREFETCH: std::sync::Mutex<Option<Prefetch>> = std::sync::Mutex::new(None);
+
+/// Starts reading the saved symbol index of `root` on a thread of its own, as Brisk starts;
+/// the window that opens the project takes it instead of reading it again.
+pub(crate) fn prefetch_symbols(root: &Path) {
+    let file = saved_index(root);
+    let Ok(h) = std::thread::Builder::new().name("symbols-prefetch".into()).spawn(move || brisk_index::SymbolIndex::load(&file)) else { return };
+    if let Ok(mut p) = PREFETCH.lock() {
+        *p = Some((root.to_path_buf(), h));
+    }
+}
+
+fn take_prefetched(root: &Path) -> Option<std::thread::JoinHandle<Option<brisk_index::SymbolIndex>>> {
+    let mut p = PREFETCH.lock().ok()?;
+    if p.as_ref().is_some_and(|(r, _)| r == root) {
+        return p.take().map(|(_, h)| h);
+    }
+    None
 }
 
 /// A query for [`name_score`], lowercased once instead of per name.
@@ -227,6 +255,15 @@ impl Workspace {
     /// walked), then one built over the project's files, again when a file was saved. A build
     /// parses only the files whose size or modification time changed, and is saved for the
     /// next open when it differs from the last one.
+    fn budget_query_probe(&self) {
+        if let Some(q) = budget_query() {
+            let (classes, others) = self.symbol_items_all(&q, 5, 20);
+            if !classes.is_empty() || !others.is_empty() {
+                super::budget_probe::mark("search_answered");
+            }
+        }
+    }
+
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
         // The Find in Files index follows the same file list.
         self.ensure_text_index(super::text_index_ui::Refresh::List, cx);
@@ -238,7 +275,13 @@ impl Workspace {
         if !s.read_saved && s.list.is_none() {
             s.read_saved = true;
             s.building = true;
-            let task = cx.background_executor().spawn(async move { brisk_index::SymbolIndex::load(&file) });
+            let pre = take_prefetched(&self.root);
+            let task = cx.background_executor().spawn(async move {
+                match pre {
+                    Some(h) => h.join().ok().flatten(),
+                    None => brisk_index::SymbolIndex::load(&file),
+                }
+            });
             let root = self.root.clone();
             cx.spawn(async move |this, cx| {
                 let saved = task.await;
@@ -254,6 +297,7 @@ impl Workspace {
                         if this.files.is_none() {
                             this.files = Some(files);
                         }
+                        this.budget_query_probe();
                         this.refresh_popup();
                         cx.notify();
                     }
