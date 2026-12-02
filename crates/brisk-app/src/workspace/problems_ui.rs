@@ -283,6 +283,7 @@ impl Workspace {
                 || ed.read(cx).path.as_deref().is_some_and(|p| {
                     super::ts_ui::is_ts_path(p)
                         || this.biome_wanted(p)
+                        || this.web_lsp_wanted(p)
                         || super::spell_ui::spell_wanted(p)
                         || brisk_run::env::installed::is_requirements_file(p)
                 });
@@ -344,6 +345,9 @@ impl Workspace {
                 this.requirements_check(ed.clone(), v, &t, cx);
                 if ed.read(cx).is_python() || super::ts_ui::is_ts_path(&path) {
                     this.ty_check(ed.clone(), path.clone(), v, &t, cx);
+                }
+                if this.web_lsp_wanted(&path) {
+                    this.web_lsp_check(ed.clone(), path.clone(), v, &t, cx);
                 }
                 if this.biome_wanted(&path) {
                     this.biome_check(ed.clone(), path.clone(), v, &t, cx);

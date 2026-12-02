@@ -669,6 +669,7 @@ pub fn language_id(path: &Path) -> &'static str {
         Some("json") => "json",
         Some("jsonc") => "jsonc",
         Some("css") => "css",
+        Some("vue") => "vue",
         Some("graphql" | "gql") => "graphql",
         _ => "plaintext",
     }
@@ -761,6 +762,19 @@ impl Server {
 
     /// Start a server and initialize it (blocks for the handshake: call it off the UI thread).
     pub fn launch(name: &'static str, program: &Path, args: &[&str], root: &Path, env: &[(String, String)], settings: Value) -> Result<Server, String> {
+        Self::launch_with(name, program, args, root, env, settings, Value::Null)
+    }
+
+    /// [`Server::launch`] with `initializationOptions` (Volar wants its TypeScript there).
+    pub fn launch_with(
+        name: &'static str,
+        program: &Path,
+        args: &[&str],
+        root: &Path,
+        env: &[(String, String)],
+        settings: Value,
+        init_options: Value,
+    ) -> Result<Server, String> {
         let client = Client::start(program, args, root, env).map_err(|e| format!("cannot start {name}: {e}"))?;
         client.set_config(settings);
         let caps = json!({
@@ -779,10 +793,11 @@ impl Server {
             },
             "workspace": {"configuration": true, "workspaceEdit": {"documentChanges": true}, "fileOperations": {"willRename": true, "didRename": true}}
         });
-        let rx = client.request(
-            "initialize",
-            json!({"processId": std::process::id(), "rootUri": path_to_uri(root), "workspaceFolders": [{"uri": path_to_uri(root), "name": "project"}], "capabilities": caps}),
-        );
+        let mut params = json!({"processId": std::process::id(), "rootUri": path_to_uri(root), "workspaceFolders": [{"uri": path_to_uri(root), "name": "project"}], "capabilities": caps});
+        if !init_options.is_null() {
+            params["initializationOptions"] = init_options;
+        }
+        let rx = client.request("initialize", params);
         let init = futures::executor::block_on(rx).map_err(|_| format!("{name} exited during startup"))??;
         let enc = match init.pointer("/capabilities/positionEncoding").and_then(Value::as_str).unwrap_or("utf-16") {
             "utf-32" => Encoding::Utf32,
@@ -1091,6 +1106,7 @@ mod encoding;
 pub mod manager;
 mod markdown;
 pub mod typescript;
+pub mod web;
 pub use encoding::Encoding;
 mod module_rename;
 pub use markdown::{parse_doc_text, unescape_md, DocText, InlineStyle};

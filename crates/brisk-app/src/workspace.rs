@@ -29,6 +29,7 @@ mod services_ui;
 mod ssh_ui;
 mod text_index_ui;
 mod todo_ui;
+mod web_lsp_ui;
 mod web_ui;
 pub(crate) use git_ui::fmt_time;
 mod before_launch_ui;
