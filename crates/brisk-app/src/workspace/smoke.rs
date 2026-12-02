@@ -5,6 +5,7 @@ use super::*;
 
 mod actions;
 mod ansi;
+mod autoimport;
 mod bars;
 mod big;
 mod complete;
@@ -95,6 +96,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_COMPLETE").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.complete_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_AUTOIMPORT").is_some() {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.autoimport_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_INTEL").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.intel_smoke(window, cx));

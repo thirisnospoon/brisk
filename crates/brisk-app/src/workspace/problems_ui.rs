@@ -972,9 +972,9 @@ impl Workspace {
                     brisk_index::imports::Origin::Project => "project".to_string(),
                     brisk_index::imports::Origin::Package => m.split('.').next().unwrap_or(&m).to_string(),
                 };
-                if let Some(edit) = ed.update(cx, |e, _| e.import_edit(&format!("from {m} import {name}"))) {
-                    front.push(item(format!("Import '{m}.{name}'"), from, vec![edit]));
-                }
+                let text = ed.read(cx).text_string();
+                let edit = brisk_index::imports::place(&text, &format!("from {m} import {name}"), &|top| self.first_party(top));
+                front.push(item(format!("Import '{m}.{name}'"), from, vec![edit]));
             }
             if let Some((n, edit)) = create.filter(|(n, _)| *n == name) {
                 front.push(item(format!("Create function '{n}'"), String::new(), vec![edit]));
@@ -1042,6 +1042,28 @@ impl Workspace {
         self.open_popup(PopupKind::Intentions);
     }
 
+    /// Whether `top` is one of the project's own top-level packages or modules.
+    fn first_party(&self, top: &str) -> bool {
+        [self.root.clone(), self.root.join("src")].iter().any(|d| d.join(top).is_dir() || d.join(format!("{top}.py")).is_file())
+    }
+
+    /// A code action that only inserts one whole `import` / `from` line into the open file:
+    /// taken out of `edits`, with that line, so it can go where `imports::place` says.
+    /// An edit that adds a name to an existing `from x import` stays as it is.
+    fn import_insertion(&self, ed: &Entity<Editor>, edits: &mut Vec<brisk_lsp::FileEdits>, cx: &gpui::App) -> Option<String> {
+        let path = ed.read(cx).path.clone()?;
+        let fi = edits.iter().position(|(f, _)| *f == path)?;
+        let [e] = &edits[fi].1[..] else { return None };
+        let line = e.content.trim_matches(['\r', '\n']);
+        let one = e.start == e.end && !line.contains('\n') && (line.starts_with("import ") || line.starts_with("from "));
+        if !one {
+            return None;
+        }
+        let line = line.to_string();
+        edits.remove(fi);
+        Some(line)
+    }
+
     pub(super) fn intention_items(&self, q: &str) -> Vec<PopupItem> {
         let ql = q.to_lowercase();
         self.problems.intents.iter().filter(|i| i.label.to_lowercase().contains(&ql)).cloned().collect()
@@ -1076,7 +1098,13 @@ impl Workspace {
             Intent::Edits(edits) => ed.update(cx, |e, cx| e.apply_byte_edits(edits, cx)),
             Intent::RenamePreview(q) => self.rename_with(q, true, window, cx),
             Intent::RenameText(q) => self.toggle_rename_text(q),
-            Intent::Lsp(title, edits) => {
+            Intent::Lsp(title, mut edits) => {
+                // ty puts a new import right after the docstring; Brisk puts it in its section.
+                if let Some(line) = self.import_insertion(&ed, &mut edits, cx) {
+                    let text = ed.read(cx).text_string();
+                    let edit = brisk_index::imports::place(&text, &line, &|top| self.first_party(top));
+                    ed.update(cx, |e, cx| e.apply_byte_edits(vec![edit], cx));
+                }
                 let (_, failed) = self.apply_file_edits(edits, cx);
                 self.status = lsp_title(&title);
                 if !failed.is_empty() {
