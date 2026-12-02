@@ -123,7 +123,9 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - After an edit, the syntax tree is reparsed only around the change, so highlighting keeps up in a 50,000-line file.
 - In files over 20,000 lines, full reparses, usage highlighting and run marks are computed on a background thread. Until a reparse finishes, the previous highlighting is kept and shifted with the text. The first parse when opening such a file also runs in the background.
 - In files over 20,000 lines, inlay hints are off, the longest-line width updates at most once a second, and completion without ty takes words from the 2,000 lines around the caret. A notification says so when the file opens.
-- In files from 5,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
+- In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
 
 ## Navigation and search
 

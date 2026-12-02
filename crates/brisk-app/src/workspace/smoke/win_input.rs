@@ -179,3 +179,41 @@ pub(in crate::workspace) fn type_keys(text: &str) {
 
 #[cfg(not(windows))]
 pub(in crate::workspace) fn type_keys(_: &str) {}
+
+/// Types `text` as WM_CHAR messages only (what a keyboard layout produces for each key, so
+/// the window's own layout does not change the text): any character.
+#[cfg(windows)]
+pub(in crate::workspace) fn type_chars(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumThreadWindows(thread: u32, f: extern "system" fn(isize, isize) -> i32, l: isize) -> i32;
+        fn IsWindowVisible(h: isize) -> i32;
+        fn PostMessageW(h: isize, msg: u32, w: usize, l: isize) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+    extern "system" fn found(h: isize, out: isize) -> i32 {
+        unsafe {
+            if IsWindowVisible(h) != 0 {
+                *(out as *mut isize) = h;
+                return 0;
+            }
+        }
+        1
+    }
+    let mut hwnd: isize = 0;
+    unsafe {
+        EnumThreadWindows(GetCurrentThreadId(), found, &mut hwnd as *mut isize as isize);
+        if hwnd == 0 {
+            return;
+        }
+        for c in text.chars() {
+            PostMessageW(hwnd, 0x0102, c as usize, 1); // WM_CHAR
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub(in crate::workspace) fn type_chars(_: &str) {}

@@ -46,6 +46,7 @@ mod test_runners;
 mod test_view;
 mod tour;
 mod ts;
+mod typing;
 mod vcs;
 mod w7;
 mod w7_2;
@@ -300,6 +301,8 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_OPEN").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.open_smoke(window, cx));
+    } else if std::env::var_os("BRISK_SMOKE_TYPING").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.typing_smoke(window, cx));
     } else if crate::stall::frames_enabled() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.list_scroll_smoke(window, cx));
     }
