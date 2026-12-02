@@ -16,3 +16,4 @@ pub mod screen;
 pub mod secrets;
 pub mod shell;
 pub mod spell;
+pub mod thread;

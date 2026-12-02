@@ -368,7 +368,8 @@ impl SymbolIndex {
     }
 
     /// Classes, functions and methods only (no module-level names): an environment's
-    /// packages, where the names are what Search Everywhere looks for.
+    /// packages, where the names are what Search Everywhere looks for. Built on two threads
+    /// in background mode.
     pub(crate) fn build_defs(list: &FileList, old: Option<&SymbolIndex>) -> SymbolIndex {
         Self::build_with(list, old, None, true)
     }
@@ -403,11 +404,23 @@ impl SymbolIndex {
             out
         };
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 8).min(n / 256 + 1);
-        let mut parts: Vec<(usize, Part)> = if threads == 1 {
+        // Installed packages: two threads in background mode, out of the way of the editor
+        // and of the project's own index.
+        let threads = if defs_only { threads.min(2) } else { threads };
+        let mut parts: Vec<(usize, Part)> = if threads == 1 && !defs_only {
             work()
         } else {
             std::thread::scope(|s| {
-                let hs: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+                let hs: Vec<_> = (0..threads)
+                    .map(|_| {
+                        s.spawn(|| {
+                            if defs_only {
+                                brisk_platform::thread::background();
+                            }
+                            work()
+                        })
+                    })
+                    .collect();
                 hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
             })
         };
