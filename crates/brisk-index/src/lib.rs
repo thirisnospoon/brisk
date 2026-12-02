@@ -8,10 +8,14 @@
 //!   nothing but a header and a checksum.
 //! - [`TrigramIndex`]: which files contain which three-byte sequences, so Find in Files reads
 //!   only the files that can match instead of every file of a monorepo.
+//! - [`env`]: the classes and functions of an environment's packages, one index per
+//!   site-packages folder shared by the projects that use it, rebuilt when what is installed
+//!   changes.
 //!
 //! An index file that is missing, damaged or from an older format is not an error: it is
 //! built again, as on the first open.
 
+pub mod env;
 mod store;
 mod symbols;
 mod trigram;

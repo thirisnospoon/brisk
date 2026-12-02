@@ -119,6 +119,21 @@ pub(super) struct Symbols {
     /// `list` came from the saved index and has not been checked against the files yet.
     saved: bool,
     last: std::cell::RefCell<Option<LastHits>>,
+    /// The project interpreter's packages, after the project's own symbols.
+    pub lib: LibSymbols,
+}
+
+/// The symbols of the project interpreter's site-packages ([`brisk_index::env`]): built once
+/// per environment in Brisk's cache and shared by the projects that use it.
+#[derive(Default)]
+pub(super) struct LibSymbols {
+    list: Option<Arc<SymIndex>>,
+    files: Option<Arc<FileList>>,
+    /// The site-packages folder and the fingerprint of its packages `list` is for (or being
+    /// built for).
+    site: Option<(PathBuf, u64)>,
+    building: bool,
+    last: std::cell::RefCell<Option<LastHits>>,
 }
 
 /// `BRISK_BUDGET_QUERY=<text>` with `BRISK_BUDGET`: Search Everywhere's All query for the text
@@ -235,6 +250,49 @@ fn name_score_slow(name: &str, q: &NameQuery) -> Option<i32> {
     n.find(ql).map(|p| 1000 - p as i32 * 10 - len)
 }
 
+/// Every symbol of `list` matching `q`, unsorted. A query that extends the previous one (and
+/// has no `.`) only looks at the previous hits, kept in `last`: a name matching `abc` also
+/// matches `ab`.
+fn hits_in(list: &Arc<SymIndex>, last: &std::cell::RefCell<Option<LastHits>>, q: &str, classes_only: bool) -> Vec<Hit> {
+    let q = q.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    // `Repo.add` (or `Re.ad`): the member part against the name, the rest against the
+    // innermost container, as in PyCharm.
+    let (outer, member) = match q.rsplit_once('.') {
+        Some((o, m)) if !o.is_empty() => (Some(o.rsplit('.').next().unwrap_or(o)), m),
+        _ => (None, q),
+    };
+    let (member, outer) = (NameQuery::new(member), outer.map(NameQuery::new));
+    let idx = &list.0;
+    let score = |i: u32| {
+        if classes_only && idx.kind(i) != brisk_index::SymKind::Class {
+            return None;
+        }
+        // The name first: most symbols fail there, before the rest of them is read.
+        let own = member.score(idx.name(i))?;
+        match &outer {
+            Some(o) => Some(own + o.score(idx.get(i).container.rsplit('.').next().unwrap_or(""))?),
+            None => Some(own),
+        }
+    };
+    let mut last = last.borrow_mut();
+    let narrow = last.as_ref().filter(|l| {
+        std::sync::Weak::ptr_eq(&l.list, &Arc::downgrade(list))
+            && q.is_ascii()
+            && l.classes_only == classes_only
+            && q.starts_with(l.query.as_str())
+            && !q.contains('.')
+    });
+    let hits: Vec<Hit> = match narrow {
+        Some(l) => l.hits.iter().filter_map(|&i| Some((score(i)?, i))).collect(),
+        None => (0..idx.len() as u32).filter_map(|i| Some((score(i)?, i))).collect(),
+    };
+    *last = Some(LastHits { list: Arc::downgrade(list), query: q.to_string(), classes_only, hits: hits.iter().map(|h| h.1).collect() });
+    hits
+}
+
 /// The best `k` hits, best first; equal scores in path order, then file order.
 fn top(hits: &mut Vec<Hit>, k: usize) {
     let cmp = |a: &Hit, b: &Hit| b.0.cmp(&a.0).then(a.1.cmp(&b.1));
@@ -268,6 +326,7 @@ impl Workspace {
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
         // The Find in Files index follows the same file list.
         self.ensure_text_index(super::text_index_ui::Refresh::List, cx);
+        self.ensure_lib_symbols(cx);
         let s = &mut self.symbols;
         if s.building || (s.list.is_some() && !s.stale && !s.saved && s.saved_paths.is_empty()) {
             return;
@@ -356,7 +415,65 @@ impl Workspace {
     pub(super) fn symbol_items(&self, q: &str, classes_only: bool, limit: usize) -> Vec<PopupItem> {
         let mut hits = self.symbol_hits(q, classes_only);
         top(&mut hits, limit);
-        self.symbol_popup_items(&hits)
+        let mut items = self.symbol_popup_items(&hits);
+        // The packages' symbols fill the rest, as PyCharm's non-project items.
+        if items.len() < limit {
+            let mut lib = self.lib_hits(q, classes_only);
+            top(&mut lib, limit - items.len());
+            items.extend(self.lib_popup_items(&lib));
+        }
+        items
+    }
+
+    /// Builds or reads the index of the interpreter's packages in the background when the
+    /// interpreter or what is installed in it changed (one folder listing to tell).
+    fn ensure_lib_symbols(&mut self, cx: &mut Context<Self>) {
+        let Some(py) = self.interpreter(cx).map(|i| i.path) else { return };
+        let Some(site) = brisk_run::env::installed::site_packages(&py).into_iter().next() else { return };
+        let l = &mut self.symbols.lib;
+        if l.building {
+            return;
+        }
+        let fp = brisk_index::env::fingerprint(&site);
+        if l.site.as_ref().is_some_and(|(s, f)| *s == site && *f == fp) {
+            return;
+        }
+        l.building = true;
+        l.site = Some((site.clone(), fp));
+        let task = cx.background_executor().spawn(async move { brisk_index::env::load_or_build(&brisk_index::cache_dir(), &site) });
+        cx.spawn(async move |this, cx| {
+            let env = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let l = &mut this.symbols.lib;
+                l.building = false;
+                if let Some(e) = env {
+                    l.list = Some(Arc::new(SymIndex(e.index)));
+                    l.files = Some(Arc::new(e.files));
+                }
+                this.refresh_popup();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn lib_hits(&self, q: &str, classes_only: bool) -> Vec<Hit> {
+        let Some(list) = &self.symbols.lib.list else { return Vec::new() };
+        hits_in(list, &self.symbols.lib.last, q, classes_only)
+    }
+
+    /// Library symbols, with the package on the right.
+    fn lib_popup_items(&self, hits: &[Hit]) -> Vec<PopupItem> {
+        let (Some(list), Some(files)) = (&self.symbols.lib.list, &self.symbols.lib.files) else { return Vec::new() };
+        hits.iter()
+            .map(|h| {
+                let s = list.get(h.1);
+                let rel = &files.files[s.file];
+                let package = rel.split('/').next().unwrap_or(rel).trim_end_matches(".pyi").trim_end_matches(".py");
+                let detail = if s.container.is_empty() { format!("{rel}:{}", s.line + 1) } else { format!("{} · {rel}:{}", s.container, s.line + 1) };
+                PopupItem { label: s.name.to_string(), detail, hint: package.to_string(), target: Target::Symbol(files.abs(s.file), s.line, s.col, s.kind) }
+            })
+            .collect()
     }
 
     /// Search Everywhere's All tab from one pass over the index: the best `classes` classes,
@@ -369,50 +486,25 @@ impl Workspace {
         top(&mut c, classes);
         top(&mut hits, others);
         hits.retain(|h| !is_class(h));
-        (self.symbol_popup_items(&c), self.symbol_popup_items(&hits))
+        let (mut ci, mut oi) = (self.symbol_popup_items(&c), self.symbol_popup_items(&hits));
+        // The packages' symbols fill what the project's leave.
+        if let Some(lib) = self.symbols.lib.list.as_ref().filter(|_| ci.len() < classes || oi.len() < others) {
+            let mut lh = self.lib_hits(q, false);
+            let lib_class = |h: &Hit| lib.0.kind(h.1) == brisk_index::SymKind::Class;
+            let mut lc: Vec<Hit> = lh.iter().copied().filter(lib_class).collect();
+            top(&mut lc, classes - ci.len());
+            top(&mut lh, others - oi.len());
+            lh.retain(|h| !lib_class(h));
+            ci.extend(self.lib_popup_items(&lc));
+            oi.extend(self.lib_popup_items(&lh));
+        }
+        (ci, oi)
     }
 
-    /// Every symbol matching `q`, unsorted. A query that extends the previous one (and has no
-    /// `.`) only looks at the previous hits: a name matching `abc` also matches `ab`.
+    /// Every symbol of the project matching `q`, unsorted (see [`hits_in`]).
     fn symbol_hits(&self, q: &str, classes_only: bool) -> Vec<Hit> {
         let Some(list) = &self.symbols.list else { return Vec::new() };
-        let q = q.trim();
-        if q.is_empty() {
-            return Vec::new();
-        }
-        // `Repo.add` (or `Re.ad`): the member part against the name, the rest against the
-        // innermost container, as in PyCharm.
-        let (outer, member) = match q.rsplit_once('.') {
-            Some((o, m)) if !o.is_empty() => (Some(o.rsplit('.').next().unwrap_or(o)), m),
-            _ => (None, q),
-        };
-        let (member, outer) = (NameQuery::new(member), outer.map(NameQuery::new));
-        let idx = &list.0;
-        let score = |i: u32| {
-            if classes_only && idx.kind(i) != brisk_index::SymKind::Class {
-                return None;
-            }
-            // The name first: most symbols fail there, before the rest of them is read.
-            let own = member.score(idx.name(i))?;
-            match &outer {
-                Some(o) => Some(own + o.score(idx.get(i).container.rsplit('.').next().unwrap_or(""))?),
-                None => Some(own),
-            }
-        };
-        let mut last = self.symbols.last.borrow_mut();
-        let narrow = last.as_ref().filter(|l| {
-            std::sync::Weak::ptr_eq(&l.list, &Arc::downgrade(list))
-                && q.is_ascii()
-                && l.classes_only == classes_only
-                && q.starts_with(l.query.as_str())
-                && !q.contains('.')
-        });
-        let hits: Vec<Hit> = match narrow {
-            Some(l) => l.hits.iter().filter_map(|&i| Some((score(i)?, i))).collect(),
-            None => (0..idx.len() as u32).filter_map(|i| Some((score(i)?, i))).collect(),
-        };
-        *last = Some(LastHits { list: Arc::downgrade(list), query: q.to_string(), classes_only, hits: hits.iter().map(|h| h.1).collect() });
-        hits
+        hits_in(list, &self.symbols.last, q, classes_only)
     }
 
     fn symbol_popup_items(&self, hits: &[Hit]) -> Vec<PopupItem> {

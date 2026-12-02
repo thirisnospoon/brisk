@@ -92,6 +92,13 @@ pub(crate) fn save(base: &Path, magic: &[u8; 8], version: u32, body: &[u8]) -> s
     Ok(())
 }
 
+/// Removes every saved generation of `base` (those still mapped somewhere stay, on Windows).
+pub(crate) fn remove_all(base: &Path) {
+    for (_, p) in generations(base) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 /// The body of the newest intact generation of `base` of this kind and version.
 pub(crate) fn load(base: &Path, magic: &[u8; 8], version: u32) -> Option<(Bytes, usize)> {
     generations(base).into_iter().find_map(|(_, p)| load_file(&p, magic, version))
