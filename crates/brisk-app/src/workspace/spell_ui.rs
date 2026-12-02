@@ -256,7 +256,8 @@ impl Workspace {
         let text = text.to_string();
         let task = cx.background_executor().spawn(async move {
             let prose = match &tree {
-                Some(t) => brisk_syntax::prose_ranges(t),
+                // The tree may be of a slightly older or newer text than this one.
+                Some(t) => within(&text, brisk_syntax::prose_ranges(t)),
                 None => std::iter::once(0..text.len()).collect(),
             };
             let names = code_words(&text, &prose);
@@ -360,6 +361,18 @@ impl Workspace {
         }
         cx.notify();
     }
+}
+
+/// `ranges` cut to `text`: inside its length and on character boundaries, empty ones dropped.
+fn within(text: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    let fit = |mut b: usize| {
+        b = b.min(text.len());
+        while !text.is_char_boundary(b) {
+            b -= 1;
+        }
+        b
+    };
+    ranges.into_iter().map(|r| fit(r.start)..fit(r.end)).filter(|r| r.start < r.end).collect()
 }
 
 /// Identifiers in the code (outside `prose`), lowercased and split at `_` and case changes:
@@ -472,6 +485,18 @@ mod tests {
         assert_eq!(ws[0].text, "héllo");
         assert_eq!((ws[1].text.as_str(), ws[1].start, ws[1].end), ("wrold", Pos { line: 0, col: 15 }, Pos { line: 0, col: 20 }));
         assert_eq!(ws[2].start, Pos { line: 1, col: 2 });
+    }
+
+    #[test]
+    fn ranges_of_another_text_are_cut_to_this_one() {
+        // A tree parsed from a longer text: its ranges reach past this one's end, or into
+        // the middle of a character.
+        let t = "# héllo";
+        let r = within(t, vec![0..3, 3..4, 4..58, 60..70]);
+        assert_eq!(r, vec![0..3, 3..t.len()]);
+        // And the words are found in them without slicing out of the text.
+        assert!(code_words(t, &r).is_empty());
+        let _ = words_in(t, &r);
     }
 
     #[test]
