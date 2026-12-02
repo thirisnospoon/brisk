@@ -377,6 +377,12 @@ impl Workspace {
     /// afterwards. Branches are read again only when the refs on disk changed, and the log
     /// only when HEAD, the current branch, a ref or the filters changed.
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        // Nobody looks at the status while another application is in front (a status costs
+        // ~0.2 s of git on 16,000 files): coming back refreshes it, and covers whatever
+        // happened meanwhile. Leaving with unsaved files saves them, which used to refresh too.
+        if !self.window_active && !crate::smoke::active() && self.git(cx).is_some_and(|g| g.loaded) {
+            return;
+        }
         let delay = if self.git(cx).is_some_and(|g| g.loaded) { REFRESH_DELAY } else { Duration::ZERO };
         self.schedule_git_refresh(delay, cx);
     }

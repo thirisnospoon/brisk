@@ -553,6 +553,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 ## Version control (Git)
 
 - Git is used through the installed `git`, so credential helpers, hooks and LFS work. All calls run in the background.
+- The status is read again after saves, file operations, Git operations, changes in expanded folders of the Project view and on returning to the window. Calls within 200 ms make one `git status`. While another application is in front, nothing is read; returning reads it once.
 - Gutter change marks against `HEAD` (added, modified, deleted), including unsaved text. A click on a mark opens a popup with the lines as they are in `HEAD` (changed words marked) and Previous / Next Change, Rollback Lines, Show Diff and Copy. `Ctrl+Alt+Z` with the caret in a change rolls back just those lines.
 - File colours by status in the tree and on tabs: modified blue, new green, unversioned red.
 - Commit (`Alt+0`, `Ctrl+K`): Changes and Unversioned Files with checkboxes, the message, Amend, Commit (`Ctrl+Enter`) and Commit and Push (`Ctrl+Alt+K`: commit, then the Push dialog). Exactly the checked files are committed. In the diff of a modified file, each change block has a checkbox: unchecked blocks stay out of the commit (the file's checkbox shows `−`), and the file is committed as `HEAD` plus the checked blocks. `↑/↓`, `Space`, `F4`, `Ctrl+D` or double click shows the diff. Create Git Repository… appears if the project is not under Git yet.

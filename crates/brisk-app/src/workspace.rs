@@ -505,6 +505,8 @@ pub struct Workspace {
     splits: splitter_ui::Splits,
     /// Expanded folders' modification times (the disk poll).
     dir_stamps: disk_ui::DirStamps,
+    /// The window is the active one (another application is not in front).
+    window_active: bool,
     left: Option<LeftTool>,
     bottom: Option<BottomTool>,
     popup: Option<Popup>,
@@ -638,6 +640,7 @@ impl Workspace {
 
         // Autosave when the window loses focus (PyCharm "Save files when switching to a different application").
         cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            this.window_active = window.is_window_active();
             if !window.is_window_active() {
                 this.save_all(cx);
             } else {
@@ -739,6 +742,7 @@ impl Workspace {
             pinned: Default::default(),
             splits: Default::default(),
             dir_stamps: Default::default(),
+            window_active: true,
             left: Some(LeftTool::Project),
             bottom: None,
             popup: None,
