@@ -50,6 +50,8 @@ fn main() {
     };
 
     workspace::project_ui::remember_project(&root);
+    // Read while the window is being set up: Search Everywhere works as the project opens.
+    workspace::project_ui::prefetch_symbols(&root);
     // Smokes never reach the network: pip gets no index of its own, PyPI names only from a file.
     brisk_run::env::set_offline(smoke::active());
     brisk_settings::load();
