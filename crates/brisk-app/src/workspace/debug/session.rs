@@ -136,6 +136,9 @@ impl Workspace {
             self.show_toast(format!("'{}' is a Compound: run it, or debug its configurations one at a time", cfg.name), true, cx);
             return;
         }
+        if cfg.kind == brisk_run::RunKind::JsDebug {
+            return self.start_browser_debug(cfg, window, cx);
+        }
         let remote = self.ssh_for(&cfg, cx);
         if remote.is_none() && self.remote_blocks(&cfg, "Debugging", cx) {
             return;
@@ -188,7 +191,36 @@ impl Workspace {
         };
         self.debug.update(cx, |d, cx| {
             d.cwd = if remote.is_some() { self.root.clone() } else { launch.cwd.clone() };
-            d.start(python, remote, name, intro, ("launch", brisk_dap::launch_args(&launch)), Then::Debug(cfg), cx);
+            d.start(Adapter::Python(python), remote, name, intro, ("launch", brisk_dap::launch_args(&launch)), Then::Debug(cfg), cx);
+        });
+        cx.notify();
+    }
+
+    /// A JavaScript Debug configuration: the page in Chrome or Edge, debugged through the
+    /// DevTools protocol (brisk_dap::cdp) in the same Debug window.
+    fn start_browser_debug(&mut self, cfg: RunConfig, window: &mut Window, cx: &mut Context<Self>) {
+        if self.before_launch(&cfg, crate::workspace::before_launch_ui::Then::Debug, window, cx) {
+            return;
+        }
+        self.save_all(cx);
+        if self.debug.read(cx).is_live() {
+            self.debug.update(cx, |d, cx| d.stop(cx));
+        }
+        {
+            let mut d = self.debug.as_mut(cx);
+            d.last = Some(cfg.clone());
+            d.last_attach = None;
+        }
+        let url = cfg.target.trim().to_string();
+        let browser = cfg.interpreter.clone().unwrap_or_default();
+        let args = brisk_dap::cdp::launch_args(&url, &browser, &self.root);
+        let name = cfg.name.clone();
+        self.bottom = Some(BottomTool::Debug);
+        self.status = format!("Debugging '{name}' in the browser");
+        let root = self.root.clone();
+        self.debug.update(cx, |d, cx| {
+            d.cwd = root;
+            d.start(Adapter::Browser, None, name, format!("Opening {url}"), ("launch", args), Then::Debug(cfg), cx);
         });
         cx.notify();
     }
@@ -272,7 +304,7 @@ impl Workspace {
         self.status = format!("Attaching to process {pid}");
         let intro = format!("Attaching to {label}");
         let req = ("attach", brisk_dap::attach_args(pid, true));
-        self.debug.update(cx, |d, cx| d.start(python, None, format!("pid {pid}"), intro, req, Then::Attach(pid, label), cx));
+        self.debug.update(cx, |d, cx| d.start(Adapter::Python(python), None, format!("pid {pid}"), intro, req, Then::Attach(pid, label), cx));
         cx.notify();
     }
 
@@ -356,7 +388,7 @@ impl DebugModel {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start(
         &mut self,
-        python: PathBuf,
+        adapter: Adapter,
         remote: Option<SshInterpreter>,
         name: String,
         intro: impl Into<String>,
@@ -386,16 +418,13 @@ impl DebugModel {
                     let task = cx.background_executor().spawn(async move { start_remote(&root, &r) });
                     Ok(task.await)
                 }
-                None => {
-                    let adapter = cx
-                        .background_executor()
-                        .spawn({
-                            let python = python.clone();
-                            async move { brisk_dap::adapter_command(&python) }
-                        })
-                        .await;
-                    adapter.map(|a| Client::start(&a.program, &a.args, &root, &[]).map_err(|e| format!("cannot start debugpy: {e}")))
-                }
+                None => match adapter.clone() {
+                    Adapter::Browser => Ok(brisk_dap::cdp::start().map_err(|e| format!("cannot start the browser debugger: {e}"))),
+                    Adapter::Python(python) => {
+                        let adapter = cx.background_executor().spawn(async move { brisk_dap::adapter_command(&python) }).await;
+                        adapter.map(|a| Client::start(&a.program, &a.args, &root, &[]).map_err(|e| format!("cannot start debugpy: {e}")))
+                    }
+                },
             };
             let _ = this.update(cx, |this, cx| {
                 if this.gen != gen {
@@ -409,6 +438,7 @@ impl DebugModel {
                 match started {
                     Err(missing) => {
                         this.info(missing.to_string());
+                        let Adapter::Python(python) = adapter else { return };
                         cx.emit(DebugEvent::OfferDebugpy(missing.to_string(), python, Box::new(then)));
                     }
                     Ok(Err(e)) => {
@@ -452,7 +482,7 @@ impl DebugModel {
             };
             if let Some(e) = err {
                 let _ = this.update(cx, |this, cx| {
-                    this.info(format!("debugpy did not start: {e}"));
+                    this.info(format!("The debugger did not start: {e}"));
                     cx.notify();
                 });
                 return;

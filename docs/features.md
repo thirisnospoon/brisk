@@ -502,6 +502,15 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Breakpoints move with edits and persist between sessions. A hollow circle means the debugger cannot stop on that line.
 - Limitations: debugpy cannot find an exception class declared in the script being run. Compound configurations cannot be debugged; the message suggests debugging the configurations one by one.
 
+### Debugging in the browser
+
+- A JavaScript Debug configuration (Run > Edit Configurations > + JavaScript Debug) debugs a page in Chrome or Edge, as PyCharm's does: URL is the page (usually the dev server's, `http://localhost:5173`), Browser is empty for Chrome, else Edge, or the path of another Chromium browser. Run and Debug both start it. The dev server is started separately, by hand or as the configuration's Before launch step.
+- The browser starts with its own temporary profile (removed afterwards), next to the one you use, with its DevTools port open to Brisk only. Nothing is downloaded.
+- Breakpoints set in the editor work in the original files: Vite's and webpack's source maps (inline or as `.map` files) take them to the code the browser runs, also for code that runs while the page loads. Files the server serves as they are (`/src/main.js`) need no map.
+- When stopped, the Debug window shows the frames at their original files and lines, the scopes (Locals, Closure, Block, Globals) with objects and arrays expandable, and Evaluate and Watches run in the selected frame. `F8`, `F7`, `Shift+F8`, `F9` and Pause work as for Python; conditional breakpoints too. The exception breakpoints pause on uncaught exceptions, or on every one when raised exceptions are on.
+- `console.log` and errors from the page appear in the Debug console. Closing the browser ends the session; Stop closes the browser.
+- Not yet: attaching to a browser that is already running, Node.js debugging and Set Value.
+
 ## Testing
 
 ### pytest

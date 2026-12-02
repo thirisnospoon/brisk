@@ -135,6 +135,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
         let f = PathBuf::from(f);
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.dataview_smoke(f, window, cx));
     }
+    if let Ok(spec) = std::env::var("BRISK_SMOKE_BROWSER_DEBUG") {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.browser_debug_smoke(spec, window, cx));
+    }
     if let Some(f) = std::env::var_os("BRISK_SMOKE_DEBUG") {
         let f = PathBuf::from(f);
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.debug_smoke(f, window, cx));

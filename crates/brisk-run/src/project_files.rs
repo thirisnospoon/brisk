@@ -49,6 +49,7 @@ pub fn idea_type(kind: RunKind) -> (&'static str, &'static str) {
         RunKind::DjangoTests => ("DjangoTestsConfigurationType", "Django tests"),
         RunKind::Npm => ("js.build_tools.npm", ""),
         RunKind::Node => ("NodeJSConfigurationType", ""),
+        RunKind::JsDebug => ("JavascriptDebugType", ""),
     }
 }
 
@@ -77,6 +78,10 @@ pub fn to_xml(root: &Path, c: &RunConfig, kind_of: &dyn Fn(&str) -> Option<RunKi
         }
         body.push("<method v=\"2\" />".into());
         return wrap(&attrs, &body);
+    }
+    if c.kind == RunKind::JsDebug {
+        body.push("<method v=\"2\" />".into());
+        return wrap(&format!("{attrs} uri=\"{}\"", esc(&c.target)), &body);
     }
     if c.kind.is_node() {
         node_body(c, &mut body);
@@ -164,7 +169,7 @@ pub fn to_xml(root: &Path, c: &RunConfig, kind_of: &dyn Fn(&str) -> Option<RunKi
             body.push(opt("TARGET", &c.parameters));
             body.push(opt("USE_OPTIONS", "false"));
         }
-        RunKind::Compound | RunKind::Npm | RunKind::Node => {}
+        RunKind::Compound | RunKind::Npm | RunKind::Node | RunKind::JsDebug => {}
     }
     let steps: Vec<String> = crate::compound_names(&c.before_run)
         .into_iter()

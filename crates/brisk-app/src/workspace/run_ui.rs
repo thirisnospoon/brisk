@@ -233,6 +233,11 @@ impl Workspace {
             self.run_compound(&cfg, window, cx);
             return;
         }
+        if cfg.kind == RunKind::JsDebug {
+            // A JavaScript Debug configuration only debugs (as in PyCharm, Run starts it too).
+            self.start_debug(cfg, window, cx);
+            return;
+        }
         if self.ask_stop_running(&cfg, cx) {
             return;
         }
