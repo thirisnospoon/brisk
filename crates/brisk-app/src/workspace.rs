@@ -26,6 +26,7 @@ mod keymap_ui;
 mod packages_ui;
 mod services_ui;
 mod ssh_ui;
+mod text_index_ui;
 mod todo_ui;
 mod web_ui;
 pub(crate) use git_ui::fmt_time;
@@ -415,6 +416,7 @@ pub struct Workspace {
     nav: lsp_ui::Nav,
     places: places_ui::Places,
     symbols: project_ui::Symbols,
+    text_index: text_index_ui::TextIndex,
     /// The open context menu.
     menu: Option<menu_ui::ContextMenu>,
     /// The file operation waiting for a name or a confirmation.
@@ -682,6 +684,7 @@ impl Workspace {
             nav: lsp_ui::Nav::default(),
             places: places_ui::Places::default(),
             symbols: project_ui::Symbols::default(),
+            text_index: Default::default(),
             menu: None,
             file_op: None,
             project_pending: None,
@@ -858,6 +861,7 @@ impl Workspace {
         self.pyproject_saved(&saved_paths, cx);
         self.web_files_saved(&saved_paths, cx);
         self.disk_files_saved(&saved_paths, cx);
+        self.text_files_saved(&saved_paths);
         self.todo_files_saved(saved_paths, cx);
         if saved > 0 {
             self.persist_bookmarks(cx);

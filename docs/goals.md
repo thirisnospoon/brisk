@@ -55,9 +55,9 @@ These exist to keep the IDE light.
 
 | Component | Purpose | Status |
 |---|---|---|
-| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | An in-memory tree-sitter index of project classes, functions and module-level names. The persistent index is planned. |
+| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | Done for the project: a memory-mapped index of classes, functions and module-level names in Brisk's cache folder, read back on open and updated for changed files only. Site-packages signatures are planned. |
 | Language server manager | Lazy start, idle shutdown, memory limits | Done in `brisk_lsp::manager` for ty, TypeScript and Biome; other servers (Volar, ESLint) plug into the same API. |
-| Trigram index | Instant Find in Files in a monorepo | Planned. Find in Files is a parallel scan today. |
+| Trigram index | Instant Find in Files in a monorepo | Done: Find in Files reads only the files the index allows, and falls back to the parallel scan for queries it cannot narrow. |
 | Python environment detection | Read `pyvenv.cfg`, `uv.lock`, `poetry.lock` and conda without starting Python; cache `sys.path` | `pyvenv.cfg` and conda are read directly. The rest is planned. |
 | Test discovery from the index | Run marks next to `test_*` at once, without `pytest --collect-only` | Done: run marks are computed from the file itself, without running pytest. |
 | Local History | Deduplication and compression | Revisions are stored gzip-compressed. Deduplication is planned. |
@@ -118,7 +118,8 @@ Everything that could grow without bound is capped:
 | Commit window | draws up to 1,000 files per group, the rest as "… N more files not shown" (selection and commit still cover all) |
 | Git log, file history, database query result | 3,000 commits, 500 commits, 500 rows |
 | Closed tabs, recent files, recent projects | 30, 50, 20 |
-| Symbol index | files over 2 MB are skipped; after a change on disk only files with a different size or modification time are reread |
+| Symbol index | files over 2 MB are skipped, Python files over 256 KB are read by lines instead of parsed; after a change on disk only files with a different size or modification time are reread |
+| Trigram index | files over 10 MB and binary files are left out, as Find in Files skips them |
 
 ## Child processes
 
@@ -140,7 +141,7 @@ A panic on any thread is appended to `crash.log` in the settings folder (`%APPDA
 | # | Stage | Scope | Status |
 |---|---|---|---|
 | 1 | Skeleton | Window, tool windows, project tree, editor with highlighting, PyCharm keymap, Search Everywhere over files, terminal | Done |
-| 2 | Python | Symbol index, ty, ruff, environments, run configurations, debugpy, pytest | Done, except the persistent index |
+| 2 | Python | Symbol index, ty, ruff, environments, run configurations, debugpy, pytest | Done |
 | 3 | Git | Commit, branches, log graph, diff, merge, blame, shelve | Done, except shelve (stash is available) |
 | 4 | Frontend | tsgo, biome, own CSS / HTML / Tailwind support | Planned |
 | 5 | Services | Docker, databases | Databases done, Docker planned |

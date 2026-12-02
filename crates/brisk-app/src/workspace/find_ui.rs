@@ -198,7 +198,12 @@ impl Workspace {
             return;
         }
         self.save_all(cx); // search what the user sees
-                           // Ctrl+Shift+F searches the project; Find in Directory sets its folder after this.
+                           // Files changed by other programs reach the index in the background; the search runs
+                           // again when they change what it finds.
+        if !self.find.open {
+            self.ensure_text_index(true, cx);
+        }
+        // Ctrl+Shift+F searches the project; Find in Directory sets its folder after this.
         if !self.find.open {
             self.find.dir = None;
         }
@@ -253,6 +258,7 @@ impl Workspace {
             }),
             None => files,
         };
+        let narrow = self.find_narrow(cx);
         let timer = cx.background_executor().timer(Duration::from_millis(90));
         let bg = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
@@ -275,7 +281,12 @@ impl Workspace {
             };
             let started = Instant::now();
             let (f2, c2) = (files.clone(), cancel.clone());
-            let res = bg.spawn(async move { brisk_search::search(&f2.root, &f2.files, &q, LIMIT, &c2) }).await;
+            let res = bg
+                .spawn(async move {
+                    // The trigram index narrows the files to read; the results are the scan's.
+                    narrow.and_then(|n| n.search(&f2, &opts, &q, LIMIT, &c2)).unwrap_or_else(|| brisk_search::search(&f2.root, &f2.files, &q, LIMIT, &c2))
+                })
+                .await;
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
