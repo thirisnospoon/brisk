@@ -52,7 +52,7 @@ impl Workspace {
             };
             use crate::workspace::lsp_ui::TyState;
             wait(&this, cx, &|this, _| this.lsp.state != TyState::Unknown && this.lsp.state != TyState::Starting).await;
-            let ty = this.update(cx, |this, _| this.lsp.ty.is_some()).unwrap_or(false);
+            let ty = this.update(cx, |this, _| this.lsp.ty().is_some()).unwrap_or(false);
             eprintln!("smoke-scope: ty {ty}");
 
             // Collapse All / Expand All (Ctrl+Shift+- / Ctrl+Shift+=).

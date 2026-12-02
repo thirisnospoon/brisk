@@ -2,18 +2,17 @@
 //! the project's `node_modules` or Brisk's own download. Without either, a balloon offers
 //! the download (about 10 MB); declining keeps Brisk's own JS / TS support.
 
-use super::lsp_ui::TyState;
+use super::lsp_ui::{TyState, TS};
 use super::Workspace;
 use crate::theme::{ui_px, Theme};
+use brisk_lsp::manager::Policy;
 use brisk_lsp::{typescript, Ty};
 use gpui::prelude::*;
 use gpui::{div, px, Context};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 pub(super) struct TsLsp {
-    pub server: Option<Arc<Ty>>,
     pub state: TyState,
     /// Buffer version the server last saw for each open file.
     pub synced: HashMap<PathBuf, u64>,
@@ -28,7 +27,7 @@ pub(super) struct TsLsp {
 
 impl Default for TsLsp {
     fn default() -> Self {
-        TsLsp { server: None, state: TyState::Unknown, synced: HashMap::new(), offer: false, declined: false, downloading: false, last: false }
+        TsLsp { state: TyState::Unknown, synced: HashMap::new(), offer: false, declined: false, downloading: false, last: false }
     }
 }
 
@@ -43,9 +42,9 @@ pub(super) fn is_ts_path(path: &Path) -> bool {
 impl Workspace {
     /// Start the server once a JS / TS file needs it. Cheap to call often.
     pub(super) fn ensure_ts(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = &self.lsp.ts.server {
-            if !s.is_alive() {
-                self.lsp.ts.server = None;
+        if self.lsp.ts.state == TyState::Ready {
+            if self.lsp.servers.get(TS).is_none() {
+                self.lsp.servers.remove(TS);
                 self.lsp.ts.synced.clear();
                 self.lsp.ts.state = TyState::Failed("TypeScript exited".into());
                 self.status = "TypeScript language server exited; reopen the project to restart it".into();
@@ -71,8 +70,10 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 match res {
                     Ok(s) => {
-                        this.lsp.ts.server = Some(Arc::new(s));
+                        this.lsp.servers.insert(TS, s, Policy::for_server(TS));
+                        this.lsp.ts.synced.clear();
                         this.lsp.ts.state = TyState::Ready;
+                        this.sweep_servers(cx);
                         this.relint_all(cx);
                     }
                     Err(e) => {

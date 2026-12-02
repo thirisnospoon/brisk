@@ -696,7 +696,7 @@ impl Workspace {
             wait(cx, 1500).await;
             let at = this.update(cx, |t, cx| (at_file(t, cx), t.status.clone())).ok();
             check(at.as_ref().is_some_and(|a| a.0.as_ref().is_some_and(|f| f.0 == "a.py" && f.1 == 0)), "py: Ctrl+B on pyfunc", &at);
-            let ts_alive = this.update(cx, |t, _| (t.lsp.ts.state.clone(), t.lsp.ts.server.as_ref().map(|s| s.is_alive()))).ok();
+            let ts_alive = this.update(cx, |t, _| (t.lsp.ts.state.clone(), t.lsp.servers.get(super::super::lsp_ui::TS).map(|s| s.is_alive()))).ok();
             check(ts_alive.as_ref().is_some_and(|s| s.0 == TyState::Ready && s.1 == Some(true)), "ts: server still alive at the end", &ts_alive);
 
             let n = FAILS.load(Ordering::SeqCst);
