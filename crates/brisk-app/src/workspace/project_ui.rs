@@ -1,19 +1,17 @@
 //! Projects, as in PyCharm's project widget: New Project…, Open…, recent projects, opening in
-//! this window or a new one. Also the Classes and Symbols tabs of Search Everywhere, backed by a
-//! tree-sitter index of the project's Python files.
+//! this window or a new one. Also the Classes and Symbols tabs of Search Everywhere, backed by
+//! the persistent symbol index of `brisk-index`.
 
 use super::lsp_ui::NavPos;
 use super::{PopupItem, PopupKind, Target, Workspace};
 use brisk_project::FileList;
-use brisk_syntax::{Lang, OutlineKind, SyntaxTree};
+use brisk_syntax::OutlineKind;
 use gpui::{Context, Window};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const RECENT_FILE: &str = "recentProjects.json";
 const RECENT_LIMIT: usize = 20;
-/// Files bigger than this are skipped by the symbol index (generated code, data dumps).
-const MAX_INDEXED_FILE: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub(super) enum ProjectCmd {
@@ -62,23 +60,6 @@ fn folder_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
-/// One symbol of a file. Symbols with the same container share its string, and top-level
-/// ones share one empty string.
-pub(super) struct Sym {
-    name: Arc<str>,
-    kind: OutlineKind,
-    /// Enclosing classes/functions, dotted.
-    container: Arc<str>,
-    line: u32,
-    col: u32,
-}
-
-/// Symbols of one file with the size and mtime they were read at.
-pub(super) struct FileSyms {
-    stamp: (u64, Option<std::time::SystemTime>),
-    syms: Box<[Sym]>,
-}
-
 /// A symbol with the index of its file in the file list.
 #[derive(Clone, Copy)]
 pub(super) struct SymRef<'a> {
@@ -90,137 +71,56 @@ pub(super) struct SymRef<'a> {
     pub col: usize,
 }
 
-/// The symbol index: each file's symbols (shared with the cache, not copied), in file-list
-/// order, which is path order.
-#[derive(Default)]
-pub(super) struct SymIndex {
-    files: Vec<(u32, Arc<FileSyms>)>,
-}
+/// The symbol index ([`brisk_index::SymbolIndex`]): read back from Brisk's cache when the
+/// project opens, then built again over the project's files (parsing only what changed) and
+/// saved. Its files are those of `Symbols::files`, in the same order.
+pub(super) struct SymIndex(brisk_index::SymbolIndex);
 
 impl SymIndex {
     #[cfg(feature = "smoke")]
     pub fn len(&self) -> usize {
-        self.files.iter().map(|f| f.1.syms.len()).sum()
+        self.0.len()
     }
 
-    fn get(&self, slot: u32, i: u32) -> SymRef<'_> {
-        let (file, syms) = &self.files[slot as usize];
-        let s = &syms.syms[i as usize];
-        SymRef { name: &s.name, kind: s.kind, container: &s.container, file: *file as usize, line: s.line as usize, col: s.col as usize }
+    fn get(&self, id: u32) -> SymRef<'_> {
+        let s = self.0.get(id);
+        SymRef { name: s.name, kind: s.kind.outline(), container: s.container, file: s.file as usize, line: s.line as usize, col: s.col as usize }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = SymRef<'_>> {
-        self.files.iter().enumerate().flat_map(move |(slot, (_, f))| (0..f.syms.len()).map(move |i| self.get(slot as u32, i as u32)))
+        (0..self.0.len() as u32).map(move |i| self.get(i))
     }
 }
 
-/// A search hit: score, slot in `SymIndex::files`, symbol in that file.
-type Hit = (i32, u32, u32);
+/// A search hit: score and symbol.
+type Hit = (i32, u32);
 
 /// The last search's hits, for narrowing when the next query extends it.
 struct LastHits {
     list: std::sync::Weak<SymIndex>,
     query: String,
     classes_only: bool,
-    hits: Vec<(u32, u32)>,
+    hits: Vec<u32>,
 }
-
-/// Per-file symbols of the last index by relative path. A rescan (after any change in an
-/// expanded folder, a save, a `__pycache__` write) re-parses only files whose size or mtime
-/// changed instead of the whole project, which took minutes of one core on a 24k-file tree.
-pub(super) type SymCache = std::collections::HashMap<String, Arc<FileSyms>>;
 
 #[derive(Default)]
 pub(super) struct Symbols {
     pub list: Option<Arc<SymIndex>>,
+    /// The files `list` was built over (the file list it saved, until the project has been
+    /// walked).
     pub files: Option<Arc<FileList>>,
-    pub cache: Arc<SymCache>,
     pub building: bool,
     /// A file was saved since the index was built.
     pub stale: bool,
+    /// The saved index was looked for (it is read once, when the project opens).
+    read_saved: bool,
+    /// `list` came from the saved index and has not been checked against the files yet.
+    saved: bool,
     last: std::cell::RefCell<Option<LastHits>>,
 }
 
-fn empty_str() -> Arc<str> {
-    static EMPTY: std::sync::OnceLock<Arc<str>> = std::sync::OnceLock::new();
-    EMPTY.get_or_init(|| "".into()).clone()
-}
-
-fn file_symbols(path: &Path) -> Vec<Sym> {
-    let mut out = Vec::new();
-    let Some(lang) = Lang::from_path(path).filter(|l| *l == Lang::Python || l.is_js()) else { return out };
-    let Some(text) = brisk_search::read_text(path) else { return out };
-    let mut tree = SyntaxTree::new(lang);
-    tree.parse(&text);
-    let col = |byte: usize| {
-        let line_start = text[..byte].rfind('\n').map(|n| n + 1).unwrap_or(0);
-        text[line_start..byte].chars().count() as u32
-    };
-    // `containers[k]`: the first k names of `stack`, dotted, made once per container.
-    let mut stack: Vec<Arc<str>> = Vec::new();
-    let mut containers: Vec<Arc<str>> = vec![empty_str()];
-    for o in tree.outline(&text) {
-        stack.truncate(o.depth);
-        containers.truncate(stack.len() + 1);
-        let name: Arc<str> = o.name.as_str().into();
-        let container = containers[stack.len()].clone();
-        out.push(Sym { name: name.clone(), kind: o.kind, container: container.clone(), line: o.line as u32, col: col(o.byte) });
-        containers.push(if container.is_empty() { name.clone() } else { format!("{container}.{name}").into() });
-        stack.push(name);
-    }
-    for o in tree.module_variables(&text) {
-        out.push(Sym { name: o.name.as_str().into(), kind: o.kind, container: empty_str(), line: o.line as u32, col: col(o.byte) });
-    }
-    out
-}
-
-/// Files with symbols: Python, and JS / TS except minified bundles and declaration files.
-fn indexed(rel: &str) -> bool {
-    let ext = rel.rsplit_once('.').map_or("", |(_, e)| e);
-    match ext {
-        "py" | "pyi" => true,
-        "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" => !(rel.ends_with(".min.js") || rel.ends_with(".d.ts") || rel.ends_with(".bundle.js")),
-        _ => false,
-    }
-}
-
-fn index(files: &FileList, old: &SymCache) -> (SymIndex, SymCache) {
-    let py: Vec<usize> = (0..files.files.len()).filter(|&i| indexed(&files.files[i])).collect();
-    // Files are parsed on several threads, each taking the next file from a shared counter.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let read = || {
-        let mut out = Vec::new();
-        loop {
-            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let Some(&i) = py.get(k) else { break };
-            let rel = &files.files[i];
-            let path = files.abs(i);
-            let Ok(meta) = std::fs::metadata(&path) else { continue };
-            if meta.len() > MAX_INDEXED_FILE {
-                continue;
-            }
-            let stamp = (meta.len(), meta.modified().ok());
-            let entry = match old.get(rel) {
-                Some(e) if e.stamp == stamp && stamp.1.is_some() => e.clone(),
-                _ => Arc::new(FileSyms { stamp, syms: file_symbols(&path).into_boxed_slice() }),
-            };
-            out.push((i as u32, entry));
-        }
-        out
-    };
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 8).min(py.len() / 32 + 1);
-    let mut parts: Vec<(u32, Arc<FileSyms>)> = if threads == 1 {
-        read()
-    } else {
-        std::thread::scope(|s| {
-            let handles: Vec<_> = (0..threads).map(|_| s.spawn(read)).collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-        })
-    };
-    parts.sort_unstable_by_key(|p| p.0);
-    let cache: SymCache = parts.iter().map(|(i, e)| (files.files[*i as usize].clone(), e.clone())).collect();
-    parts.retain(|p| !p.1.syms.is_empty());
-    (SymIndex { files: parts }, cache)
+fn saved_index(root: &Path) -> PathBuf {
+    brisk_index::cache_file(&brisk_index::cache_dir(), root, "symbols")
 }
 
 /// A query for [`name_score`], lowercased once instead of per name.
@@ -307,7 +207,7 @@ fn name_score_slow(name: &str, q: &NameQuery) -> Option<i32> {
 
 /// The best `k` hits, best first; equal scores in path order, then file order.
 fn top(hits: &mut Vec<Hit>, k: usize) {
-    let cmp = |a: &Hit, b: &Hit| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2));
+    let cmp = |a: &Hit, b: &Hit| b.0.cmp(&a.0).then(a.1.cmp(&b.1));
     if k == 0 {
         hits.clear();
         return;
@@ -320,30 +220,74 @@ fn top(hits: &mut Vec<Hit>, k: usize) {
 }
 
 impl Workspace {
-    /// Builds the symbol index in the background when it is missing or a file was saved.
+    /// The symbol index, in the background: first the one saved when the project was last
+    /// open (Search Everywhere works with it at once, also before the project has been
+    /// walked), then one built over the project's files, again when a file was saved. A build
+    /// parses only the files whose size or modification time changed, and is saved for the
+    /// next open when it differs from the last one.
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
         let s = &mut self.symbols;
-        if s.building || (s.list.is_some() && !s.stale) {
+        if s.building || (s.list.is_some() && !s.stale && !s.saved) {
+            return;
+        }
+        let file = saved_index(&self.root);
+        if !s.read_saved && s.list.is_none() {
+            s.read_saved = true;
+            s.building = true;
+            let task = cx.background_executor().spawn(async move { brisk_index::SymbolIndex::load(&file) });
+            let root = self.root.clone();
+            cx.spawn(async move |this, cx| {
+                let saved = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.symbols.building = false;
+                    if let Some(idx) = saved {
+                        let files = Arc::new(idx.file_list(&root));
+                        this.symbols.list = Some(Arc::new(SymIndex(idx)));
+                        this.symbols.files = Some(files.clone());
+                        this.symbols.saved = true;
+                        // Go to File too, until the walk of the project replaces the list.
+                        if this.files.is_none() {
+                            this.files = Some(files);
+                        }
+                        this.refresh_popup();
+                        cx.notify();
+                    }
+                    this.ensure_symbols(cx);
+                });
+            })
+            .detach();
             return;
         }
         let Some(files) = self.files.clone() else { return };
+        // The saved index's own file list is not the walk of the project: wait for the walk.
+        if s.saved && s.files.as_ref().is_some_and(|f| Arc::ptr_eq(f, &files)) {
+            return;
+        }
         s.building = true;
         s.stale = false;
+        s.saved = false;
         let for_task = files.clone();
-        let old = s.cache.clone();
-        let task = cx.background_executor().spawn(async move { index(&for_task, &old) });
+        let old = s.list.clone();
+        let task = cx.background_executor().spawn(async move {
+            let idx = brisk_index::SymbolIndex::build(&for_task, old.as_ref().map(|o| &o.0));
+            let changed = old.as_ref().is_none_or(|o| !o.0.same_content(&idx));
+            (idx, changed)
+        });
         cx.spawn(async move |this, cx| {
-            let (list, cache) = task.await;
+            let (idx, changed) = task.await;
+            let list = Arc::new(SymIndex(idx));
             let _ = this.update(cx, |this, cx| {
                 this.symbols.building = false;
-                this.symbols.list = Some(Arc::new(list));
-                this.symbols.cache = Arc::new(cache);
+                this.symbols.list = Some(list.clone());
                 this.symbols.files = Some(files);
                 // Saved while building: catch up (cheap, only changed files are parsed).
                 this.ensure_symbols(cx);
                 this.refresh_popup();
                 cx.notify();
             });
+            if changed {
+                let _ = cx.background_executor().spawn(async move { list.0.save(&file) }).await;
+            }
         })
         .detach();
     }
@@ -363,7 +307,7 @@ impl Workspace {
     pub(super) fn symbol_items_all(&self, q: &str, classes: usize, others: usize) -> (Vec<PopupItem>, Vec<PopupItem>) {
         let mut hits = self.symbol_hits(q, false);
         let Some(list) = &self.symbols.list else { return Default::default() };
-        let is_class = |h: &Hit| list.get(h.1, h.2).kind == OutlineKind::Class;
+        let is_class = |h: &Hit| list.0.kind(h.1) == brisk_index::SymKind::Class;
         let mut c: Vec<Hit> = hits.iter().copied().filter(is_class).collect();
         top(&mut c, classes);
         top(&mut hits, others);
@@ -386,14 +330,15 @@ impl Workspace {
             _ => (None, q),
         };
         let (member, outer) = (NameQuery::new(member), outer.map(NameQuery::new));
-        let score = |slot: u32, i: u32| {
-            let s = list.get(slot, i);
-            if classes_only && s.kind != OutlineKind::Class {
+        let idx = &list.0;
+        let score = |i: u32| {
+            if classes_only && idx.kind(i) != brisk_index::SymKind::Class {
                 return None;
             }
-            let own = member.score(s.name)?;
+            // The name first: most symbols fail there, before the rest of them is read.
+            let own = member.score(idx.name(i))?;
             match &outer {
-                Some(o) => Some(own + o.score(s.container.rsplit('.').next().unwrap_or(""))?),
+                Some(o) => Some(own + o.score(idx.get(i).container.rsplit('.').next().unwrap_or(""))?),
                 None => Some(own),
             }
         };
@@ -406,16 +351,10 @@ impl Workspace {
                 && !q.contains('.')
         });
         let hits: Vec<Hit> = match narrow {
-            Some(l) => l.hits.iter().filter_map(|&(slot, i)| Some((score(slot, i)?, slot, i))).collect(),
-            None => list
-                .files
-                .iter()
-                .enumerate()
-                .flat_map(|(slot, (_, f))| (0..f.syms.len() as u32).map(move |i| (slot as u32, i)))
-                .filter_map(|(slot, i)| Some((score(slot, i)?, slot, i)))
-                .collect(),
+            Some(l) => l.hits.iter().filter_map(|&i| Some((score(i)?, i))).collect(),
+            None => (0..idx.len() as u32).filter_map(|i| Some((score(i)?, i))).collect(),
         };
-        *last = Some(LastHits { list: Arc::downgrade(list), query: q.to_string(), classes_only, hits: hits.iter().map(|h| (h.1, h.2)).collect() });
+        *last = Some(LastHits { list: Arc::downgrade(list), query: q.to_string(), classes_only, hits: hits.iter().map(|h| h.1).collect() });
         hits
     }
 
@@ -423,7 +362,7 @@ impl Workspace {
         let (Some(list), Some(files)) = (&self.symbols.list, &self.symbols.files) else { return Vec::new() };
         hits.iter()
             .map(|h| {
-                let s = list.get(h.1, h.2);
+                let s = list.get(h.1);
                 let rel = &files.files[s.file];
                 let detail = if s.container.is_empty() { format!("{rel}:{}", s.line + 1) } else { format!("{} · {rel}:{}", s.container, s.line + 1) };
                 PopupItem { label: s.name.to_string(), detail, hint: String::new(), target: Target::Symbol(files.abs(s.file), s.line, s.col, s.kind) }
@@ -671,26 +610,11 @@ mod tests {
 
     #[test]
     fn top_keeps_the_best_in_order() {
-        let mut hits = vec![(10, 2, 0), (30, 5, 1), (30, 1, 4), (20, 0, 0), (30, 1, 2), (5, 0, 1)];
+        let mut hits = vec![(10, 2), (30, 5), (30, 4), (20, 0), (30, 1), (5, 3)];
         super::top(&mut hits, 3);
-        assert_eq!(hits, vec![(30, 1, 2), (30, 1, 4), (30, 5, 1)]);
-        let mut all = vec![(1, 0, 0), (2, 0, 1)];
+        assert_eq!(hits, vec![(30, 1), (30, 4), (30, 5)]);
+        let mut all = vec![(1, 0), (2, 1)];
         super::top(&mut all, 10);
-        assert_eq!(all, vec![(2, 0, 1), (1, 0, 0)]);
-    }
-
-    #[test]
-    fn file_symbols_share_containers() {
-        let d = std::env::temp_dir().join(format!("brisk-syms-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let f = d.join("m.py");
-        std::fs::write(&f, "X = 1\nclass A:\n    def f(self): pass\n    def g(self): pass\n    class B:\n        def h(self): pass\ndef top(): pass\n")
-            .unwrap();
-        let syms = super::file_symbols(&f);
-        let got: Vec<(&str, &str, u32)> = syms.iter().map(|s| (&*s.name, &*s.container, s.line)).collect();
-        assert_eq!(got, vec![("A", "", 1), ("f", "A", 2), ("g", "A", 3), ("B", "A", 4), ("h", "A.B", 5), ("top", "", 6), ("X", "", 0)]);
-        assert!(std::sync::Arc::ptr_eq(&syms[1].container, &syms[2].container), "one string per container");
-        assert!(std::sync::Arc::ptr_eq(&syms[0].container, &syms[6].container), "one empty string");
-        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(all, vec![(2, 1), (1, 0)]);
     }
 }
