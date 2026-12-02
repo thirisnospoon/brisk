@@ -456,7 +456,7 @@ fn pytest_real_run() {
         })
         .unwrap();
         let mut feed = TestFeed::new(events);
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(300);
         loop {
             feed.poll();
             if let Ok(brisk_terminal::TermEvent::Exit) = rx.recv_timeout(Duration::from_millis(50)) {

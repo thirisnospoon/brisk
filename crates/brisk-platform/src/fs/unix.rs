@@ -17,5 +17,3 @@ pub fn to_trash(p: &Path) -> std::io::Result<()> {
 pub fn same_path(a: &Path, b: &Path) -> bool {
     a == b
 }
-
-pub const PATH_LIST_SEP: &str = ":";
