@@ -254,6 +254,7 @@ impl Drop for Live {
 }
 
 /// How many editors exist (open tabs, previews, scratch ones, any not dropped yet).
+#[cfg(feature = "smoke")]
 pub fn live_editors() -> usize {
     LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
