@@ -580,6 +580,12 @@ Folder: a Git repository whose `origin` is a GitHub repository with open pull re
 
 Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
 
+### `BRISK_SMOKE_TYPING=1|report`
+
+Folder: empty. Set `BRISK_TSC` for the TypeScript part.
+
+Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it. It prints p50 / p95 / max, the split into queue, wait for the frame and the frame itself, frames over 30 ms with their slowest parts, and the slowest parts per frame. GPUI draws on the next vsync, so up to 16.7 ms of each key is spent waiting for it. Exits with code 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over 50 ms; `=report` only prints.
+
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 
 Folder: a copy of a real, medium-sized project. Set `BRISK_TSC` when a file is TS / JS.

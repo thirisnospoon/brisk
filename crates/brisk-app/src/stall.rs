@@ -34,7 +34,7 @@ pub fn enabled() -> bool {
 /// element placed last in the tree. Nothing is recorded, and no probe is added, otherwise.
 pub fn frames_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::smoke::on("BRISK_SMOKE_SCROLL") || crate::smoke::on("BRISK_SMOKE_OPEN"))
+    *ON.get_or_init(|| crate::smoke::on("BRISK_SMOKE_SCROLL") || crate::smoke::on("BRISK_SMOKE_OPEN") || crate::smoke::on("BRISK_SMOKE_TYPING"))
 }
 
 /// The next frame is timed from `t` (an action before the render, e.g. opening a file), not
@@ -53,11 +53,81 @@ static FRAME_START: Mutex<Option<Instant>> = Mutex::new(None);
 static FRAMES: Mutex<Vec<f32>> = Mutex::new(Vec::new());
 
 pub fn frame_begin() {
+    if frames_enabled() {
+        if let Ok(mut r) = RENDER_BEGIN.lock() {
+            *r = Some(Instant::now());
+        }
+        if let Ok(mut f) = FRAME_SPANS.lock() {
+            f.clear();
+        }
+    }
     if frames_enabled() && !PINNED.load(Ordering::Relaxed) {
         if let Ok(mut s) = FRAME_START.lock() {
             *s = Some(Instant::now());
         }
     }
+}
+
+/// Key-to-frame timing for `BRISK_SMOKE_TYPING`: when a key was sent and the buffer version
+/// before it; an editor drawing a newer version marks the frame, whose probe paint records
+/// the time since the key.
+static KEY: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+static KEY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static KEYS: Mutex<Vec<f32>> = Mutex::new(Vec::new());
+/// When the editor got the key, and when the frame that showed it began to render.
+static KEY_HANDLED: Mutex<Option<Instant>> = Mutex::new(None);
+static RENDER_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
+/// Per key: (posted -> handled, handled -> frame start, frame start -> painted), ms.
+static KEY_PARTS: Mutex<Vec<(f32, f32, f32)>> = Mutex::new(Vec::new());
+/// The spans of the frame being drawn, and frames over [`SLOW_FRAME_MS`] with theirs.
+static FRAME_SPANS: Mutex<Vec<(&'static str, f32)>> = Mutex::new(Vec::new());
+static SLOW: Mutex<Vec<(f32, String)>> = Mutex::new(Vec::new());
+const SLOW_FRAME_MS: f32 = 30.0;
+
+/// A key is about to be sent to an editor whose buffer is at `version`.
+#[cfg(feature = "smoke")]
+pub fn key_sent(t: Instant, version: u64) {
+    if let Ok(mut k) = KEY.lock() {
+        *k = Some((t, version));
+    }
+    KEY_SHOWN.store(false, Ordering::Relaxed);
+    if let Ok(mut h) = KEY_HANDLED.lock() {
+        *h = None;
+    }
+}
+
+/// The editor is handling typed text (the first call after [`key_sent`] counts).
+pub fn key_handled() {
+    if frames_enabled() && KEY.lock().ok().is_some_and(|k| k.is_some()) {
+        if let Ok(mut h) = KEY_HANDLED.lock() {
+            h.get_or_insert_with(Instant::now);
+        }
+    }
+}
+
+/// Per key (posted -> handled, handled -> frame start, frame start -> painted), ms.
+#[cfg(feature = "smoke")]
+pub fn take_key_parts() -> Vec<(f32, f32, f32)> {
+    KEY_PARTS.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
+}
+
+/// Frames over 30 ms since the last call: (ms, their biggest spans).
+#[cfg(feature = "smoke")]
+pub fn take_slow() -> Vec<(f32, String)> {
+    SLOW.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
+}
+
+/// An editor is being drawn at `version` (cheap when no smoke is timing frames).
+pub fn editor_drawn(version: u64) {
+    if frames_enabled() && KEY.lock().ok().and_then(|k| *k).is_some_and(|(_, v)| version > v) {
+        KEY_SHOWN.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Key-to-frame times (ms) recorded since the last call.
+#[cfg(feature = "smoke")]
+pub fn take_keys() -> Vec<f32> {
+    KEYS.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
 }
 
 /// The probe: an empty canvas whose paint closes the frame started by [`frame_begin`].
@@ -68,6 +138,32 @@ pub fn frame_probe() -> Option<gpui::AnyElement> {
             |_, _, _| (),
             |_, _, _, _| {
                 PINNED.store(false, Ordering::Relaxed);
+                let render = RENDER_BEGIN.lock().ok().and_then(|r| *r);
+                if let Some(r) = render {
+                    let ms = r.elapsed().as_secs_f32() * 1000.0;
+                    if ms > SLOW_FRAME_MS {
+                        let mut parts = FRAME_SPANS.lock().map(|f| f.clone()).unwrap_or_default();
+                        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+                        let top: Vec<String> = parts.iter().take(5).map(|(n, ms)| format!("{n} {ms:.1}")).collect();
+                        if let Ok(mut s) = SLOW.lock() {
+                            s.push((ms, top.join(", ")));
+                        }
+                    }
+                }
+                if KEY_SHOWN.swap(false, Ordering::Relaxed) {
+                    if let Some((t, _)) = KEY.lock().ok().and_then(|mut k| k.take()) {
+                        let ms = |a: Instant, b: Instant| b.saturating_duration_since(a).as_secs_f32() * 1000.0;
+                        let now = Instant::now();
+                        if let Ok(mut f) = KEYS.lock() {
+                            f.push(ms(t, now));
+                        }
+                        let handled = KEY_HANDLED.lock().ok().and_then(|mut h| h.take()).unwrap_or(t);
+                        let render = render.unwrap_or(handled);
+                        if let Ok(mut p) = KEY_PARTS.lock() {
+                            p.push((ms(t, handled), ms(handled, render), ms(render, now)));
+                        }
+                    }
+                }
                 if let Some(t) = FRAME_START.lock().ok().and_then(|mut s| s.take()) {
                     if let Ok(mut f) = FRAMES.lock() {
                         f.push(t.elapsed().as_secs_f32() * 1000.0);
@@ -85,6 +181,48 @@ pub fn frame_probe() -> Option<gpui::AnyElement> {
 #[cfg(feature = "smoke")]
 pub fn take_frames() -> Vec<f32> {
     FRAMES.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
+}
+
+/// Time spent in named parts of a frame, for the frame-timing smokes (a no-op otherwise):
+/// `let _s = stall::span("editor.reparse");` adds the time until the guard drops.
+pub struct Span(&'static str, Option<Instant>);
+
+pub fn span(name: &'static str) -> Span {
+    Span(name, frames_enabled().then(Instant::now))
+}
+
+/// name -> (total ms, calls, max ms)
+static SPANS: Mutex<Vec<(&'static str, f32, u32, f32)>> = Mutex::new(Vec::new());
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        let Some(t) = self.1 else { return };
+        let ms = t.elapsed().as_secs_f32() * 1000.0;
+        if let Ok(mut f) = FRAME_SPANS.lock() {
+            match f.iter_mut().find(|e| e.0 == self.0) {
+                Some(e) => e.1 += ms,
+                None => f.push((self.0, ms)),
+            }
+        }
+        if let Ok(mut v) = SPANS.lock() {
+            match v.iter_mut().find(|e| e.0 == self.0) {
+                Some(e) => {
+                    e.1 += ms;
+                    e.2 += 1;
+                    e.3 = e.3.max(ms);
+                }
+                None => v.push((self.0, ms, 1, ms)),
+            }
+        }
+    }
+}
+
+/// The spans since the last call, the most time first.
+#[cfg(feature = "smoke")]
+pub fn take_spans() -> Vec<(&'static str, f32, u32, f32)> {
+    let mut v = SPANS.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1));
+    v
 }
 
 /// What the UI thread is about to do. Cheap; call it before anything that might be slow.

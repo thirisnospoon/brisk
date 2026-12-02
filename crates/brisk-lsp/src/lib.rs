@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +28,10 @@ struct Pushed {
 
 /// A running language server.
 pub struct Client {
-    stdin: Mutex<ChildStdin>,
+    /// Messages for the server: a thread of its own writes them to its stdin, so a server
+    /// that is slow to read (a big didChange while it checks) never blocks the caller, which
+    /// is usually the UI thread.
+    out: Mutex<Option<std::sync::mpsc::Sender<Value>>>,
     pending: Pending,
     next: AtomicI64,
     child: Mutex<Child>,
@@ -88,12 +91,26 @@ impl Client {
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let pid = child.id();
+        let (tx, rx) = std::sync::mpsc::channel::<Value>();
+        let writer_alive = Arc::new(AtomicBool::new(true));
+        {
+            let alive = writer_alive.clone();
+            std::thread::Builder::new().name("lsp-writer".into()).spawn(move || {
+                let mut w = std::io::BufWriter::new(stdin);
+                while let Ok(v) = rx.recv() {
+                    if write_msg(&mut w, &v).is_err() {
+                        alive.store(false, Ordering::SeqCst);
+                        return;
+                    }
+                }
+            })?;
+        }
         let client = Arc::new(Client {
-            stdin: Mutex::new(stdin),
+            out: Mutex::new(Some(tx)),
             pending: Arc::default(),
             next: AtomicI64::new(1),
             child: Mutex::new(child),
-            alive: Arc::new(AtomicBool::new(true)),
+            alive: writer_alive,
             config: Arc::new(Mutex::new(Value::Null)),
             pushed: Arc::default(),
             last_sent: Mutex::new(std::time::Instant::now()),
@@ -176,8 +193,8 @@ impl Client {
 
     fn send(&self, v: Value) {
         *self.last_sent.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
-        let mut w = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
-        if write_msg(&mut *w, &v).is_err() {
+        let sent = self.out.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(v).is_ok());
+        if !sent {
             self.alive.store(false, Ordering::SeqCst);
         }
     }
@@ -243,6 +260,8 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         self.notify("exit", Value::Null);
+        // The writer ends once it has written what was queued.
+        self.out.lock().unwrap_or_else(|e| e.into_inner()).take();
         let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
     }
 }

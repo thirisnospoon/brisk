@@ -2522,7 +2522,7 @@ impl Workspace {
     /// highlighted and scrolled into view as the caret moves (PyCharm's Autoscroll from Source).
     fn render_structure(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let ed = self.active_editor().cloned();
-        let (items, chain) = ed.as_ref().map(|e| e.update(cx, |e, _| e.caret_scope())).unwrap_or_default();
+        let (items, chain) = ed.as_ref().map(|e| e.update(cx, |e, _| e.caret_scope_view())).unwrap_or_default();
         let current = chain.last().copied();
         if current != self.structure_view.follow {
             // A uniform_list keeps the request until its next layout, the first one included.
@@ -2539,7 +2539,7 @@ impl Workspace {
             n,
             cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
                 let ed = this.active_editor().cloned();
-                let (items, chain) = ed.as_ref().map(|e| e.update(cx, |e, _| e.caret_scope())).unwrap_or_default();
+                let (items, chain) = ed.as_ref().map(|e| e.update(cx, |e, _| e.caret_scope_view())).unwrap_or_default();
                 let current = chain.last().copied();
                 range.filter_map(|i| items.get(i).cloned().map(|it| (i, it))).map(|(i, it)| Self::structure_row(i, it, current, ed.clone(), cx)).collect()
             }),
@@ -3404,8 +3404,10 @@ impl Render for Workspace {
         // Text without a size of its own follows the UI scale too.
         window.set_rem_size(gpui::px(16. * crate::theme::ui_scale()));
         crate::stall::frame_begin();
+        let _ws = crate::stall::span("ws.render");
         let viewport = window.viewport_size();
         let (left_tool, bottom_tool) = (self.left, self.bottom);
+        let left_span = crate::stall::span("ws.left");
         let left: Option<gpui::AnyElement> = match self.left {
             Some(LeftTool::Project) => Some(self.render_project(cx).into_any_element()),
             Some(LeftTool::Structure) => Some(self.render_structure(cx).into_any_element()),
@@ -3413,6 +3415,7 @@ impl Render for Workspace {
             Some(LeftTool::Bookmarks) => Some(self.render_bookmarks(cx)),
             None => None,
         };
+        drop(left_span);
         self.splits.view = (f32::from(viewport.width), f32::from(viewport.height));
         let bottom_h = self.bottom.map(|b| self.bottom_height(b)).unwrap_or(240.);
         let (left_w, mut right_w) = (self.left_width(), self.right_width());
@@ -3428,6 +3431,7 @@ impl Render for Workspace {
         } else {
             None
         };
+        let bottom_span = crate::stall::span("ws.bottom");
         let bottom = self.bottom.map(|b| match (b, &self.terminal) {
             (BottomTool::Terminal, Some(t)) => t.clone().into_any_element(),
             (BottomTool::Run, _) if self.runs.panel.is_some() => self.runs.panel.clone().unwrap().into_any_element(),
@@ -3445,6 +3449,7 @@ impl Render for Workspace {
             (BottomTool::Profiler, _) => self.render_profiler(),
             _ => Self::render_placeholder(b.title(), b.stage()),
         });
+        drop(bottom_span);
         let center = self.render_editor_area(cx);
         let islands = crate::theme::islands();
 
