@@ -226,6 +226,8 @@ impl Workspace {
     /// parses only the files whose size or modification time changed, and is saved for the
     /// next open when it differs from the last one.
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
+        // The Find in Files index follows the same file list.
+        self.ensure_text_index(false, cx);
         let s = &mut self.symbols;
         if s.building || (s.list.is_some() && !s.stale && !s.saved) {
             return;
