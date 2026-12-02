@@ -265,6 +265,8 @@ actions! {
     Fetch => "Fetch", "Git";
     ShowLocalHistory => "Show Local History", "Git";
     PutLabel => "Local History: Put Label…", "Git";
+    ViewPullRequests => "View Pull Requests", "Git";
+    CreatePullRequest => "Create Pull Request…", "Git";
     NewScratchFile => "Scratch File", "File";
 
     // Database
@@ -305,6 +307,7 @@ actions! {
     ToggleEndpointsWindow => "Endpoints", "Tool Windows";
     ToggleCoverageWindow => "Coverage", "Tool Windows";
     ToggleProfilerWindow => "Profiler", "Tool Windows";
+    TogglePullRequestsWindow => "Pull Requests", "Tool Windows";
     HideAllToolWindows => "Hide All Tool Windows", "Tool Windows";
     HideActiveToolWindow => "Hide Active Tool Window", "Tool Windows";
     FocusEditor => "Focus Editor", "Tool Windows";

@@ -6,6 +6,7 @@
 mod blame;
 mod branch_ops;
 mod diff;
+pub mod github;
 mod graph;
 mod locate;
 mod log_ops;

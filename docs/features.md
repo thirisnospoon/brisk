@@ -562,6 +562,17 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Show History (VCS Operations, or Git: Show History in the context menu of a file in the tree or editor): the file's commits, following renames, with the selected commit's patch on the right. `Enter`, `Ctrl+D` or double click opens the full diff. With a selection in the editor, Show History for Selection lists only the commits that changed those lines (`git log -L`).
 - Success and error notifications. After operations, open files are reloaded from disk; unsaved edits are left alone.
 
+### GitHub pull requests
+
+- Pull Requests tool window, as in PyCharm. Open it from Git › View Pull Requests, View › Tool Windows, or the stripe button (shown when a remote is on github.com). It works through the GitHub CLI (`gh`), so `gh auth login` is the only sign-in and Brisk stores no token. Without `gh`, the window says how to install it. `BRISK_GH` points to another `gh`.
+- The list on the left shows Open, Merged, Closed or All (the 100 most recently updated). Each row has the number, title, author and last update. `↑/↓` move through it, `Esc` returns to the editor, and ↻ reads it again.
+- On the right is the selected pull request. Its header has the state, the review decision and the branches. Checkout puts its branch in the working tree (`gh pr checkout`), and ↗ opens it on GitHub. It has three tabs:
+  - Overview: the description, then the conversation (comments and reviews with their verdicts) in time order, then the review comment threads with their file and line.
+  - Files: changed files with `+`/`−` counts. The selected file's diff has review comments under the lines they are on; outdated ones come at the end.
+  - Checks: failed first, then running, passed and skipped. A click opens the check's page.
+- New Pull Request (`+` in the header, or Git › Create Pull Request…) comes from the current branch. The title and description come from the last commit and the base is the default branch; Draft is optional. `Ctrl+Enter` creates the pull request and `Esc` cancels. If the branch is not pushed, has unpushed commits or is the base itself, the form says so and stays disabled.
+- Not yet: posting comments or reviews, and merging. Use Open on GitHub for these.
+
 ## Database
 
 - A Database tool window like PyCharm Professional and DataGrip. Open it with the button on the right stripe or Find Action → Database.

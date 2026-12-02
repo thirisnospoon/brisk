@@ -25,6 +25,7 @@ mod git_ui;
 mod js_ui;
 mod keymap_ui;
 mod packages_ui;
+mod pr_ui;
 mod services_ui;
 mod ssh_ui;
 mod text_index_ui;
@@ -116,6 +117,7 @@ pub enum BottomTool {
     Endpoints,
     Coverage,
     Profiler,
+    PullRequests,
 }
 
 impl BottomTool {
@@ -134,6 +136,7 @@ impl BottomTool {
             BottomTool::Endpoints => "Endpoints",
             BottomTool::Coverage => "Coverage",
             BottomTool::Profiler => "Profiler",
+            BottomTool::PullRequests => "Pull Requests",
         }
     }
     fn stage(self) -> &'static str {
@@ -145,7 +148,13 @@ impl BottomTool {
             BottomTool::Git => "",
             BottomTool::Services => "Stage 5: Docker and databases.",
             BottomTool::Find => "",
-            BottomTool::PythonConsole | BottomTool::Packages | BottomTool::Todo | BottomTool::Endpoints | BottomTool::Coverage | BottomTool::Profiler => "",
+            BottomTool::PythonConsole
+            | BottomTool::Packages
+            | BottomTool::Todo
+            | BottomTool::Endpoints
+            | BottomTool::Coverage
+            | BottomTool::Profiler
+            | BottomTool::PullRequests => "",
         }
     }
 }
@@ -481,6 +490,7 @@ pub struct Workspace {
     packages: Option<packages_ui::Packages>,
     /// Created on first open of the TODO window; then kept current on save.
     todo: todo_ui::Todo,
+    pulls: pr_ui::Pulls,
     /// Routes and templates of a Django / FastAPI / Flask project (built on first use).
     web: web_ui::WebState,
     /// Created on first open of the Endpoints window.
@@ -653,6 +663,7 @@ impl Workspace {
         // A project window starts with no plots: the last session's go.
         let _ = std::fs::remove_dir_all(brisk_run::plots::plots_dir(&root));
         // `.git` is looked for on disk; git confirms it in the background.
+        let pulls = pr_ui::Pulls::new(&root, cx);
         let git = brisk_git::Repo::find(&root).map(|repo| git_ui::Git::new(repo, cx));
         let vcs = (git.is_some() || branch.is_some()).then(|| {
             let v = vcs_model::VcsModel::new(branch, cx);
@@ -727,6 +738,7 @@ impl Workspace {
             test_marks: Default::default(),
             packages: None,
             todo: todo_ui::Todo::new(cx),
+            pulls,
             web: Default::default(),
             endpoints: web_ui::Endpoints::new(cx),
             debug_edit: None,
@@ -807,7 +819,8 @@ impl Workspace {
         let git_fields = self.git(cx).map(|g| [g.message.clone(), g.filter.field.clone()]).into_iter().flatten();
         let console = self.pyc.as_ref().map(|p| p.input.clone());
         let packages = self.packages.as_ref().map(|p| p.fields()).into_iter().flatten();
-        git_fields.chain(console).chain(packages).find(|m| m.read(cx).focus_handle(cx).is_focused(window))
+        let pulls = self.pulls.fields(cx);
+        git_fields.chain(console).chain(packages).chain(pulls).find(|m| m.read(cx).focus_handle(cx).is_focused(window))
     }
 
     /// Save All before the window closes. False (stay open) when an editor still has edits
@@ -1248,7 +1261,12 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.python_console_key(e, window, cx) || self.packages_key(e, window, cx) || self.todo_key(e, window, cx) || self.endpoints_key(e, window, cx) {
+        if self.python_console_key(e, window, cx)
+            || self.packages_key(e, window, cx)
+            || self.todo_key(e, window, cx)
+            || self.pr_key(e, window, cx)
+            || self.endpoints_key(e, window, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -1484,6 +1502,9 @@ impl Workspace {
                 }
             },
             A::ToggleTodoWindow => self.toggle_todo_window(window, cx),
+            A::TogglePullRequestsWindow => self.toggle_pull_requests(window, cx),
+            A::ViewPullRequests => self.view_pull_requests(window, cx),
+            A::CreatePullRequest => self.create_pull_request(window, cx),
             A::ToggleEndpointsWindow => self.toggle_endpoints_window(window, cx),
             A::GotoRelated => self.goto_related(window, cx),
             A::GotoTest => self.goto_test(window, cx),
@@ -2319,6 +2340,16 @@ impl Workspace {
             .child(self.stripe_button("st-run", "run", "Run", self.bottom == Some(BottomTool::Run), Action::ToggleRunWindow, cx))
             .child(self.stripe_button("st-terminal", "terminal", "Terminal", self.bottom == Some(BottomTool::Terminal), Action::ToggleTerminalWindow, cx))
             .child(self.stripe_button("st-todo", "todo", "TODO", self.bottom == Some(BottomTool::Todo), Action::ToggleTodoWindow, cx))
+            .when(self.pulls.github, |d| {
+                d.child(self.stripe_button(
+                    "st-pulls",
+                    "pulls",
+                    "Pull Requests",
+                    self.bottom == Some(BottomTool::PullRequests),
+                    Action::TogglePullRequestsWindow,
+                    cx,
+                ))
+            })
             .when(self.web.index.as_ref().is_some_and(|i| !i.routes.is_empty()), |d| {
                 d.child(self.stripe_button(
                     "st-endpoints",
@@ -3404,6 +3435,7 @@ impl Render for Workspace {
             (BottomTool::PythonConsole, _) => self.render_python_console(window, cx),
             (BottomTool::Packages, _) => self.render_python_packages(window, cx),
             (BottomTool::Todo, _) => self.render_todo(),
+            (BottomTool::PullRequests, _) => self.render_pull_requests(),
             (BottomTool::Endpoints, _) => self.render_endpoints(),
             (BottomTool::Coverage, _) => self.render_coverage(),
             (BottomTool::Profiler, _) => self.render_profiler(),
