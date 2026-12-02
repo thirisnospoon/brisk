@@ -42,6 +42,7 @@ mod install_offer_ui;
 mod local_refs;
 mod lsp_ui;
 mod main_menu;
+mod memory_ui;
 mod menu_ui;
 mod places_ui;
 mod plots_ui;
@@ -597,6 +598,8 @@ impl Workspace {
         cx.defer_in(window, |this: &mut Self, _, cx| {
             this.remember_pyproject(cx);
             this.start_interpreter_discovery(cx);
+            // The symbol index saved last time: Search Everywhere works before the walk ends.
+            this.ensure_symbols(cx);
         });
         if std::env::var_os("BRISK_BUDGET").is_some() {
             cx.defer_in(window, |this: &mut Self, window, cx| this.budget_probe(window, cx));
@@ -661,6 +664,7 @@ impl Workspace {
         let debug = debug::create(&root, window, cx);
         budget_probe::mark("bookmarks_debug");
         cx.defer_in(window, |this: &mut Self, window, cx| this.start_disk_poll(window, cx));
+        cx.defer_in(window, |this: &mut Self, window, cx| this.start_memory_trim(window, cx));
         cx.defer_in(window, |this: &mut Self, _, cx| this.update_on_start(cx));
         // Closing the window saves everything first (PyCharm never asks).
         let me = cx.entity().downgrade();

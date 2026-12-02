@@ -1,6 +1,7 @@
 //! `BRISK_SMOKE_MEMBUDGET=1` (on a scratch copy of a project: writes `mb_flood.py` and
 //! `mb_tabs/`): runs a script printing 200k lines, opens and closes 50 tabs, runs Find in
-//! Files, then prints the working set, private bytes and live child processes and exits with
+//! Files (in between, the background tabs drop their syntax trees as idle tabs do, see
+//! `workspace/memory_ui.rs`), then prints the working set, private bytes and live child processes and exits with
 //! code 1 above the budget (`=<MB>` sets it; `=hold` keeps the window open instead of exiting).
 
 use crate::workspace::{Action, Workspace};
@@ -75,6 +76,20 @@ impl Workspace {
                 wait(20).await;
             }
             let peak_tabs = brisk_platform::process::memory().unwrap_or_default().0;
+            // 2b. The tabs not drawn for a while drop their derived data, as after the idle
+            // time (only the one in front was drawn in the last seconds).
+            wait(6000).await;
+            let before = brisk_platform::process::memory().unwrap_or_default().0;
+            let trim = crate::editor::memory::Budget { idle: Duration::ZERO, bytes: 0 };
+            let (n, freed, kept) = this.update(cx, |this, cx| this.trim_editors(trim, cx)).unwrap_or_default();
+            wait(1500).await;
+            eprintln!(
+                "smoke-membudget: unloaded {n} background tabs (~{} MB of trees and copies, {} MB kept): working set {} -> {} MB",
+                mb(freed as u64),
+                mb(kept as u64),
+                mb(before),
+                mb(brisk_platform::process::memory().unwrap_or_default().0)
+            );
             let _ = this.update_in(cx, |this, window, cx| {
                 let eds: Vec<_> = this.editors().filter(|e| e.read(cx).path.as_ref().is_some_and(|p| p.starts_with(&dir))).cloned().collect();
                 for e in eds {

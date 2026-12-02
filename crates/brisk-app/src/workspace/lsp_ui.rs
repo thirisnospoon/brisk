@@ -5,6 +5,7 @@ use super::ts_ui::is_ts_path;
 use super::Workspace;
 use crate::editor::{DiagSource, Editor};
 use brisk_lint::Pos;
+use brisk_lsp::manager::{Manager, Policy, Reason};
 use brisk_lsp::Ty;
 use gpui::{Context, Entity, Window};
 use std::collections::HashMap;
@@ -22,8 +23,17 @@ pub(super) enum TyState {
     Failed(String),
 }
 
+/// Keys of Brisk's servers in [`Lsp::servers`].
+pub(super) const TY: &str = "ty";
+pub(super) const TS: &str = "typescript";
+pub(super) const BIOME: &str = "biome";
+
 pub(super) struct Lsp {
-    pub ty: Option<Arc<Ty>>,
+    /// The running servers (ty, TypeScript, Biome), stopped when idle or too big
+    /// (`brisk_lsp::manager`); each `ensure_*` starts its own again when needed.
+    pub servers: Arc<Manager>,
+    /// The sweep that applies the servers' policies is running.
+    sweeping: bool,
     pub state: TyState,
     /// Buffer version ty last saw for each open file.
     synced: HashMap<PathBuf, u64>,
@@ -39,7 +49,21 @@ pub(super) struct Lsp {
 
 impl Lsp {
     pub fn new() -> Self {
-        Lsp { ty: None, state: TyState::Unknown, synced: HashMap::new(), epoch: 0, moved: None, ts: Default::default(), biome: Default::default() }
+        Lsp {
+            servers: Manager::new(),
+            sweeping: false,
+            state: TyState::Unknown,
+            synced: HashMap::new(),
+            epoch: 0,
+            moved: None,
+            ts: Default::default(),
+            biome: Default::default(),
+        }
+    }
+
+    /// ty, while it runs.
+    pub fn ty(&self) -> Option<Arc<Ty>> {
+        self.servers.get(TY)
     }
 }
 
@@ -57,9 +81,9 @@ impl Workspace {
 
     /// Start ty once interpreters are known. Cheap to call often.
     pub(super) fn ensure_ty(&mut self, cx: &mut Context<Self>) {
-        if let Some(ty) = &self.lsp.ty {
-            if !ty.is_alive() {
-                self.lsp.ty = None;
+        if self.lsp.state == TyState::Ready {
+            if self.lsp.ty().is_none() {
+                self.lsp.servers.remove(TY);
                 self.lsp.synced.clear();
                 self.lsp.state = TyState::Failed("ty exited".into());
                 self.status = "ty language server exited; type checks are off until the interpreter changes".into();
@@ -129,8 +153,10 @@ impl Workspace {
                 }
                 match res {
                     Ok(ty) => {
-                        this.lsp.ty = Some(Arc::new(ty));
+                        this.lsp.servers.insert(TY, ty, Policy::for_server(TY));
+                        this.lsp.synced.clear();
                         this.lsp.state = TyState::Ready;
+                        this.sweep_servers(cx);
                         this.relint_all(cx);
                     }
                     Err(e) => {
@@ -144,10 +170,55 @@ impl Workspace {
         .detach();
     }
 
+    /// Applies the servers' policies every half minute while any runs (started with the
+    /// first server): one stopped for idleness or memory is forgotten here, so the next file
+    /// or feature that needs it starts it again and sends it the open files.
+    pub(super) fn sweep_servers(&mut self, cx: &mut Context<Self>) {
+        if self.lsp.sweeping {
+            return;
+        }
+        self.lsp.sweeping = true;
+        let servers = self.lsp.servers.clone();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(30)).await;
+            let s = servers.clone();
+            let stops = cx.background_executor().spawn(async move { s.sweep() }).await;
+            let Ok(()) = this.update(cx, |this, cx| {
+                for stop in stops {
+                    // An exit is noticed by the server's ensure_* (it does not restart one
+                    // that crashed); the rest start again on the next need.
+                    if stop.reason == Reason::Exited {
+                        continue;
+                    }
+                    match stop.key.as_str() {
+                        TY => {
+                            this.lsp.epoch += 1;
+                            this.lsp.synced.clear();
+                            this.lsp.state = TyState::Unknown;
+                        }
+                        TS => {
+                            this.lsp.ts.synced.clear();
+                            this.lsp.ts.state = TyState::Unknown;
+                        }
+                        BIOME => this.biome_stopped(),
+                        _ => {}
+                    }
+                    if matches!(stop.reason, Reason::Memory(_)) {
+                        this.status = stop.message();
+                        cx.notify();
+                    }
+                }
+            }) else {
+                return;
+            };
+        })
+        .detach();
+    }
+
     /// The project interpreter changed: ty resolves imports from it, so start a new server.
     pub(super) fn restart_ty(&mut self, cx: &mut Context<Self>) {
         self.lsp.epoch += 1;
-        self.lsp.ty = None;
+        self.lsp.servers.remove(TY);
         self.lsp.synced.clear();
         self.lsp.state = TyState::Unknown;
         let eds: Vec<_> = self.editors().cloned().collect();
@@ -165,7 +236,7 @@ impl Workspace {
     /// Tell the file's server (ty, or TypeScript for JS / TS) about its current text when it
     /// changed since it last saw it.
     pub(super) fn ty_sync(&mut self, path: &Path, version: u64, text: &str) -> Option<Arc<Ty>> {
-        let (ty, synced) = if is_ts_path(path) { (self.lsp.ts.server.clone()?, &mut self.lsp.ts.synced) } else { (self.lsp.ty.clone()?, &mut self.lsp.synced) };
+        let (ty, synced) = if is_ts_path(path) { (self.lsp.servers.get(TS)?, &mut self.lsp.ts.synced) } else { (self.lsp.ty()?, &mut self.lsp.synced) };
         match synced.get(path) {
             Some(&v) if v == version => {}
             Some(_) => ty.did_change(path, version, text),
@@ -186,11 +257,7 @@ impl Workspace {
 
     /// The running server for a file.
     pub(super) fn server_for(&self, path: &Path) -> Option<Arc<Ty>> {
-        if is_ts_path(path) {
-            self.lsp.ts.server.clone()
-        } else {
-            self.lsp.ty.clone()
-        }
+        self.lsp.servers.get(if is_ts_path(path) { TS } else { TY })
     }
 
     /// ty for a request at the editor's caret, with the text synced first.
@@ -1205,7 +1272,7 @@ impl Workspace {
                 }
             }
         }
-        if let (Some(ty), false) = (&self.lsp.ty, on_disk.is_empty()) {
+        if let (Some(ty), false) = (self.lsp.ty(), on_disk.is_empty()) {
             ty.files_changed(&on_disk);
         }
         self.status = format!("Undo {what}: {n} file(s)");
@@ -1246,7 +1313,7 @@ impl Workspace {
                 }
             }
         }
-        if let (Some(ty), false) = (&self.lsp.ty, on_disk.is_empty()) {
+        if let (Some(ty), false) = (self.lsp.ty(), on_disk.is_empty()) {
             ty.files_changed(&on_disk);
         }
         (count, failed)
@@ -1259,7 +1326,7 @@ impl Workspace {
     /// The project file list was rescanned: tell ty which Python files appeared or went away
     /// (worked out off the UI thread).
     pub(super) fn ty_files_rescanned(&mut self, created: &[PathBuf], deleted: &[PathBuf]) {
-        let Some(ty) = self.lsp.ty.as_ref() else { return };
+        let Some(ty) = self.lsp.ty() else { return };
         ty.files_created_deleted(created, deleted);
     }
 
@@ -1271,7 +1338,7 @@ impl Workspace {
             return false;
         }
         let python = src.is_dir() || matches!(src.extension().and_then(|e| e.to_str()), Some("py" | "pyi"));
-        let Some(ty) = self.lsp.ty.clone().filter(|_| python && self.lsp.state == TyState::Ready) else { return false };
+        let Some(ty) = self.lsp.ty().filter(|_| python && self.lsp.state == TyState::Ready) else { return false };
         // ty should see the unsaved text of open files, which the move saves anyway.
         let open: Vec<(PathBuf, u64, String)> = self
             .editors()
@@ -1320,7 +1387,7 @@ impl Workspace {
                 Err(_) => (p, e),
             })
             .collect();
-        if let Some(ty) = &self.lsp.ty {
+        if let Some(ty) = self.lsp.ty() {
             ty.did_rename_files(&[(src.to_path_buf(), target.to_path_buf())]);
             // A moved folder: name every module that left and arrived, as ty does not watch
             // the disk and may not expand a folder rename itself.

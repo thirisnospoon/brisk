@@ -1,0 +1,17 @@
+[package]
+name = "brisk-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+brisk-project.workspace = true
+brisk-platform.workspace = true
+brisk-syntax.workspace = true
+brisk-search.workspace = true
+memmap2 = "0.9"
+memchr = "2"
+regex-syntax = "0.8"
+
+[dev-dependencies]
+regex = "1"

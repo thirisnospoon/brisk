@@ -104,6 +104,53 @@ pub fn has_window(pid: u32) -> bool {
     sys::has_window(pid)
 }
 
+/// The endings a program's file may have where it is looked up on `PATH`: `.exe`, then the
+/// `.cmd` and `.bat` launchers npm and others install, on Windows; none elsewhere.
+pub const LAUNCHER_EXTS: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat"] } else { &[""] };
+
+/// `name` (with one of [`LAUNCHER_EXTS`]) in a folder of `PATH`.
+pub fn on_path(name: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| LAUNCHER_EXTS.iter().map(move |e| d.join(format!("{name}{e}")))).find(|p| p.is_file())
+}
+
+/// `file` (a whole file name) in a folder of `PATH`.
+fn file_on_path(file: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(file)).find(|p| p.is_file())
+}
+
+/// The `ssh` program: on PATH; on Windows else its built-in OpenSSH, or the one Git for
+/// Windows ships.
+pub fn ssh_program() -> std::path::PathBuf {
+    use std::path::PathBuf;
+    let on_path = file_on_path(&format!("ssh{}", std::env::consts::EXE_SUFFIX));
+    if !cfg!(windows) {
+        return on_path.unwrap_or_else(|| PathBuf::from("ssh"));
+    }
+    let sys = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\OpenSSH\ssh.exe");
+    let git = || {
+        ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .flat_map(|d| [PathBuf::from(&d).join(r"Git\usr\bin\ssh.exe"), PathBuf::from(&d).join(r"Programs\Git\usr\bin\ssh.exe")])
+            .find(|p| p.is_file())
+    };
+    on_path.or_else(|| sys.is_file().then(|| sys.clone())).or_else(git).unwrap_or(sys)
+}
+
+/// The `docker` CLI: on PATH, else (on Windows) where Docker Desktop puts it.
+pub fn docker_program() -> std::path::PathBuf {
+    use std::path::PathBuf;
+    let exe = format!("docker{}", std::env::consts::EXE_SUFFIX);
+    let desktop = || {
+        cfg!(windows)
+            .then(|| std::env::var_os("ProgramFiles"))
+            .flatten()
+            .map(|d| PathBuf::from(d).join(r"Docker\Docker\resources\bin\docker.exe"))
+            .filter(|p| p.is_file())
+    };
+    file_on_path(&exe).or_else(desktop).unwrap_or_else(|| PathBuf::from(exe))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

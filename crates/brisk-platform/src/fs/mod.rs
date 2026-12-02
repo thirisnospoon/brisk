@@ -6,6 +6,18 @@ use std::path::Path;
 #[cfg_attr(not(windows), path = "unix.rs")]
 mod sys;
 
+/// Move a file or folder to the system's trash (the Recycle Bin on Windows) so the delete can
+/// be undone there; deletes it where there is none.
+pub fn to_trash(p: &Path) -> std::io::Result<()> {
+    sys::to_trash(p)
+}
+
+/// Whether two paths name the same file as the file system compares names (ignoring case on
+/// Windows). Neither path is touched on disk.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    sys::same_path(a, b)
+}
+
 /// Put the finished file `tmp` in place of `target`, in one step, so a reader sees either the
 /// old or the new contents. An existing `target` keeps its metadata: on Windows
 /// `ReplaceFileW` keeps its ACLs, attributes and creation time; elsewhere its permissions are
@@ -69,6 +81,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_paths() {
+        assert!(same_path(Path::new("a/b.py"), Path::new("a/b.py")));
+        assert_eq!(same_path(Path::new("A/B.py"), Path::new("a/b.py")), cfg!(windows));
+        assert!(!same_path(Path::new("a/b.py"), Path::new("a/c.py")));
+    }
 
     #[test]
     fn replace_atomic_round_trip() {

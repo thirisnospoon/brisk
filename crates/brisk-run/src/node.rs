@@ -163,16 +163,14 @@ fn is_typescript(path: &Path) -> bool {
 
 /// `name` on PATH (`name.cmd` / `.exe` on Windows, as npm installs them).
 pub fn on_path(name: &str) -> Option<PathBuf> {
-    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat"] } else { &[""] };
-    std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}")))).find(|p| p.is_file())
+    brisk_platform::process::on_path(name)
 }
 
 /// `node_modules/.bin/<name>` in `dir` or a folder above it, up to `root`.
 fn local_bin(dir: &Path, root: &Path, name: &str) -> Option<PathBuf> {
-    let exts: &[&str] = if cfg!(windows) { &[".cmd", ".exe"] } else { &[""] };
     dir.ancestors()
         .take_while(|d| d.starts_with(root) || *d == dir)
-        .flat_map(|d| exts.iter().map(move |e| d.join("node_modules").join(".bin").join(format!("{name}{e}"))))
+        .flat_map(|d| brisk_platform::process::LAUNCHER_EXTS.iter().map(move |e| d.join("node_modules").join(".bin").join(format!("{name}{e}"))))
         .find(|p| p.is_file())
 }
 
@@ -243,7 +241,7 @@ pub fn build(root: &Path, cfg: &RunConfig) -> Result<Command, String> {
     };
     let cwd = if cfg.working_directory.trim().is_empty() { cwd } else { resolve(root, &cfg.working_directory) };
     // npm already puts the package's .bin on PATH; a node run gets it too.
-    let sep = if cfg!(windows) { ";" } else { ":" };
+    let sep = brisk_platform::shell::path_separator();
     let mut env = HashMap::new();
     let mut path: Vec<String> = bin_dirs(&cwd, root).iter().map(|p| p.display().to_string()).collect();
     path.push(std::env::var("PATH").unwrap_or_default());

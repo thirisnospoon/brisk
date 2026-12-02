@@ -61,58 +61,6 @@ fn name_of(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Move to the Recycle Bin (Windows) so a delete can be undone from Explorer.
-#[cfg(windows)]
-fn to_trash(p: &Path) -> std::io::Result<()> {
-    #[repr(C)]
-    struct ShFileOp {
-        hwnd: isize,
-        func: u32,
-        from: *const u16,
-        to: *const u16,
-        flags: u16,
-        aborted: i32,
-        mappings: *mut std::ffi::c_void,
-        title: *const u16,
-    }
-    #[link(name = "shell32")]
-    extern "system" {
-        fn SHFileOperationW(op: *mut ShFileOp) -> i32;
-    }
-    use std::os::windows::ffi::OsStrExt;
-    let mut from: Vec<u16> = p.as_os_str().encode_wide().collect();
-    from.extend([0, 0]); // double-NUL terminated list
-    const FO_DELETE: u32 = 3;
-    const FOF_SILENT: u16 = 0x4;
-    const FOF_NOCONFIRMATION: u16 = 0x10;
-    const FOF_ALLOWUNDO: u16 = 0x40;
-    const FOF_NOERRORUI: u16 = 0x400;
-    let mut op = ShFileOp {
-        hwnd: 0,
-        func: FO_DELETE,
-        from: from.as_ptr(),
-        to: std::ptr::null(),
-        flags: FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI,
-        aborted: 0,
-        mappings: std::ptr::null_mut(),
-        title: std::ptr::null(),
-    };
-    let rc = unsafe { SHFileOperationW(&mut op) };
-    if rc != 0 || op.aborted != 0 || p.exists() {
-        return Err(std::io::Error::other(format!("could not move to the Recycle Bin (code {rc})")));
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn to_trash(p: &Path) -> std::io::Result<()> {
-    if p.is_dir() {
-        std::fs::remove_dir_all(p)
-    } else {
-        std::fs::remove_file(p)
-    }
-}
-
 fn copy_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
     if from.is_dir() {
         std::fs::create_dir_all(to)?;
@@ -315,7 +263,7 @@ impl Workspace {
                             brisk_history::record(f, &e.buffer.text(), brisk_history::Label::Deleted);
                         }
                     }
-                    to_trash(p)
+                    brisk_platform::fs::to_trash(p)
                 }
             }
         })();

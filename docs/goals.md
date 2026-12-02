@@ -21,7 +21,7 @@ The focus is Python first, followed by modern frontend work (TS / JS, React / Vu
 
 1. Rust everywhere: core, UI and index. External tools are native where possible (ruff, ty, tsgo and biome).
 2. Laziness. Nothing starts or gets indexed until it is needed. Dependencies should be indexed in the background.
-3. Processes are the main source of bloat. Each external server should start lazily, one per project, and stop when idle. Today ty starts in the background once interpreters are found; idle shutdown is planned.
+3. Processes are the main source of bloat. Each external server should start lazily, one per project, and stop when idle. ty, TypeScript and Biome start with the first file that needs them and stop after a quiet period (30, 15 and 10 minutes) or above a memory cap, then start again on the next need (`brisk_lsp::manager`). Prettier runs once per format and keeps nothing running.
 4. Virtualize everything. Trees, lists, tables and the log draw only what is visible.
 5. A core without UI. Logic lives in crates that do not depend on the GUI and are tested on their own. The UI layer is thin.
 6. Compatible with PyCharm in behaviour, not in appearance. Icons and graphics are Brisk's own, since JetBrains' are copyrighted. Window layout, shortcuts and logic are the same. Brisk reads `.idea/` for run configurations, data sources and the test runner.
@@ -56,14 +56,14 @@ These exist to keep the IDE light.
 | Component | Purpose | Status |
 |---|---|---|
 | Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | An in-memory tree-sitter index of project classes, functions and module-level names. The persistent index is planned. |
-| Language server manager | Lazy start, idle shutdown, memory limits | Planned beyond the current ty client |
+| Language server manager | Lazy start, idle shutdown, memory limits | Done in `brisk_lsp::manager` for ty, TypeScript and Biome; other servers (Volar, ESLint) plug into the same API. |
 | Trigram index | Instant Find in Files in a monorepo | Planned. Find in Files is a parallel scan today. |
 | Python environment detection | Read `pyvenv.cfg`, `uv.lock`, `poetry.lock` and conda without starting Python; cache `sys.path` | `pyvenv.cfg` and conda are read directly. The rest is planned. |
 | Test discovery from the index | Run marks next to `test_*` at once, without `pytest --collect-only` | Done: run marks are computed from the file itself, without running pytest. |
 | Local History | Deduplication and compression | Revisions are stored gzip-compressed. Deduplication is planned. |
 | Git log graph | Own layout, reading `commit-graph` | The lane layout is Brisk's own (`brisk-git`). Reading `commit-graph` is planned. |
 | CSS / HTML / Tailwind | Instead of Node servers | Planned |
-| Memory discipline | Unload buffers and tree-sitter trees of inactive files, a budget per subsystem | Planned. Growth is bounded today, see below. |
+| Memory discipline | Unload buffers and tree-sitter trees of inactive files, a budget per subsystem | Editors not drawn for 5 minutes drop their tree-sitter trees and the copies around them, and the least recently drawn ones do so above 48 MB in all; the text and undo history stay. Language servers have their own caps (see above). |
 | Remote agent | A small binary instead of the whole IDE on the remote side | Planned |
 
 ## PyCharm compatibility
