@@ -61,7 +61,7 @@ These exist to keep the IDE light.
 | Python environment detection | Read `pyvenv.cfg`, `uv.lock`, `poetry.lock` and conda without starting Python; cache `sys.path` | `pyvenv.cfg` and conda are read directly. The rest is planned. |
 | Test discovery from the index | Run marks next to `test_*` at once, without `pytest --collect-only` | Done: run marks are computed from the file itself, without running pytest. |
 | Local History | Deduplication and compression | Revisions are stored gzip-compressed. Deduplication is planned. |
-| Git log graph | Own layout, reading `commit-graph` | The lane layout is Brisk's own (`brisk-git`). Reading `commit-graph` is planned. |
+| Git log graph | Own layout, reading `commit-graph` | Done: the lane layout is Brisk's own (`brisk-git`). Brisk reads `commit-graph` (a single file or a chain) and writes it in the background when a large repository has none or it lacks the branch tips. git then walks the history from it. |
 | CSS / HTML / Tailwind | Instead of Node servers | Planned |
 | Memory discipline | Unload buffers and tree-sitter trees of inactive files, a budget per subsystem | Editors not drawn for 5 minutes drop their tree-sitter trees and the copies around them, and the least recently drawn ones do so above 48 MB in all; the text and undo history stay. Language servers have their own caps (see above). |
 | Remote agent | A small binary instead of the whole IDE on the remote side | Planned |

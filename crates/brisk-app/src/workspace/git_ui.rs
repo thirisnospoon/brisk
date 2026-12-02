@@ -15,6 +15,8 @@ use std::time::Duration;
 /// Commits the Git log loads (git log, parsing and the graph run off the UI thread; the
 /// list draws only the rows on screen).
 const LOG_LIMIT: usize = 20_000;
+/// Logs shorter than this load fast enough without a commit-graph.
+const COMMIT_GRAPH_MIN: usize = 2_000;
 /// Git refreshes asked for within this time of each other run once.
 const REFRESH_DELAY: Duration = Duration::from_millis(200);
 const LOG_ROW_H: f32 = 24.0;
@@ -95,6 +97,9 @@ pub struct Git {
     conflicts_seen: usize,
     /// Text / Branch / User filters of the log.
     pub(super) filter: super::git_log_filter::LogFilter,
+    /// The commit-graph was checked (and written if stale) for this repository: once per
+    /// session, see `maintain_commit_graph`.
+    graph_checked: bool,
 }
 
 impl Git {
@@ -142,6 +147,7 @@ impl Git {
             dialog: None,
             conflicts_seen: 0,
             filter: super::git_log_filter::LogFilter::new(cx),
+            graph_checked: false,
         }
     }
 
@@ -527,6 +533,27 @@ impl Workspace {
         .detach();
     }
 
+    /// A large repository without an up-to-date commit-graph makes git parse every commit
+    /// object for the log (about 4x slower: 1 s instead of 0.25 s for 20,000 of 200,000
+    /// commits): write it in the background, once per session, as `git maintenance` would.
+    fn maintain_commit_graph(&mut self, cx: &mut Context<Self>) {
+        let Some(mut g) = self.git_mut(cx) else { return };
+        if g.graph_checked || g.log.len() < COMMIT_GRAPH_MIN {
+            return;
+        }
+        g.graph_checked = true;
+        let repo = g.repo.clone();
+        let tips: Vec<String> = g.branches.iter().map(|b| b.hash.clone()).chain(g.status.head.clone()).collect();
+        drop(g);
+        cx.background_executor()
+            .spawn(async move {
+                if repo.commit_graph_stale(tips.iter().map(String::as_str)) {
+                    let _ = repo.write_commit_graph();
+                }
+            })
+            .detach();
+    }
+
     fn apply_git(&mut self, st: brisk_git::Result<Status>, br: Option<Vec<Branch>>, log: Option<(Vec<Commit>, Vec<GraphRow>)>, cx: &mut Context<Self>) {
         crate::stall::note("apply git status");
         let Some(mut guard) = self.git_mut(cx) else { return };
@@ -559,6 +586,7 @@ impl Workspace {
             g.log_selected = sel_hash.and_then(|h| g.log.iter().position(|c| c.hash == h));
         }
         drop(guard);
+        self.maintain_commit_graph(cx);
         if head_changed {
             let eds: Vec<_> = self.editors().cloned().collect();
             for e in eds {

@@ -25,7 +25,7 @@ pub(crate) fn git_dir_of(top: &Path) -> Option<PathBuf> {
 }
 
 /// The folder shared by all worktrees (`commondir`), where refs and packed-refs live.
-fn common_dir(git_dir: &Path) -> PathBuf {
+pub(crate) fn common_dir(git_dir: &Path) -> PathBuf {
     std::fs::read_to_string(git_dir.join("commondir"))
         .ok()
         .map(|s| s.trim().to_string())

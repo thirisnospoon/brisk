@@ -5,6 +5,7 @@
 
 mod blame;
 mod branch_ops;
+pub mod commit_graph;
 mod diff;
 mod graph;
 mod locate;
@@ -16,6 +17,7 @@ mod remote;
 mod stash;
 
 pub use blame::{parse_blame, BlameLine};
+pub use commit_graph::{CommitGraph, GraphCommit};
 pub use diff::{align, foldable, inline_diff, line_changes, line_ops, unified, AlignedRow, LineChange, LineChangeKind, RowKind, UnifiedRow};
 pub use graph::{layout, GraphRow, Segment};
 pub use log_ops::ResetMode;
