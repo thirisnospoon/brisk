@@ -41,7 +41,16 @@ impl Workspace {
             // A shell in the Terminal: `echo '12 34'`, with `12 34` typed and the rest written
             // for it (quoted, so PowerShell prints one line, as cmd and bash do).
             let _ = this.update_in(cx, |this, window, cx| this.dispatch(Action::ToggleTerminalWindow, window, cx));
-            bg.timer(Duration::from_millis(3000)).await;
+            let screen =
+                |this: &mut Workspace, cx: &mut gpui::Context<Workspace>| this.terminal.as_ref().and_then(|t| t.read(cx).active_text()).unwrap_or_default();
+            // Type once the shell has drawn its prompt (a loaded machine starts it slowly).
+            for _ in 0..200 {
+                bg.timer(Duration::from_millis(100)).await;
+                if this.update(cx, |this, cx| !screen(this, cx).trim().is_empty()).unwrap_or(false) {
+                    break;
+                }
+            }
+            bg.timer(Duration::from_millis(500)).await;
             let write = |this: &mut Workspace, text: &str, cx: &mut gpui::Context<Workspace>| {
                 if let Some(t) = &this.terminal {
                     t.read(cx).type_text(text);
@@ -53,9 +62,9 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| write(this, "'\r", cx));
             let printed = |text: &str| text.lines().any(|l| l.trim() == "12 34");
             let mut text = String::new();
-            for _ in 0..50 {
+            for _ in 0..200 {
                 bg.timer(Duration::from_millis(100)).await;
-                text = this.update(cx, |this, cx| this.terminal.as_ref().and_then(|t| t.read(cx).active_text())).ok().flatten().unwrap_or_default();
+                text = this.update(cx, |this, cx| screen(this, cx)).unwrap_or_default();
                 if printed(&text) {
                     break;
                 }
