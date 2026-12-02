@@ -17,6 +17,7 @@ brisk-syntax.workspace = true
 brisk-terminal.workspace = true
 brisk-git.workspace = true
 brisk-search.workspace = true
+brisk-index.workspace = true
 brisk-db.workspace = true
 brisk-history.workspace = true
 brisk-run.workspace = true

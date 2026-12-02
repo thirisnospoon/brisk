@@ -596,6 +596,8 @@ impl Workspace {
         cx.defer_in(window, |this: &mut Self, _, cx| {
             this.remember_pyproject(cx);
             this.start_interpreter_discovery(cx);
+            // The symbol index saved last time: Search Everywhere works before the walk ends.
+            this.ensure_symbols(cx);
         });
         if std::env::var_os("BRISK_BUDGET").is_some() {
             cx.defer_in(window, |this: &mut Self, window, cx| this.budget_probe(window, cx));
