@@ -47,6 +47,7 @@ of `src/`.
 | `brisk-project` | 672 | 6 | | The lazy project tree, the flat file list for Go to File, and `.editorconfig` (`editorconfig`). |
 | `brisk-syntax` | 3,396 | 35 | | tree-sitter parsing, highlighting of the visible range, folding, outline, the symbol index. |
 | `brisk-search` | 398 | 7 | project | Find / Replace in Files, and the TODO / FIXME scan of the TODO tool window (`todo`). |
+| `brisk-index` | 1,776 | 6 | project, platform, syntax, search | The indexes saved in Brisk's cache folder: the memory-mapped symbol index of Search Everywhere (`symbols`) and the trigram index of Find in Files (`trigram`), on a common file format with a checked header and generation files (`store`). |
 | `brisk-lint` | 472 | 4 | proc, run | ruff: discovery, checks, fixes, noqa. |
 | `brisk-lsp` | 1,436 | 10 | proc, lint | JSON-RPC over stdio and a typed API for ty. |
 | `brisk-dap` | 1,047 | 13 | proc | The Debug Adapter Protocol client for debugpy, and the debugger logic the Debug window shows: hover expressions, inline values, Smart Step Into targets, exception breakpoints, console completion, the Attach to Process list. |
