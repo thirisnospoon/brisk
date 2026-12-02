@@ -962,22 +962,18 @@ impl Workspace {
         });
         let mut front = Vec::new();
         if let Some(name) = unknown.filter(|n| !n.is_empty()) {
-            // Imports of the name from the project's own modules (ty may not offer them yet).
+            // Imports of the name from the project's modules and the installed packages, the
+            // project's first (ty may not offer them yet).
             self.ensure_symbols(cx);
-            if let (Some(list), Some(files)) = (self.symbols.list.clone(), self.symbols.files.clone()) {
-                let this_file = ed.read(cx).path.clone();
-                let mut mods: Vec<String> = list
-                    .iter()
-                    .filter(|s| *s.name == name && s.container.is_empty())
-                    .filter(|s| this_file.as_deref() != Some(files.abs(s.file).as_path()))
-                    .filter_map(|s| brisk_lsp::module_name(&self.root, &files.abs(s.file)))
-                    .collect();
-                mods.sort();
-                mods.dedup();
-                for m in mods.into_iter().take(5) {
-                    if let Some(edit) = ed.update(cx, |e, _| e.import_edit(&format!("from {m} import {name}"))) {
-                        front.push(item(format!("Import '{m}.{name}'"), "project".into(), vec![edit]));
-                    }
+            let this_file = ed.read(cx).path.clone();
+            let (project, packages) = self.import_modules(&name, this_file.as_deref());
+            for (m, origin) in brisk_index::imports::rank(&project, &packages).into_iter().take(8) {
+                let from = match origin {
+                    brisk_index::imports::Origin::Project => "project".to_string(),
+                    brisk_index::imports::Origin::Package => m.split('.').next().unwrap_or(&m).to_string(),
+                };
+                if let Some(edit) = ed.update(cx, |e, _| e.import_edit(&format!("from {m} import {name}"))) {
+                    front.push(item(format!("Import '{m}.{name}'"), from, vec![edit]));
                 }
             }
             if let Some((n, edit)) = create.filter(|(n, _)| *n == name) {
