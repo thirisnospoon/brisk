@@ -250,11 +250,7 @@ fn top(hits: &mut Vec<Hit>, k: usize) {
 }
 
 impl Workspace {
-    /// The symbol index, in the background: first the one saved when the project was last
-    /// open (Search Everywhere works with it at once, also before the project has been
-    /// walked), then one built over the project's files, again when a file was saved. A build
-    /// parses only the files whose size or modification time changed, and is saved for the
-    /// next open when it differs from the last one.
+    /// `BRISK_BUDGET_QUERY`: marks `search_answered` once the query finds symbols.
     fn budget_query_probe(&self) {
         if let Some(q) = budget_query() {
             let (classes, others) = self.symbol_items_all(&q, 5, 20);
@@ -264,6 +260,11 @@ impl Workspace {
         }
     }
 
+    /// The symbol index, in the background: first the one saved when the project was last
+    /// open (Search Everywhere works with it at once, also before the project has been
+    /// walked), then one built over the project's files, again when a file was saved. A build
+    /// parses only the files whose size or modification time changed, and is saved for the
+    /// next open when it differs from the last one.
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
         // The Find in Files index follows the same file list.
         self.ensure_text_index(super::text_index_ui::Refresh::List, cx);
