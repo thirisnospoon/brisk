@@ -312,7 +312,7 @@ fn unittest_name(cwd: &Path, p: &Path, rest: &str) -> String {
 }
 
 fn finish(root: &Path, cfg: &RunConfig, python: &Path, args: Vec<String>, cwd: PathBuf) -> Command {
-    let sep = if cfg!(windows) { ";" } else { ":" };
+    let sep = brisk_platform::fs::PATH_LIST_SEP;
     let mut env = HashMap::new();
     env.insert("PYTHONUNBUFFERED".into(), "1".into());
     env.insert("PYTHONIOENCODING".into(), "UTF-8".into());

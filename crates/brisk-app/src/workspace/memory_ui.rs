@@ -34,7 +34,7 @@ impl Workspace {
             })
             .filter(|(_, bytes, e)| *bytes > 0 && e.read(cx).has_derived())
             .collect();
-        eds.sort_by(|a, b| b.0.cmp(&a.0));
+        eds.sort_by_key(|e| std::cmp::Reverse(e.0));
         let mut kept: usize = eds.iter().map(|e| e.1).sum();
         let (mut count, mut freed) = (0, 0);
         for (ago, bytes, ed) in eds {

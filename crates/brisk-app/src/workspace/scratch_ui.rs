@@ -62,7 +62,8 @@ pub(super) fn fill_template(text: &str, name: &str, project: &str) -> String {
 /// Local date `dd.mm.yyyy` and time `HH:MM` (PyCharm's defaults for ${DATE}/${TIME}), from the
 /// system clock and the local UTC offset, without a date crate.
 fn chrono_like_now() -> (String, String) {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) + local_offset_secs();
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+        + brisk_platform::clock::local_offset_secs();
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Civil from days (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -75,29 +76,6 @@ fn chrono_like_now() -> (String, String) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     (format!("{d:02}.{m:02}.{y}"), format!("{:02}:{:02}", rem / 3600, rem % 3600 / 60))
-}
-
-#[cfg(windows)]
-fn local_offset_secs() -> i64 {
-    #[repr(C)]
-    struct Tzi {
-        bias: i32,
-        _rest: [u8; 168],
-    }
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetTimeZoneInformation(tz: *mut Tzi) -> u32;
-    }
-    let mut tz = Tzi { bias: 0, _rest: [0; 168] };
-    // 2 = daylight time in effect: the daylight bias (at offset 168) adds to the bias.
-    let r = unsafe { GetTimeZoneInformation(&mut tz) };
-    let daylight = if r == 2 { i32::from_le_bytes(tz._rest[164..168].try_into().unwrap()) } else { 0 };
-    -i64::from(tz.bias + daylight) * 60
-}
-
-#[cfg(not(windows))]
-fn local_offset_secs() -> i64 {
-    0
 }
 
 impl Workspace {
