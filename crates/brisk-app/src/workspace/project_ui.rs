@@ -110,8 +110,10 @@ pub(super) struct Symbols {
     /// walked).
     pub files: Option<Arc<FileList>>,
     pub building: bool,
-    /// A file was saved since the index was built.
+    /// Files may have changed on disk since the index was built (which ones is not known).
     pub stale: bool,
+    /// Files Brisk saved since the index was built (relative paths): an update reads these.
+    pub saved_paths: std::collections::HashSet<String>,
     /// The saved index was looked for (it is read once, when the project opens).
     read_saved: bool,
     /// `list` came from the saved index and has not been checked against the files yet.
@@ -227,9 +229,9 @@ impl Workspace {
     /// next open when it differs from the last one.
     pub(super) fn ensure_symbols(&mut self, cx: &mut Context<Self>) {
         // The Find in Files index follows the same file list.
-        self.ensure_text_index(false, cx);
+        self.ensure_text_index(super::text_index_ui::Refresh::List, cx);
         let s = &mut self.symbols;
-        if s.building || (s.list.is_some() && !s.stale && !s.saved) {
+        if s.building || (s.list.is_some() && !s.stale && !s.saved && s.saved_paths.is_empty()) {
             return;
         }
         let file = saved_index(&self.root);
@@ -265,13 +267,19 @@ impl Workspace {
         if s.saved && s.files.as_ref().is_some_and(|f| Arc::ptr_eq(f, &files)) {
             return;
         }
+        // Only Brisk's own saves since the last build, over the same files: read just those.
+        let only = (!s.stale && !s.saved && s.files.as_ref().is_some_and(|f| Arc::ptr_eq(f, &files))).then(|| s.saved_paths.clone());
         s.building = true;
         s.stale = false;
         s.saved = false;
+        s.saved_paths.clear();
         let for_task = files.clone();
         let old = s.list.clone();
         let task = cx.background_executor().spawn(async move {
-            let idx = brisk_index::SymbolIndex::build(&for_task, old.as_ref().map(|o| &o.0));
+            let idx = match (&old, &only) {
+                (Some(o), Some(only)) => brisk_index::SymbolIndex::update(&for_task, &o.0, only),
+                _ => brisk_index::SymbolIndex::build(&for_task, old.as_ref().map(|o| &o.0)),
+            };
             let changed = old.as_ref().is_none_or(|o| !o.0.same_content(&idx));
             (idx, changed)
         });

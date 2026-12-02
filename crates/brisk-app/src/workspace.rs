@@ -862,11 +862,10 @@ impl Workspace {
         self.pyproject_saved(&saved_paths, cx);
         self.web_files_saved(&saved_paths, cx);
         self.disk_files_saved(&saved_paths, cx);
-        self.text_files_saved(&saved_paths);
+        self.text_files_saved(&saved_paths, cx);
         self.todo_files_saved(saved_paths, cx);
         if saved > 0 {
             self.persist_bookmarks(cx);
-            self.symbols.stale = true;
             self.status = format!("Saved {saved} file(s)");
             self.refresh_git(cx);
             if self.bottom == Some(BottomTool::Problems) && self.problems.tab == problems_ui::ProblemsTab::Project {

@@ -113,8 +113,26 @@ impl TrigramIndex {
     /// The index of the files of `list`, on several threads; files with the size and
     /// modification time they had in `old` are not read again.
     pub fn build(list: &FileList, old: Option<&TrigramIndex>) -> TrigramIndex {
-        let by_path: Option<HashMap<&str, usize>> = old.map(|o| (0..o.n_files).map(|f| (o.path(f), f)).collect());
-        let stamps = crate::symbols::stamps_where(list, |_| true);
+        Self::build_with(list, old, None)
+    }
+
+    /// `old` brought up to date with `list` when only the files in `changed` (relative
+    /// paths) can differ from what `old` has: those and the files `old` does not have are
+    /// read, every other file keeps its trigrams without its folder being listed.
+    pub fn update(list: &FileList, old: &TrigramIndex, changed: &std::collections::HashSet<String>) -> TrigramIndex {
+        Self::build_with(list, Some(old), Some(changed))
+    }
+
+    fn build_with(list: &FileList, old: Option<&TrigramIndex>, changed: Option<&std::collections::HashSet<String>>) -> TrigramIndex {
+        // A changed file is read again even when its size and time look the same.
+        let by_path: Option<HashMap<&str, usize>> =
+            old.map(|o| (0..o.n_files).map(|f| (o.path(f), f)).filter(|(p, _)| !changed.is_some_and(|c| c.contains(*p))).collect());
+        let stamps = match (changed, old, &by_path) {
+            (Some(changed), Some(o), Some(by)) => {
+                list.files.iter().map(|rel| if changed.contains(rel) { None } else { by.get(rel.as_str()).map(|&f| o.stamp(f)) }).collect()
+            }
+            _ => crate::symbols::stamps_where(list, |_| true),
+        };
         let n = list.files.len();
         let next = std::sync::atomic::AtomicUsize::new(0);
         let work = || {
@@ -803,6 +821,17 @@ mod tests {
         // The old index does not know the new text: a caller must treat the file as dirty.
         let o = opts("Account", false, true, false);
         assert_eq!(first.candidates(&plan(&o), |_| false), Some(vec![]));
+        // An update reads the named files and keeps the rest.
+        std::fs::write(
+            d.join("app.py"),
+            "def renamed_main(): pass
+",
+        )
+        .unwrap();
+        let changed = ["app.py".to_string()].into();
+        let up = TrigramIndex::update(&list, &again, &changed);
+        assert!(up.same_content(&TrigramIndex::build(&list, None)));
+        assert_eq!(up.candidates(&plan(&opts("renamed_main", false, true, false)), |_| false).unwrap().len(), 1);
         // A damaged file is not read back.
         let g = crate::store::newest(&file).unwrap();
         let mut b = std::fs::read(&g).unwrap();
