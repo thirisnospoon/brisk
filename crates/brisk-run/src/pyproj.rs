@@ -237,7 +237,7 @@ pub fn normalize(name: &str) -> String {
 /// Where the tool lives: next to the project interpreter (installed into the venv), on `PATH`,
 /// or in the standard places of its official installers.
 pub fn find_tool(manager: Manager, project_python: Option<&Path>) -> Option<PathBuf> {
-    let exe = if cfg!(windows) { format!("{}.exe", manager.exe()) } else { manager.exe().to_string() };
+    let exe = format!("{}{}", manager.exe(), std::env::consts::EXE_SUFFIX);
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(p) = project_python.and_then(Path::parent) {
         dirs.push(p.to_path_buf());
@@ -245,7 +245,7 @@ pub fn find_tool(manager: Manager, project_python: Option<&Path>) -> Option<Path
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let home = brisk_platform::dirs::home();
     if let Some(h) = &home {
         // uv's and Poetry's standalone installers, and pipx.
         dirs.push(h.join(".local").join("bin"));

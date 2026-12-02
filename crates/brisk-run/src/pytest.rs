@@ -92,7 +92,7 @@ pub fn new_events_file() -> std::io::Result<PathBuf> {
 pub fn attach(cmd: &mut Command) -> std::io::Result<PathBuf> {
     let events = new_events_file()?;
     let dir = plugin_dir()?;
-    let sep = if cfg!(windows) { ";" } else { ":" };
+    let sep = brisk_platform::fs::PATH_LIST_SEP;
     let pp = match cmd.env.get("PYTHONPATH").cloned().or_else(|| std::env::var("PYTHONPATH").ok()) {
         Some(old) if !old.is_empty() => format!("{}{sep}{old}", dir.display()),
         _ => dir.display().to_string(),
