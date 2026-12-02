@@ -1237,6 +1237,8 @@ impl Workspace {
                     if let Some(m) = model(this) {
                         m.update(cx, |m, cx| {
                             m.cancel_create(window, cx);
+                            // The first one (the newest) usually has checks.
+                            m.select(0, cx);
                             m.tab = match tab.as_str() {
                                 "files" => PrTab::Files,
                                 "checks" => PrTab::Checks,
