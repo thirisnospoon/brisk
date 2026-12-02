@@ -242,14 +242,23 @@ mod tests {
         let mut candidates: Vec<PathBuf> = names.iter().map(|n| d.join(n)).collect();
         candidates.push(d.join("b.exe"));
         candidates.push(d.join("missing.exe"));
-        let start = std::time::Instant::now();
+        // Each probe waits (a few seconds at most) for another one to be running beside it, so
+        // probes that run one after another never see two at once, however slow the machine.
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let probe = |p: &Path| {
-            std::thread::sleep(Duration::from_millis(300));
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(now, Ordering::SeqCst);
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while most.load(Ordering::SeqCst) < 2 && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            running.fetch_sub(1, Ordering::SeqCst);
             // `d.exe` is a launcher for `b.exe`.
             (!p.ends_with("c.exe")).then(|| interp(&if p.ends_with("d.exe") { d.join("b.exe") } else { p.to_path_buf() }))
         };
         probe_all(&mut out, candidates, probe);
-        assert!(start.elapsed() < Duration::from_millis(800), "in parallel: {:?}", start.elapsed());
+        assert!(most.load(Ordering::SeqCst) >= 2, "the probes ran one after another");
         let got: Vec<_> = out.iter().map(|i| i.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(got, ["a.exe", "b.exe"]);
         let _ = std::fs::remove_dir_all(&d);
