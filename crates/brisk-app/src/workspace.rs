@@ -4,6 +4,7 @@
 mod bookmarks_ui;
 pub(crate) mod budget_probe;
 mod console_ui;
+mod css_ui;
 mod db_ui;
 mod debug;
 mod disk_ui;
