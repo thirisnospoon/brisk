@@ -380,7 +380,7 @@ impl Place<'_> {
                 let dir = dir
                     .map(std::path::PathBuf::from)
                     .or_else(|| std::env::var_os("DOCKER_CONFIG").map(Into::into))
-                    .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| std::path::PathBuf::from(h).join(".docker")))?;
+                    .or_else(|| brisk_platform::dirs::home().map(|h| h.join(".docker")))?;
                 std::fs::read_to_string(dir.join("config.json")).ok()?
             }
         };

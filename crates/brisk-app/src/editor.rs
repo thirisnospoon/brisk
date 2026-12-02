@@ -40,6 +40,7 @@ mod inlay;
 mod local_sig;
 mod lsp;
 mod marks;
+pub(crate) mod memory;
 mod middle_click;
 mod middle_scroll;
 mod motion;
@@ -229,6 +230,8 @@ pub struct Editor {
     test_results: std::collections::HashMap<String, brisk_run::TestStatus>,
     /// The outline and the symbols around the caret, for the breadcrumbs.
     scope_cache: scope::ScopeCache,
+    /// When the editor was last drawn (memory.rs drops derived data of files not looked at).
+    drawn: std::time::Instant,
 }
 
 /// Who reported a problem.
@@ -428,6 +431,7 @@ impl Editor {
             run_cache: (u64::MAX, Vec::new()),
             test_results: Default::default(),
             scope_cache: Default::default(),
+            drawn: std::time::Instant::now(),
         };
         ed.wrap.on = brisk_settings::soft_wrap_for(path);
         if text.len() > big::OPEN_PARSE_BYTES && ed.syntax.is_some() {
@@ -529,6 +533,7 @@ impl Editor {
             run_cache: (u64::MAX, Vec::new()),
             test_results: Default::default(),
             scope_cache: Default::default(),
+            drawn: std::time::Instant::now(),
         }
     }
 
@@ -1976,6 +1981,7 @@ impl Element for EditorElement {
             if ed.step_glide() {
                 window.request_animation_frame();
             }
+            ed.mark_drawn();
             ed.reparse();
             ed.background_parse(cx);
             ed.schedule_folds(cx);

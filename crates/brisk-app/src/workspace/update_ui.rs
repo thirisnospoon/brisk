@@ -396,7 +396,7 @@ impl Workspace {
         if !self.save_all_for_quit(cx) {
             return;
         }
-        let exe = dir.join(if cfg!(windows) { "brisk.exe" } else { "brisk" });
+        let exe = dir.join(format!("brisk{}", std::env::consts::EXE_SUFFIX));
         match std::process::Command::new(&exe).arg(&self.root).current_dir(&dir).spawn() {
             Ok(_) => cx.quit(),
             Err(e) => self.show_toast(format!("Cannot start {}: {e}. Start Brisk again yourself.", exe.display()), true, cx),

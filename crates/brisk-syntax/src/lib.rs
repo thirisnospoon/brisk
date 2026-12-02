@@ -465,6 +465,35 @@ impl SyntaxTree {
         self.tree.as_ref()
     }
 
+    /// Drops the tree and everything derived from it (the copy of the parsed text, cached
+    /// highlights, the parser's scratch memory) for a file nobody looks at; the next
+    /// [`Self::parse`] parses the text again from scratch. Returns about how many bytes went.
+    pub fn unload(&mut self) -> usize {
+        let freed = self.retained_bytes();
+        self.tree = None;
+        self.preview = None;
+        self.parsed = String::new();
+        self.stale = false;
+        self.generation += 1;
+        *self.hl_cache.borrow_mut() = Default::default();
+        self.parser.reset();
+        freed
+    }
+
+    /// Whether there is a tree (or a preview of one) to unload.
+    pub fn is_loaded(&self) -> bool {
+        self.tree.is_some() || self.preview.is_some() || !self.parsed.is_empty()
+    }
+
+    /// A rough size of what [`Self::unload`] frees: the parsed text's copy and the tree,
+    /// which tree-sitter does not report (about three times the text in practice).
+    pub fn retained_bytes(&self) -> usize {
+        let text = self.parsed.capacity();
+        let tree = if self.tree.is_some() || self.preview.is_some() { self.parsed.len() * 3 } else { 0 };
+        let hl: usize = self.hl_cache.borrow().1.iter().map(|(_, s)| s.capacity() * std::mem::size_of::<Span>()).sum();
+        text + tree + hl
+    }
+
     /// Spans intersecting `bytes`, non-overlapping and sorted. Innermost capture wins.
     pub fn highlights(&self, text: &str, bytes: Range<usize>) -> Vec<Span> {
         const KEEP: usize = 8;

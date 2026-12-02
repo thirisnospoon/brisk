@@ -26,11 +26,7 @@ fn recent_path() -> PathBuf {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    if cfg!(windows) {
-        a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
-    } else {
-        a == b
-    }
+    brisk_platform::fs::same_path(a, b)
 }
 
 /// Recently opened projects, newest first; folders that no longer exist are left out.

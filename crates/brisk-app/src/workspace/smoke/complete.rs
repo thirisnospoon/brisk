@@ -233,7 +233,7 @@ impl Workspace {
                 .unwrap_or(10);
             // With ty, its check after the edits above adds inlay hints (`value: int`) that move
             // the text: wait for them, or the click lands on what the hint pushed under it.
-            let ty_on = this.update(cx, |this, _| this.lsp.ty.is_some()).unwrap_or(false);
+            let ty_on = this.update(cx, |this, _| this.lsp.ty().is_some()).unwrap_or(false);
             if ty_on {
                 wait(&this, cx, &|this, cx| this.active_editor().is_some_and(|e| !e.read(cx).inlay_labels(line).is_empty())).await;
             }
