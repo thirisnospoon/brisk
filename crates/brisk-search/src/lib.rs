@@ -1,8 +1,8 @@
 //! Find / Replace in Files. UI-free.
 //!
 //! Searches the project's file list (already filtered by .gitignore and excluded folders) on all
-//! cores. No persistent index: a parallel scan of a typical Python project takes milliseconds and
-//! costs zero memory while idle. A trigram index can be layered on later for huge monorepos.
+//! cores. The app narrows the files with the trigram index of `brisk-index` when it can; this
+//! crate reads and matches them the same way either way.
 //!
 //! [`todo`] finds the TODO / FIXME items of the TODO tool window.
 
