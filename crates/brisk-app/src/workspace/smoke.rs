@@ -30,6 +30,7 @@ mod packages;
 mod picker;
 mod pin;
 mod probe;
+mod projmem;
 mod pycon;
 mod pyproj;
 mod reformat;
@@ -81,6 +82,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     if let Some(f) = std::env::var_os("BRISK_SMOKE_BIG") {
         let f = PathBuf::from(f);
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.big_smoke(f, window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_PROJMEM").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.projmem_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_COMPLETE").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.complete_smoke(window, cx));
