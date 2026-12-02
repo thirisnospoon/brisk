@@ -17,7 +17,7 @@ mod symbols;
 mod trigram;
 
 pub use symbols::{Stamp, Sym, SymKind, SymbolIndex};
-pub use trigram::TrigramIndex;
+pub use trigram::{plan, Plan, TrigramIndex};
 
 use std::path::{Path, PathBuf};
 
