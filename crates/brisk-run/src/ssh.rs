@@ -175,13 +175,7 @@ pub fn parse_uri(s: &str) -> Option<(String, String)> {
 /// The `docker` CLI for a container on this machine's engine: on PATH, else where Docker
 /// Desktop puts it.
 pub fn docker_exe() -> PathBuf {
-    let exe = if cfg!(windows) { "docker.exe" } else { "docker" };
-    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|p| p.is_file()));
-    #[cfg(windows)]
-    let desktop = std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join(r"Docker\Docker\resources\bin\docker.exe")).filter(|p| p.is_file());
-    #[cfg(not(windows))]
-    let desktop: Option<PathBuf> = None;
-    on_path.or(desktop).unwrap_or_else(|| PathBuf::from(exe))
+    brisk_platform::process::docker_program()
 }
 
 /// The program and arguments that run a shell `script` at `host`: `ssh host script`, or for
@@ -231,24 +225,7 @@ pub fn invocation(host: &str, script: &str, tty: bool, ssh_opts: &[String]) -> (
 
 /// The `ssh` program: on PATH, else Windows' built-in OpenSSH.
 pub fn ssh_exe() -> PathBuf {
-    #[cfg(windows)]
-    {
-        let sys = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\OpenSSH\ssh.exe");
-        let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("ssh.exe")).find(|p| p.is_file()));
-        // Without Windows' OpenSSH feature, the one Git for Windows ships.
-        let git = || {
-            ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]
-                .iter()
-                .filter_map(std::env::var_os)
-                .flat_map(|d| [PathBuf::from(&d).join(r"Git\usr\bin\ssh.exe"), PathBuf::from(&d).join(r"Programs\Git\usr\bin\ssh.exe")])
-                .find(|p| p.is_file())
-        };
-        on_path.or_else(|| sys.is_file().then(|| sys.clone())).or_else(git).unwrap_or(sys)
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from("ssh")
-    }
+    brisk_platform::process::ssh_program()
 }
 
 /// Options for every connection: never prompt (no password or host key questions in a
