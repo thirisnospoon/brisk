@@ -35,9 +35,15 @@ pub fn installed(site: &Path) -> Vec<String> {
     out
 }
 
-/// The kind part of the index file name: `env-<fingerprint of what is installed>`.
+/// What is installed in `site`, as a number that changes with any install, upgrade or
+/// removal (one folder listing).
+pub fn fingerprint(site: &Path) -> u64 {
+    crate::store::hash(installed(site).join("\n").as_bytes())
+}
+
+/// The kind part of the index file name: `env-<fingerprint>`.
 fn kind(site: &Path) -> String {
-    format!("env-{:016x}", crate::store::hash(installed(site).join("\n").as_bytes()))
+    format!("env-{:016x}", fingerprint(site))
 }
 
 /// The `.py` and `.pyi` files under `site`, relative to it, sorted. Every file counts (a
