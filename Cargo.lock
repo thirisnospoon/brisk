@@ -700,6 +700,7 @@ dependencies = [
  "brisk-format",
  "brisk-git",
  "brisk-history",
+ "brisk-index",
  "brisk-keymap",
  "brisk-lint",
  "brisk-lsp",
@@ -771,6 +772,20 @@ dependencies = [
  "brisk-git",
  "brisk-platform",
  "flate2",
+]
+
+[[package]]
+name = "brisk-index"
+version = "0.5.3"
+dependencies = [
+ "brisk-platform",
+ "brisk-project",
+ "brisk-search",
+ "brisk-syntax",
+ "memchr",
+ "memmap2",
+ "regex",
+ "regex-syntax",
 ]
 
 [[package]]

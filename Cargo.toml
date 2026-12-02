@@ -9,6 +9,7 @@ members = [
     "crates/brisk-terminal",
     "crates/brisk-git",
     "crates/brisk-search",
+    "crates/brisk-index",
     "crates/brisk-db",
     "crates/brisk-history",
     "crates/brisk-run",
@@ -58,6 +59,7 @@ brisk-dap = { path = "crates/brisk-dap" }
 brisk-docker = { path = "crates/brisk-docker" }
 brisk-web = { path = "crates/brisk-web" }
 brisk-update = { path = "crates/brisk-update" }
+brisk-index = { path = "crates/brisk-index" }
 
 ropey = { version = "1.6", default-features = false, features = ["simd"] } # only LF breaks lines, as in tree-sitter/ruff/git
 ignore = "0.4"
