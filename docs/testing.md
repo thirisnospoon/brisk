@@ -574,6 +574,14 @@ Runs a script that prints 200,000 lines, opens and closes 50 tabs, runs Find in 
 
 Between opening and closing the tabs, background tabs drop their syntax trees, as idle tabs do after a few minutes. The line before the tab totals shows how much that frees.
 
+### `BRISK_SMOKE_SOAK=1`
+
+Folder: a copy of the project. Writes `soak/` and makes the folder a Git repository if it is not one.
+
+A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` sets another length. Each cycle opens 20 files, edits and undoes each, and closes them, runs a short script, opens a Terminal tab and closes it, runs Find in Files, opens and closes Search Everywhere, and reloads Git. After each cycle it prints private bytes, working set, handles, threads, GDI and USER objects, child processes and live editors. At the end it prints the growth per cycle (the first 3 cycles are warm-up and do not count) and the child processes still alive. It always exits with 0: read the numbers.
+
+`BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only the listed steps, to find which one grows. With all steps a cycle takes about 6 s. Caches fill for the first few minutes, so the line for the second half is the one that tells a leak. A clean run grows by 0 handles and 0 editors per cycle.
+
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 
 Folder: a copy of a real, medium-sized project. Set `BRISK_TSC` when a file is TS / JS.

@@ -3,7 +3,6 @@
 
 use brisk_platform::python::Layout;
 use serde::Deserialize;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -196,12 +195,9 @@ fn run(mut c: Command, stdin: Option<&str>) -> Result<String, String> {
     let mut child = c.spawn().map_err(|e| format!("cannot start {tool}: {e}"))?;
     brisk_platform::process::adopt(&child);
     if let Some(text) = stdin {
-        let mut i = child.stdin.take().ok_or("no stdin")?;
-        let text = text.to_string();
-        // Write from a thread: ruff may start answering before it has read everything.
-        std::thread::spawn(move || {
-            let _ = i.write_all(text.as_bytes());
-        });
+        let i = child.stdin.take().ok_or("no stdin")?;
+        // Written from another thread: ruff may start answering before it has read everything.
+        brisk_platform::process::feed_stdin(i, text.as_bytes().to_vec());
     } else {
         drop(child.stdin.take());
     }

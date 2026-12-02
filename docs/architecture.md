@@ -650,6 +650,11 @@ which the `libc` in `Cargo.lock` no longer defines on Linux, and `rustix` keeps 
 going back. `third_party/xattr` is that release with `ENODATA` there, wired in through
 `[patch.crates-io]`; it goes once GPUI moves to a fixed `xattr`.
 
+`third_party/alacritty_terminal` is the same kind of copy, for Windows: 0.26.0 leaked four
+handles per ConPTY session (the child's process and thread handles and two pipe ends), so a
+long session that opens and closes Terminal tabs kept them all. The copy closes them (its
+README lists the lines); it goes once a release has the fix.
+
 #### Step P2. Create `brisk-platform` from `brisk-proc`
 
 Rename `brisk-proc` to `brisk-platform::process` and add `command()`. Replace the 24

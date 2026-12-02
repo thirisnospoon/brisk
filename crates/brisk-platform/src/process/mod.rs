@@ -57,6 +57,55 @@ pub fn memory() -> Option<(u64, u64)> {
     sys::memory()
 }
 
+/// What this process holds besides memory, for leak checks (`BRISK_SMOKE_SOAK`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resources {
+    /// Kernel handles (Windows) or open file descriptors (Linux).
+    pub handles: u32,
+    pub threads: u32,
+    /// GDI and USER objects (Windows only; 0 elsewhere).
+    pub gdi: u32,
+    pub user: u32,
+}
+
+/// This process's handles, threads and GUI objects; `None` where they cannot be read.
+pub fn resources() -> Option<Resources> {
+    sys::resources()
+}
+
+type Feed = (std::process::ChildStdin, Vec<u8>);
+
+/// Writer threads waiting for work.
+static IDLE_WRITERS: std::sync::Mutex<Vec<std::sync::mpsc::Sender<Feed>>> = std::sync::Mutex::new(Vec::new());
+
+/// Write `data` to a child's stdin from another thread and close it, so the caller can read
+/// the child's output meanwhile (a child may answer before it has read everything). The
+/// threads are kept and reused: on Windows each thread that starts and exits leaves about
+/// 40 KB behind in a GUI process, and a lint per keystroke started one each time.
+pub fn feed_stdin(stdin: std::process::ChildStdin, data: Vec<u8>) {
+    let mut job = (stdin, data);
+    loop {
+        let Some(tx) = IDLE_WRITERS.lock().unwrap_or_else(|e| e.into_inner()).pop() else { break };
+        match tx.send(job) {
+            Ok(()) => return,
+            Err(e) => job = e.0,
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Feed>();
+    let me = tx.clone();
+    if tx.send(job).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("stdin writer".into()).spawn(move || {
+        for (mut stdin, data) in rx {
+            use std::io::Write;
+            let _ = stdin.write_all(&data);
+            drop(stdin);
+            IDLE_WRITERS.lock().unwrap_or_else(|e| e.into_inner()).push(me.clone());
+        }
+    });
+}
+
 /// A process on this machine, as the size and memory budget samples it (`cargo xtask budget`).
 #[derive(Clone, Debug)]
 pub struct ProcessInfo {
@@ -153,6 +202,49 @@ pub fn docker_program() -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn feed_stdin_writes_closes_and_reuses_its_thread() {
+        let data: Vec<u8> = (0..20_000).flat_map(|i| format!("line {i}\n").into_bytes()).collect();
+        for _ in 0..4 {
+            let mut c = if cfg!(windows) { super::command("findstr") } else { super::command("cat") };
+            if cfg!(windows) {
+                c.arg("^");
+            }
+            c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+            let mut child = c.spawn().unwrap();
+            super::feed_stdin(child.stdin.take().unwrap(), data.clone());
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.stdout.iter().filter(|&&b| b != 13).count(), data.len(), "all of it, then EOF");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(super::IDLE_WRITERS.lock().unwrap().len(), 1, "one thread did all four");
+    }
+
+    #[test]
+    fn resources_count_this_process() {
+        let r = super::resources();
+        if !cfg!(any(windows, target_os = "linux")) && r.is_none() {
+            return;
+        }
+        let r = r.expect("readable on Windows and Linux");
+        assert!(r.handles > 0 && r.threads >= 1, "{r:?}");
+        // More threads while 16 are parked (other tests start and end threads meanwhile).
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+        let parked: Vec<_> = (0..16)
+            .map(|_| {
+                let rx = rx.clone();
+                std::thread::spawn(move || {
+                    let _ = rx.lock().map(|r| r.recv());
+                })
+            })
+            .collect();
+        let during = super::resources().unwrap();
+        assert!(during.threads >= r.threads + 8, "{r:?} -> {during:?}");
+        drop(tx);
+        parked.into_iter().for_each(|t| t.join().unwrap());
+    }
+
     #[test]
     fn adopted_child_is_counted() {
         #[cfg(windows)]

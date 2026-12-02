@@ -171,3 +171,34 @@ pub fn has_window(pid: u32) -> bool {
     unsafe { EnumWindows(Some(visit), &mut s as *mut Search as LPARAM) };
     s.found
 }
+
+pub fn resources() -> Option<super::Resources> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS};
+    let me = std::process::id();
+    unsafe {
+        let p = GetCurrentProcess();
+        let mut handles = 0u32;
+        if GetProcessHandleCount(p, &mut handles) == 0 {
+            return None;
+        }
+        // The thread count is in the process snapshot.
+        let mut threads = 0;
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap != INVALID_HANDLE_VALUE {
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                if e.th32ProcessID == me {
+                    threads = e.cntThreads;
+                    break;
+                }
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+        Some(super::Resources { handles, threads, gdi: GetGuiResources(p, GR_GDIOBJECTS), user: GetGuiResources(p, GR_USEROBJECTS) })
+    }
+}

@@ -6,7 +6,6 @@
 use crate::{git_cmd, GitError, Repo, Result};
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
-use std::io::Write;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -68,11 +67,8 @@ impl Repo {
         }
         let mut child = c.spawn()?;
         brisk_platform::process::adopt(&child);
-        if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
-            let data = data.to_vec();
-            std::thread::spawn(move || {
-                let _ = pipe.write_all(&data);
-            });
+        if let (Some(data), Some(pipe)) = (stdin, child.stdin.take()) {
+            brisk_platform::process::feed_stdin(pipe, data.to_vec());
         }
         let out = child.wait_with_output()?;
         if !out.status.success() {

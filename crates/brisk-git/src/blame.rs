@@ -2,7 +2,6 @@
 
 use crate::{git_cmd, Commit, GitError, Repo, Result};
 use std::collections::HashMap;
-use std::io::Write;
 use std::process::Stdio;
 
 /// The commit that last touched one line.
@@ -79,12 +78,9 @@ impl Repo {
         }
         let mut child = c.spawn()?;
         brisk_platform::process::adopt(&child);
-        if let (Some(text), Some(mut stdin)) = (contents, child.stdin.take()) {
-            // A separate thread: a big file may fill the pipe before git starts reading.
-            let text = text.to_string();
-            std::thread::spawn(move || {
-                let _ = stdin.write_all(text.as_bytes());
-            });
+        if let (Some(text), Some(stdin)) = (contents, child.stdin.take()) {
+            // Another thread: a big file may fill the pipe before git starts reading.
+            brisk_platform::process::feed_stdin(stdin, text.as_bytes().to_vec());
         }
         let out = child.wait_with_output()?;
         if !out.status.success() {

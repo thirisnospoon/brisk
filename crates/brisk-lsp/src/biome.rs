@@ -9,7 +9,6 @@
 //! in memory.
 
 use super::typescript::{curl, run_tool, system_tool};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -142,13 +141,9 @@ fn on_text(biome: &Path, root: &Path, args: &[&str], file: &Path, text: &str) ->
     c.current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("cannot start Biome: {e}"))?;
     brisk_platform::process::adopt(&child);
-    let mut input = child.stdin.take().ok_or("no stdin")?;
-    let owned = text.to_string();
-    let writer = std::thread::spawn(move || {
-        let _ = input.write_all(owned.as_bytes());
-    });
+    let input = child.stdin.take().ok_or("no stdin")?;
+    brisk_platform::process::feed_stdin(input, text.as_bytes().to_vec());
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let _ = writer.join();
     if !out.status.success() {
         return Err(first_error(&String::from_utf8_lossy(&out.stderr)));
     }

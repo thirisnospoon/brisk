@@ -232,6 +232,30 @@ pub struct Editor {
     scope_cache: scope::ScopeCache,
     /// When the editor was last drawn (memory.rs drops derived data of files not looked at).
     drawn: std::time::Instant,
+    _live: Live,
+}
+
+/// Editors alive now: the soak smoke checks that closed ones go.
+static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct Live;
+
+impl Live {
+    fn new() -> Self {
+        LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Live
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How many editors exist (open tabs, previews, scratch ones, any not dropped yet).
+pub fn live_editors() -> usize {
+    LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Who reported a problem.
@@ -436,6 +460,7 @@ impl Editor {
             test_results: Default::default(),
             scope_cache: Default::default(),
             drawn: std::time::Instant::now(),
+            _live: Live::new(),
         };
         ed.wrap.on = brisk_settings::soft_wrap_for(path);
         if text.len() > big::OPEN_PARSE_BYTES && ed.syntax.is_some() {
@@ -538,6 +563,7 @@ impl Editor {
             test_results: Default::default(),
             scope_cache: Default::default(),
             drawn: std::time::Instant::now(),
+            _live: Live::new(),
         }
     }
 

@@ -38,6 +38,7 @@ mod run_term;
 mod run_tpl;
 mod scope;
 mod scroll;
+mod soak;
 mod space;
 mod squiggle;
 mod ssh;
@@ -311,6 +312,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_HANG").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.hang_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_SOAK").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.soak_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_MEMBUDGET").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.membudget_smoke(window, cx));
