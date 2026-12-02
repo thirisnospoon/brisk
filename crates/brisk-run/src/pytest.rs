@@ -52,8 +52,12 @@ fn plugin_dir() -> std::io::Result<PathBuf> {
 }
 
 /// [`attach`] for any test runner: unittest and doctest commands (`-m unittest`,
-/// `-m doctest`) run Brisk's runner module instead, which reports the same events.
+/// `-m doctest`) run Brisk's runner module instead, which reports the same events; Vitest and
+/// Jest get Brisk's reporter ([`crate::jstest::attach`]).
 pub fn attach_runner(cmd: &mut Command, kind: crate::RunKind) -> std::io::Result<PathBuf> {
+    if let Some(r) = crate::jstest::Runner::of(kind) {
+        return crate::jstest::attach(cmd, r);
+    }
     let events = attach(cmd)?;
     swap_runner(cmd, kind);
     Ok(events)

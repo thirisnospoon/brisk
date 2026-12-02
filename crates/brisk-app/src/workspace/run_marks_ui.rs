@@ -93,14 +93,16 @@ impl Workspace {
             self.docker_mark_menu(path, m.clone(), at, cx);
             return;
         }
-        let kind = self.default_test_kind(cx);
+        // A JS / TS test file runs with its package's Vitest or Jest.
+        let js = brisk_run::jstest::is_test_file(&path).then(|| path.parent().and_then(brisk_run::jstest::detect)).flatten();
+        let kind = js.map_or_else(|| self.default_test_kind(cx), |(r, _)| r.kind());
         let cfg = match &mark.target {
             RunTarget::Script => RunConfig::for_file(&self.root, &path),
             RunTarget::Test(scope) => RunConfig::for_tests_with(&self.root, &path, scope, kind),
             RunTarget::Npm(script) => RunConfig::for_npm(&self.root, &path, script),
             RunTarget::Docker(_) => return,
         };
-        let can_debug = !cfg.kind.is_node();
+        let can_debug = !cfg.kind.is_node() || cfg.kind.is_js_tests();
         let run_cfg = cfg.clone();
         let debug_cfg = cfg.clone();
         // The parameter sets of the last run of a parametrized test: ▶ on one of them.

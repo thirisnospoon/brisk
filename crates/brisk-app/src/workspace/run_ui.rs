@@ -206,6 +206,9 @@ impl Workspace {
                 if is_py(&n.path) {
                     return Some(for_path(&n.path, &[]));
                 }
+                if let Some(c) = js_test_config(&self.root, &n.path, None) {
+                    return Some(c);
+                }
                 if brisk_run::node::is_script(&n.path) {
                     return Some(RunConfig::for_node(&self.root, &n.path));
                 }
@@ -213,6 +216,12 @@ impl Workspace {
         }
         let ed = self.active_editor()?.clone();
         let path = ed.read(cx).path.clone()?;
+        if brisk_run::jstest::is_test_file(&path) {
+            let (text, (line, _)) = ed.update(cx, |e, _| (e.text_string(), e.caret_line_col()));
+            if let Some(c) = js_test_config(&self.root, &path, Some((&text, line))) {
+                return Some(c);
+            }
+        }
         if brisk_run::node::is_script(&path) {
             return Some(RunConfig::for_node(&self.root, &path));
         }
@@ -533,6 +542,8 @@ impl Workspace {
                         (RunKind::DjangoTests, _) => format!("{} test", c.target),
                         (RunKind::Npm, _) => format!("npm run {}", c.script),
                         (RunKind::Node, _) => format!("node {}", c.target),
+                        (RunKind::Vitest, _) => format!("vitest {}", c.target),
+                        (RunKind::Jest, _) => format!("jest {}", c.target),
                         (_, true) => format!("-m {}", c.target),
                         _ => c.target.clone(),
                     };
@@ -893,6 +904,17 @@ pub(super) fn test_scope(outline: &[brisk_syntax::OutlineItem], line: usize) -> 
         }
     }
     scope
+}
+
+/// A Vitest / Jest configuration for a test file of a package that has one, narrowed to the
+/// block at the caret (`at`: the editor's text and 0-based caret line).
+fn js_test_config(root: &Path, path: &Path, at: Option<(&str, usize)>) -> Option<RunConfig> {
+    if !brisk_run::jstest::is_test_file(path) {
+        return None;
+    }
+    let (runner, _) = brisk_run::jstest::detect(path.parent()?)?;
+    let scope = at.and_then(|(text, line)| brisk_run::jstest::block_at(text, line)).map(|b| b.scope).unwrap_or_default();
+    Some(RunConfig::for_js_tests(root, path, &scope, runner))
 }
 
 #[cfg(test)]

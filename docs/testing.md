@@ -469,6 +469,17 @@ Sets the breakpoint, debugs `url` and prints the frames (at the original file an
 
 `cargo test -p brisk-dap browser_session -- --ignored` checks the same without the UI: it serves such a site itself, starts the browser found on the machine and checks the stop in the TypeScript file, a local variable, an evaluation and a step.
 
+### `BRISK_SMOKE_JSTEST=1`
+
+Vitest in the app. Folder: a package with Vitest in `node_modules` and two files:
+
+- `src/math.ts`: `add(a, b)` (its second line is `const sum = a + b`) and `mul(a, b)`;
+- `src/math.test.ts`: `describe('math')` with `it('adds')` (prints a line), `it('multiplies')` (fails), `it.each(...)('add(%i, %i) = %i')` with two cases, then a top-level `test.skip('later')`, on lines 4, 5, 10, 14 and 19.
+
+Checks the gutter marks of the test file, runs the file (summary "Tests failed: 1, passed: 3, ignored: 1 of 5 tests"), the jump to the failed test's line, the gutter results, Rerun Failed Tests (only the failed test runs), then debugs `adds` with a breakpoint in `math.ts` (the stop, its locals) and resumes until the session ends with the runner's summary in the Debug console. `=tree` stays after the first run, `=debug` stays paused, for screenshots.
+
+The reporters themselves are checked without a runner by `cargo test -p brisk-run jstest`: Node runs each reporter with fake Vitest (current and 1.x / 2.x hooks) and Jest objects, and the events it writes are read into the test tree (skipped when node is not on PATH).
+
 ### `BRISK_SMOKE_DEBUGPY_OFFER=1`
 
 Starts debugging with an interpreter that has no debugpy, from an exe with no bundled copy (`lib\debugpy` next to it or `vendor\debugpy-lib` above it), and checks the offer to install debugpy, then presses Install; pip runs offline, so the check is that its error is shown. Prints `SKIP` when debugpy is found. `=offer` leaves the offer open.
