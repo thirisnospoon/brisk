@@ -538,3 +538,90 @@ fn refs_stamp_and_fingerprint_follow_refs() {
     assert_ne!(repo.refs_stamp(), Some(s2), "refs packed");
     let _ = fs::remove_dir_all(&d);
 }
+
+/// `git` in `dir`, its standard output.
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = git_cmd().arg("-C").arg(dir).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn commit_graph_matches_git_and_follows_new_commits() {
+    let (d, repo) = temp_repo("cgraph");
+    let files = vec!["a.py".to_string()];
+    for i in 0..3 {
+        fs::write(d.join("a.py"), format!("x = {i}\n")).unwrap();
+        repo.commit(&format!("c{i}"), &files, false, &files).unwrap();
+    }
+    sh(&d, &["checkout", "-q", "-b", "side", "HEAD~1"]);
+    fs::write(d.join("b.py"), "y = 1\n").unwrap();
+    let b = vec!["b.py".to_string()];
+    repo.commit("side", &b, false, &b).unwrap();
+    sh(&d, &["checkout", "-q", "-"]);
+    sh(&d, &["merge", "-q", "--no-edit", "side"]);
+    let head = git_out(&d, &["rev-parse", "HEAD"]).trim().to_string();
+    assert!(repo.commit_graph().is_none(), "none written yet");
+    assert!(repo.commit_graph_stale([head.as_str()]));
+
+    sh(&d, &["commit-graph", "write", "--reachable"]);
+    let g = repo.commit_graph().expect("git wrote one");
+    assert!(!repo.commit_graph_stale([head.as_str()]));
+    assert_eq!(g.len(), 5);
+    // Each commit's parents and time as git reports them.
+    for line in git_out(&d, &["log", "--all", "--format=%H %ct %P"]).lines() {
+        let f: Vec<&str> = line.split(' ').filter(|s| !s.is_empty()).collect();
+        let c = g.commit(g.position(f[0]).unwrap()).unwrap();
+        assert_eq!(c.time, f[1].parse::<u64>().unwrap());
+        let parents: Vec<String> = c.parents.iter().map(|&p| g.oid(p).unwrap()).collect();
+        assert_eq!(parents, f[2..].iter().map(|p| p.to_string()).collect::<Vec<_>>());
+    }
+    assert_eq!(g.commit(g.position(&head).unwrap()).unwrap().level, 4, "root 1, c1 2, c2 and side 3, the merge 4");
+
+    // A new commit is not in the graph until a layer is written for it (a chain now).
+    fs::write(d.join("a.py"), "x = 9\n").unwrap();
+    repo.commit("c9", &files, false, &files).unwrap();
+    let head = git_out(&d, &["rev-parse", "HEAD"]).trim().to_string();
+    assert!(repo.commit_graph_stale([head.as_str()]));
+    repo.write_commit_graph().unwrap();
+    let g = repo.commit_graph().expect("the new graph reads");
+    assert!(!repo.commit_graph_stale([head.as_str()]));
+    assert_eq!(g.len(), 6);
+    assert!(g.has_changed_paths());
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// `BRISK_LOG_BENCH=<repo>`: time what the Log tab loads (status, refs, git log, graph
+/// layout); when the repository's commit-graph is missing or stale, write it
+/// (`Repo::write_commit_graph`, as the Log tab does) and time it all again. It changes the
+/// repository's `.git/objects/info`: point it at a copy. `cargo test --release -p brisk-git
+/// log_bench -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn log_bench() {
+    let Some(p) = std::env::var_os("BRISK_LOG_BENCH") else { return };
+    let repo = Repo::discover(Path::new(&p)).unwrap();
+    let round = |label: &str| {
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let st = repo.status();
+            let t1 = t.elapsed();
+            let refs = repo.refs();
+            let t2 = t.elapsed();
+            let log = repo.log(20_000).unwrap();
+            let t3 = t.elapsed();
+            let g = crate::layout(log.iter().map(|c| (c.hash.as_str(), c.parents.as_slice())));
+            let t4 = t.elapsed();
+            assert!(st.is_ok() && refs.is_ok() && g.len() == log.len());
+            eprintln!("bench {label}: status {t1:.0?} refs {:.0?} log {:.0?} ({} commits) layout {:.0?} total {t4:.0?}", t2 - t1, t3 - t2, log.len(), t4 - t3);
+        }
+    };
+    round("before");
+    let tips: Vec<String> = repo.refs().unwrap().branches.into_iter().map(|b| b.hash).collect();
+    if repo.commit_graph_stale(tips.iter().map(String::as_str)) {
+        let t = std::time::Instant::now();
+        repo.write_commit_graph().unwrap();
+        eprintln!("bench: commit-graph written in {:.0?}", t.elapsed());
+        round("after");
+    }
+}

@@ -21,6 +21,10 @@ BRISK_BIOME=/path/to/biome cargo test -p brisk-lsp real_biome
 BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres \
 BRISK_TEST_MYSQL_URL=mysql://root:pw@127.0.0.1:3306/shop \
 cargo test -p brisk-db -- --ignored
+
+# Git log load time: status, refs, git log, layout; then the commit-graph is written if it
+# is missing or stale and the load is timed again. It writes into the repository: use a copy.
+BRISK_LOG_BENCH=/path/to/a/copy/of/a/big/repo cargo test --release -p brisk-git log_bench -- --ignored --nocapture
 ```
 
 ## Smoke tests
