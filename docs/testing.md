@@ -574,6 +574,12 @@ Runs a script that prints 200,000 lines, opens and closes 50 tabs, runs Find in 
 
 Between opening and closing the tabs, background tabs drop their syntax trees, as idle tabs do after a few minutes. The line before the tab totals shows how much that frees.
 
+### `BRISK_SMOKE_PULLS=1`
+
+Folder: a Git repository whose `origin` is a GitHub repository with open pull requests, for example `git init` plus `git remote add origin https://github.com/cli/cli.git` (no commits needed), on a branch that is not pushed. `gh` has to be signed in; with a fresh `APPDATA`, set `GH_CONFIG_DIR` to the real `%APPDATA%\GitHub CLI`.
+
+Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
+
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 
 Folder: a copy of a real, medium-sized project. Set `BRISK_TSC` when a file is TS / JS.
