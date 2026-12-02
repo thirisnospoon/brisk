@@ -165,7 +165,7 @@ pub struct Editor {
     /// ruff and ty problems merged, sorted by position, for buffer version `diag_version`.
     pub diagnostics: Vec<Diagnostic>,
     /// Each checker's latest results (ruff, ty).
-    by_source: [Vec<Diagnostic>; 5],
+    by_source: [Vec<Diagnostic>; 7],
     pub diag_version: u64,
     /// The buffer version last handed to ruff (the workspace schedules checks).
     pub lint_sent: u64,
@@ -244,6 +244,10 @@ pub enum DiagSource {
     Spell = 3,
     /// Requirements that are not installed (workspace/quickfix_ui.rs).
     Requirements = 4,
+    /// Vue's language server (workspace/web_lsp_ui.rs).
+    Vue = 5,
+    /// ESLint's language server (workspace/web_lsp_ui.rs).
+    Eslint = 6,
 }
 
 /// Events for the workspace.
@@ -744,6 +748,7 @@ impl Editor {
         all.extend(self.by_source[2].iter().cloned());
         all.extend(self.by_source[3].iter().cloned());
         all.extend(self.by_source[4].iter().cloned());
+        all.extend(self.by_source[5..].iter().flatten().cloned());
         all.sort_by_key(|d| (d.start, d.severity));
         self.diagnostics = all;
         self.diag_version = version;

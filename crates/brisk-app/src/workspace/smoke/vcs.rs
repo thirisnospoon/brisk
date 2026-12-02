@@ -20,6 +20,20 @@ async fn pause(bg: &gpui::BackgroundExecutor, ms: u64) {
     bg.timer(Duration::from_millis(ms)).await;
 }
 
+/// Annotate Previous Revision reads git off the UI thread: wait until the active tab shows
+/// `path` at a revision (a loaded machine may take seconds) rather than a fixed pause.
+async fn revision_tab(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext, path: &str) {
+    let bg = cx.background_executor().clone();
+    for _ in 0..200 {
+        pause(&bg, 100).await;
+        let at = this.update(cx, |this, cx| this.active_editor().and_then(|e| e.read(cx).revision.as_ref().map(|r| r.0.clone()))).ok().flatten();
+        if at.as_deref() == Some(path) {
+            break;
+        }
+    }
+    pause(&bg, 300).await;
+}
+
 /// 60 lines of Python; `v` = 1 is the committed version, 2 the working copy:
 /// line 10 changes one word, a line is inserted after 40, line 50 is deleted.
 fn sample(v: u8) -> String {
@@ -399,7 +413,7 @@ f = 1
                 this.annotate_previous(ed, h, window, cx);
             }
         });
-        pause(bg, 1500).await;
+        revision_tab(this, cx, "ann.py").await;
         let _ = this.update_in(cx, |this, window, cx| {
             let Some(ed) = this.active_editor().cloned() else { return };
             let e = ed.read(cx);
@@ -410,7 +424,11 @@ f = 1
                 e.buffer.line(2),
                 labels(&ed, cx)
             );
-            // Read-only: typing does nothing.
+            // Read-only: typing does nothing. (Only into that tab: the file's own tab is editable.)
+            if e.revision.is_none() {
+                eprintln!("smoke-vcs: FAIL the previous revision tab did not open");
+                std::process::exit(1);
+            }
             ed.update(cx, |e, cx| {
                 e.replace_all_text(
                     "changed
@@ -423,7 +441,7 @@ f = 1
                 this.annotate_previous(ed, h, window, cx);
             }
         });
-        pause(bg, 1500).await;
+        revision_tab(this, cx, "old_name.py").await;
         let _ = this.update_in(cx, |this, window, cx| {
             let Some(ed) = this.active_editor().cloned() else { return };
             eprintln!(

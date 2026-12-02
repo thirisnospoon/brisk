@@ -295,6 +295,12 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - The theme is the project's: Tailwind's defaults from its installed package (`node_modules/tailwindcss/theme.css` for Tailwind 4, `colors.js` for Tailwind 3), then `theme` / `theme.extend` of the config (colours, spacing, font sizes, radii, screens, fonts, shadows) and the `@theme { --color-brand: … }` blocks of its stylesheets. Without the package, Brisk's built-in copy of the default theme is used (Tailwind 3's colour values).
 - Not yet: class names built from strings at run time, plugins' utilities (`@tailwindcss/forms`, `typography`) and colour swatches in the list.
 
+### Vue and ESLint language servers
+
+- In a project that has them in `node_modules`, Brisk runs Vue's language server (`@vue/language-server`, Volar 2) for `.vue` files and ESLint's (`vscode-langservers-extracted`, with the project's `eslint` and an ESLint configuration) for JS, TS and Vue files. Node has to be on `PATH`. Brisk downloads neither.
+- Volar gives the problems as you type, completion, documentation (`Ctrl+Q`) and Go to Declaration in `.vue` files, with the project's TypeScript. ESLint adds its problems to the editor and the Problems tool window.
+- Each starts with the first file that needs it and stops after 10 minutes without use or above 1 GB of memory, like Brisk's other language servers; it starts again when needed.
+
 
 ## Refactoring
 
