@@ -140,6 +140,10 @@ pub enum RunKind {
     Npm,
     /// PyCharm's Node.js: a JS / TS file (`target`) with node; `interpreter` is node's path.
     Node,
+    /// PyCharm's JavaScript Debug: the page at `target` (a URL) in Chrome or Edge, debugged
+    /// (brisk_dap::cdp); `interpreter` is the browser's path (empty: the first found).
+    #[serde(rename = "jsdebug")]
+    JsDebug,
 }
 
 impl RunKind {

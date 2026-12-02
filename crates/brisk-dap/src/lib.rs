@@ -4,6 +4,7 @@
 //! and 0-based here.
 
 pub mod attach;
+pub mod cdp;
 pub mod console;
 pub mod exceptions;
 pub mod source;
@@ -84,14 +85,17 @@ impl PathMap {
 
 pub struct Client {
     map: Option<PathMap>,
-    stdin: Mutex<ChildStdin>,
+    stdin: Mutex<Box<dyn Write + Send>>,
     pending: Pending,
     next: AtomicI64,
-    child: Mutex<Child>,
+    /// The adapter's process (None for one running in this process, see [`cdp`]).
+    child: Mutex<Option<Child>>,
+    /// Stops an in-process adapter and what it started.
+    stopper: Mutex<Option<Box<dyn FnMut() + Send>>>,
     alive: Arc<AtomicBool>,
 }
 
-fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
+pub(crate) fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
     let body = serde_json::to_vec(v)?;
     write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
     w.write_all(&body)?;
@@ -100,7 +104,7 @@ fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
 
 /// The next message; `Value::Null` for a body that is not JSON (skipped, the framing is
 /// intact), `None` once the stream ends or loses its framing.
-fn read_msg(r: &mut impl BufRead) -> Option<Value> {
+pub(crate) fn read_msg(r: &mut impl BufRead) -> Option<Value> {
     let mut len = None;
     loop {
         let mut line = String::new();
@@ -148,13 +152,37 @@ impl Client {
         let mut child = c.spawn()?;
         brisk_platform::process::adopt(&child);
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
-        let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
+        let stdin: ChildStdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
+        Ok(Self::over(Box::new(stdin), stdout, Some(child), None, map))
+    }
+
+    /// A client for an adapter that runs in this process (a thread speaking DAP over two
+    /// pipes): `adapter` gets the requests to read and the writer for its replies and
+    /// events; `stop` is called by [`Client::kill`].
+    pub fn in_process(
+        adapter: impl FnOnce(BufReader<std::io::PipeReader>, std::io::PipeWriter) + Send + 'static,
+        stop: impl FnMut() + Send + 'static,
+    ) -> std::io::Result<(Arc<Client>, mpsc::UnboundedReceiver<Event>)> {
+        let (req_r, req_w) = std::io::pipe()?;
+        let (resp_r, resp_w) = std::io::pipe()?;
+        std::thread::spawn(move || adapter(BufReader::new(req_r), resp_w));
+        Ok(Self::over(Box::new(req_w), resp_r, None, Some(Box::new(stop)), None))
+    }
+
+    fn over(
+        stdin: Box<dyn Write + Send>,
+        stdout: impl std::io::Read + Send + 'static,
+        child: Option<Child>,
+        stopper: Option<Box<dyn FnMut() + Send>>,
+        map: Option<PathMap>,
+    ) -> (Arc<Client>, mpsc::UnboundedReceiver<Event>) {
         let client = Arc::new(Client {
             map: map.clone(),
             stdin: Mutex::new(stdin),
             pending: Arc::default(),
             next: AtomicI64::new(1),
             child: Mutex::new(child),
+            stopper: Mutex::new(stopper),
             alive: Arc::new(AtomicBool::new(true)),
         });
         let (tx, rx) = mpsc::unbounded();
@@ -206,7 +234,7 @@ impl Client {
             }
             let _ = tx.unbounded_send(Event::AdapterExited);
         });
-        Ok((client, rx))
+        (client, rx)
     }
 
     fn send_raw(&self, mut v: Value) {
@@ -246,8 +274,12 @@ impl Client {
 
     /// Stops the adapter and what it started (the debuggee's launcher and the debuggee).
     pub fn kill(&self) {
-        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        brisk_platform::process::kill_tree(&mut child);
+        if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            brisk_platform::process::kill_tree(child);
+        }
+        if let Some(stop) = self.stopper.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            stop();
+        }
     }
 }
 

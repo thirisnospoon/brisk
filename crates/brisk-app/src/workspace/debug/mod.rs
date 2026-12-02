@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod breakpoints;
+#[cfg(feature = "smoke")]
+mod browser_smoke;
 mod console;
 mod session;
 #[cfg(feature = "smoke")]
@@ -186,6 +188,14 @@ pub enum EditTarget {
 pub struct VarEdit {
     pub target: EditTarget,
     pub text: String,
+}
+
+/// Who speaks DAP for a session: debugpy with this interpreter, or Brisk's own adapter for a
+/// page in Chrome or Edge (brisk_dap::cdp).
+#[derive(Clone, Debug)]
+pub enum Adapter {
+    Python(PathBuf),
+    Browser,
 }
 
 /// What the debugger needs from the workspace: editors, tabs, the status bar and toasts.

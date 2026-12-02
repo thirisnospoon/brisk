@@ -451,6 +451,14 @@ Sets a breakpoint, starts debugging and checks:
 - the Breakpoints window: a disabled breakpoint does not stop, On raised catches a caught exception, conditions, removal;
 - debugging pytest (one test and the whole file, stopping in a test, result `passed`).
 
+### `BRISK_SMOKE_BROWSER_DEBUG=<url>|<file>|<text>`
+
+Debugging a page in Chrome or Edge (a JavaScript Debug configuration). Folder: a small site served on `url` (for example `python -m http.server 8765` in a folder with `index.html`, `dist/app.js` with an inline source map and `src/app.ts`); `file` is the original file and `text` a piece of the line to stop on.
+
+Sets the breakpoint, debugs `url` and prints the frames (at the original file and line), the variables, a watch, then steps once, resumes and stops. With `BRISK_SMOKE_BROWSER_DEBUG_HOLD=1` it stays paused for a screenshot.
+
+`cargo test -p brisk-dap browser_session -- --ignored` checks the same without the UI: it serves such a site itself, starts the browser found on the machine and checks the stop in the TypeScript file, a local variable, an evaluation and a step.
+
 ### `BRISK_SMOKE_DEBUGPY_OFFER=1`
 
 Starts debugging with an interpreter that has no debugpy, from an exe with no bundled copy (`lib\debugpy` next to it or `vendor\debugpy-lib` above it), and checks the offer to install debugpy, then presses Install; pip runs offline, so the check is that its error is shown. Prints `SKIP` when debugpy is found. `=offer` leaves the offer open.

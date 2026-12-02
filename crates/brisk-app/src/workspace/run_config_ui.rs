@@ -60,10 +60,11 @@ pub enum Kind {
     Doctest,
     Npm,
     Node,
+    JsDebug,
 }
 
 impl Kind {
-    const ALL: [Kind; 12] = [
+    const ALL: [Kind; 13] = [
         Kind::Script,
         Kind::Module,
         Kind::Pytest,
@@ -76,6 +77,7 @@ impl Kind {
         Kind::DjangoTests,
         Kind::Npm,
         Kind::Node,
+        Kind::JsDebug,
     ];
     fn of(c: &RunConfig) -> Kind {
         match (c.kind, c.module) {
@@ -89,6 +91,7 @@ impl Kind {
             (RunKind::DjangoTests, _) => Kind::DjangoTests,
             (RunKind::Npm, _) => Kind::Npm,
             (RunKind::Node, _) => Kind::Node,
+            (RunKind::JsDebug, _) => Kind::JsDebug,
             (_, true) => Kind::Module,
             _ => Kind::Script,
         }
@@ -107,6 +110,7 @@ impl Kind {
             Kind::DjangoTests => "Django tests",
             Kind::Npm => "npm",
             Kind::Node => "Node.js",
+            Kind::JsDebug => "JavaScript Debug",
         }
     }
     /// The kind's chip in the form's Run row (all eight fit on one line).
@@ -114,6 +118,7 @@ impl Kind {
         match self {
             Kind::Script => "Script",
             Kind::Module => "Module",
+            Kind::JsDebug => "JS Debug",
             k => k.title(),
         }
     }
@@ -132,6 +137,7 @@ impl Kind {
             Kind::DjangoTests => "manage.py test",
             Kind::Npm => "npm run dev (pnpm, yarn, bun by the lock file)",
             Kind::Node => "node app.js, tsx app.ts",
+            Kind::JsDebug => "a page in Chrome or Edge, with breakpoints",
         }
     }
     fn web(self) -> Option<RunKind> {
@@ -155,6 +161,7 @@ impl Kind {
             Kind::DjangoTests => RunKind::DjangoTests,
             Kind::Npm => RunKind::Npm,
             Kind::Node => RunKind::Node,
+            Kind::JsDebug => RunKind::JsDebug,
             _ => RunKind::Python,
         };
         c.module = self == Kind::Module;
@@ -260,6 +267,9 @@ fn flag(c: &mut RunConfig, f: Field) -> Option<&mut bool> {
 fn template_fields(kind: Kind) -> Vec<Field> {
     use Field as F;
     let mut v = vec![F::InterpreterOptions, F::WorkingDirectory, F::Env, F::EnvFiles, F::Interpreter, F::OnStart, F::AllowMultiple];
+    if kind == Kind::JsDebug {
+        return vec![F::Interpreter, F::AllowMultiple];
+    }
     if !matches!(kind, Kind::Pytest | Kind::Unittest | Kind::Doctest | Kind::Npm | Kind::Node) {
         v.extend([F::PythonConsole, F::EmulateTerminal]);
     }
@@ -275,6 +285,13 @@ fn fields(kind: Kind, temporary: bool) -> Vec<Field> {
         if !temporary {
             v.push(F::ProjectFile);
         }
+        return v;
+    }
+    if kind == Kind::JsDebug {
+        // The page and the browser; the server is started by another configuration
+        // (Before launch) or by hand.
+        v.extend([F::Interpreter, F::BeforeRun, F::BeforeCommand]);
+        v.push(if temporary { F::Temporary } else { F::ProjectFile });
         return v;
     }
     if matches!(kind, Kind::Pytest | Kind::Unittest) {
@@ -312,6 +329,7 @@ fn label(f: Field, kind: Kind) -> &'static str {
             Kind::Django | Kind::DjangoTests => "manage.py:",
             Kind::Npm => "package.json:",
             Kind::Node => "JavaScript file:",
+            Kind::JsDebug => "URL:",
         },
         Field::Keywords => "Keywords (-k):",
         Field::Script => "Script:",
@@ -324,6 +342,7 @@ fn label(f: Field, kind: Kind) -> &'static str {
         Field::EnvFiles => "Paths to .env files:",
         Field::Interpreter if kind == Kind::Npm => "Package manager:",
         Field::Interpreter if kind == Kind::Node => "Node interpreter:",
+        Field::Interpreter if kind == Kind::JsDebug => "Browser:",
         Field::Interpreter => "Interpreter:",
         Field::BeforeRun => "Before launch, run:",
         Field::BeforeCommand => "Before launch, command:",
@@ -639,6 +658,9 @@ impl RunDialog {
             }
             if c.kind == RunKind::Npm && c.script.trim().is_empty() {
                 return Err((i, Field::Script, format!("'{}': Script is empty", c.name)));
+            }
+            if c.kind == RunKind::JsDebug && c.target.trim().is_empty() {
+                return Err((i, Field::Target, format!("'{}': URL is empty", c.name)));
             }
             if c.kind == RunKind::Node && c.target.trim().is_empty() {
                 return Err((i, Field::Target, format!("'{}': JavaScript file is empty", c.name)));
@@ -1163,11 +1185,13 @@ impl Workspace {
                                 Kind::Django | Kind::DjangoTests => "manage.py (no Django manage.py found in the project)".to_string(),
                                 Kind::Npm => "package.json (relative to the project)".to_string(),
                                 Kind::Node => "app.js or src/main.ts (relative to the project)".to_string(),
+                                Kind::JsDebug => "http://localhost:5173 (the dev server's page)".to_string(),
                             },
                             Field::Script => "dev, build, test (a key of \"scripts\")".into(),
                             Field::Parameters if kind == Kind::Npm => "passed to the script, e.g. --port 3000".into(),
                             Field::Interpreter if kind == Kind::Npm => "from the lock file: npm, pnpm, yarn or bun on PATH".into(),
                             Field::Interpreter if kind == Kind::Node => "node on PATH (TypeScript: the project's tsx)".into(),
+                            Field::Interpreter if kind == Kind::JsDebug => "Chrome, else Edge (or the path of another Chromium browser)".into(),
                             Field::Parameters if kind == Kind::FastApi => "uvicorn options, e.g. --reload --port 8001".into(),
                             Field::Parameters if kind == Kind::Flask => "flask run options, e.g. --debug --port 5001".into(),
                             Field::Parameters if kind == Kind::Django => "runserver address and options, e.g. 127.0.0.1:8001 --noreload".into(),
@@ -1579,6 +1603,10 @@ impl Workspace {
 fn command_preview(root: &std::path::Path, c: &RunConfig, interp: &str) -> String {
     if c.kind == RunKind::Compound {
         return format!("› runs together, each in its own tab: {}", brisk_run::compound_names(&c.target).join(", "));
+    }
+    if c.kind == RunKind::JsDebug {
+        let browser = c.interpreter.as_deref().map(str::trim).filter(|b| !b.is_empty()).unwrap_or("Chrome or Edge");
+        return format!("› {browser} {} (debugging, temporary profile)", c.target);
     }
     if c.kind.is_node() {
         return match brisk_run::node::build(root, c) {
