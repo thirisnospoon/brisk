@@ -12,8 +12,12 @@
 //!   file itself.
 //! - Paused frames are shown at their original files and lines; scopes and variables come
 //!   from `Runtime.getProperties`, expressions from `Debugger.evaluateOnCallFrame`.
+//!
+//! The same adapter debugs Node.js ([`node_launch_args`]: Vitest and Jest tests): the process
+//! starts with the inspector waiting, and `configurationDone` lets it run.
 
 pub mod browser;
+pub mod node;
 pub mod sourcemap;
 pub mod ws;
 
@@ -34,17 +38,62 @@ pub fn launch_args(url: &str, browser: &str, root: &Path) -> Value {
     json!({ "url": url, "browser": browser, "webRoot": root.to_string_lossy() })
 }
 
-/// What [`Client::kill`] stops: the browser and the connection to it.
+/// The `launch` request's arguments for a Node.js process whose command already starts the
+/// inspector on `port`, waiting for the debugger; `root` is the project folder.
+pub fn node_launch_args(program: &Path, args: &[String], cwd: &Path, env: &HashMap<String, String>, port: u16, root: &Path) -> Value {
+    json!({
+        "program": program.to_string_lossy(),
+        "args": args,
+        "cwd": cwd.to_string_lossy(),
+        "env": env,
+        "port": port,
+        "webRoot": root.to_string_lossy(),
+    })
+}
+
+/// What [`Client::kill`] stops: the browser or the Node.js process, and the connection.
 #[derive(Default)]
 struct Ctl {
     browser: Mutex<Option<(Child, PathBuf)>>,
+    process: Mutex<Option<Child>>,
     ws: Mutex<Option<ws::Sender>>,
 }
 
 impl Ctl {
-    fn stop(&self) {
+    fn close_ws(&self) {
         if let Some(ws) = self.ws.lock().unwrap_or_else(|e| e.into_inner()).take() {
             ws.close();
+        }
+    }
+
+    /// The Node.js process's exit code, once it ends within `wait`.
+    fn wait_process(&self, wait: Duration) -> Option<i32> {
+        let start = std::time::Instant::now();
+        loop {
+            {
+                let mut p = self.process.lock().unwrap_or_else(|e| e.into_inner());
+                match p.as_mut().map(|c| c.try_wait()) {
+                    Some(Ok(Some(status))) => return Some(status.code().unwrap_or(1)),
+                    Some(Ok(None)) => {}
+                    _ => return None,
+                }
+            }
+            if start.elapsed() >= wait {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn running(&self) -> bool {
+        let mut p = self.process.lock().unwrap_or_else(|e| e.into_inner());
+        p.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+    }
+
+    fn stop(&self) {
+        self.close_ws();
+        if let Some(mut child) = self.process.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            brisk_platform::process::kill_tree(&mut child);
         }
         if let Some((mut child, profile)) = self.browser.lock().unwrap_or_else(|e| e.into_inner()).take() {
             brisk_platform::process::kill_tree(&mut child);
@@ -162,6 +211,10 @@ struct St {
     exception: Option<(String, String)>,
     pause_on: &'static str,
     url: String,
+    /// A Node.js process (no page): Node pauses once on start, before the program.
+    node: bool,
+    /// The user has seen a stop (the runner's own start stops come before any).
+    stopped_once: bool,
 }
 
 struct Inner {
@@ -356,13 +409,40 @@ impl Inner {
         json!({ "breakpoints": lines.iter().map(|(l, _)| json!({"verified": true, "line": l + 1})).collect::<Vec<_>>() })
     }
 
+    /// A pause the user asked for: a breakpoint of ours, an exception, a step or Pause, or a
+    /// `debugger` statement (not at the first line, where the runners put theirs).
+    fn users_stop(&self, p: &Value) -> bool {
+        let st = self.st();
+        let hit: Vec<&str> = p.get("hitBreakpoints").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        if hit.iter().any(|h| st.placed.values().flatten().any(|b| b == h)) || st.expect.is_some() {
+            return true;
+        }
+        let reason = p.get("reason").and_then(Value::as_str).unwrap_or("");
+        if matches!(reason, "Break on start" | "instrumentation") {
+            return false;
+        }
+        let line = p.pointer("/callFrames/0/location/lineNumber").and_then(Value::as_u64).unwrap_or(0);
+        reason != "other" || (hit.is_empty() && line > 0)
+    }
+
     fn paused(&self, p: &Value) {
+        let starting = {
+            let st = self.st();
+            st.node && !st.stopped_once
+        };
+        if starting && !self.users_stop(p) {
+            // `node --inspect-brk` stops before the program, Vitest's at the first line of the
+            // first test file: not stops of the user's.
+            self.cdp.send("Debugger.resume", json!({}));
+            return;
+        }
         if p.get("reason").and_then(Value::as_str) == Some("instrumentation") {
             // Before a script runs: its breakpoints are placed (scriptParsed came first).
             self.cdp.send("Debugger.resume", json!({}));
             return;
         }
         let mut st = self.st();
+        st.stopped_once = true;
         st.frames = p.get("callFrames").and_then(Value::as_array).cloned().unwrap_or_default();
         st.refs.clear();
         let reason = stop_reason(p, st.expect.take());
@@ -544,8 +624,85 @@ fn read_cdp(mut rx: ws::Receiver, inner: std::sync::Weak<Inner>, events: mpsc::S
     let _ = events.send(None);
 }
 
-/// Starts the browser and connects; the session's state.
+/// Starts the Node.js process and connects to its inspector; the session's state.
+fn launch_node(l: node::Launch, root: PathBuf, dap: Dap, ctl: &Arc<Ctl>, pause_on: &'static str) -> Result<Arc<Inner>, (Dap, String)> {
+    let (child, lines) = match node::spawn(&l) {
+        Ok(c) => c,
+        Err(e) => return Err((dap, format!("Cannot start {}: {e}", l.program.display()))),
+    };
+    *ctl.process.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+    let connected = node::target(l.port, &mut || ctl.running()).and_then(|u| ws::connect(&u).map_err(|e| e.to_string()));
+    let (tx, rx) = match connected {
+        Ok(c) => c,
+        Err(e) => {
+            // What the process printed tells why (a broken config, a missing package).
+            ctl.stop();
+            let said: String = lines.try_iter().map(|(_, l)| l).collect();
+            return Err((dap, if said.trim().is_empty() { e } else { format!("{e}\n{}", said.trim_end()) }));
+        }
+    };
+    *ctl.ws.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
+    let inner = Arc::new(Inner {
+        dap,
+        cdp: Cdp { tx, next: AtomicI64::new(1), pending: Mutex::default() },
+        st: Mutex::new(St { pause_on, node: true, ..Default::default() }),
+        root,
+    });
+    // The process's output goes to the Debug console. Node waiting for the debugger to go,
+    // once the tests are done, ends the connection.
+    let out = inner.clone();
+    let ctl_out = ctl.clone();
+    let printer = std::thread::spawn(move || {
+        for (cat, line) in lines {
+            if line.contains(node::WAITING) {
+                ctl_out.close_ws();
+                continue;
+            }
+            if line.starts_with("Debugger listening on") || line.starts_with("For help, see: https://nodejs.org") || line.trim() == "Debugger attached." {
+                continue;
+            }
+            out.dap.output(cat, line);
+        }
+    });
+    let (etx, erx) = mpsc::channel();
+    let weak = Arc::downgrade(&inner);
+    std::thread::spawn(move || read_cdp(rx, weak, etx));
+    let ev = inner.clone();
+    let ctl2 = ctl.clone();
+    std::thread::spawn(move || {
+        while let Ok(Some((method, params))) = erx.recv() {
+            ev.event(&method, &params);
+        }
+        // The inspected process (Jest, or Vitest's worker) is done: the runner prints its
+        // summary and exits.
+        let code = ctl2.wait_process(Duration::from_secs(30));
+        if code.is_none() {
+            ctl2.stop();
+        }
+        let _ = printer.join();
+        ev.dap.event("terminated", json!({}));
+        ev.dap.event("exited", json!({"exitCode": code.unwrap_or(1)}));
+        ev.dap.close();
+        ctl2.stop();
+    });
+    let c = &inner.cdp;
+    for m in ["Runtime.enable", "Debugger.enable"] {
+        if let Err(e) = c.call(m, json!({})) {
+            ctl.stop();
+            return Err((Dap(Mutex::new(None)), e));
+        }
+    }
+    c.send("Debugger.setPauseOnExceptions", json!({"state": pause_on}));
+    c.send("Debugger.setAsyncCallStackDepth", json!({"maxDepth": 32}));
+    Ok(inner)
+}
+
+/// Starts the browser (or a Node.js process) and connects; the session's state.
 fn launch(args: &Value, dap: Dap, ctl: &Arc<Ctl>, pause_on: &'static str) -> Result<Arc<Inner>, (Dap, String)> {
+    if let Some(l) = node::Launch::from_args(args) {
+        let root = PathBuf::from(args.get("webRoot").and_then(Value::as_str).unwrap_or("."));
+        return launch_node(l, root, dap, ctl, pause_on);
+    }
     let url = args.get("url").and_then(Value::as_str).unwrap_or("").trim().to_string();
     if url.is_empty() {
         return Err((dap, "No URL to open: set it in the configuration".into()));
@@ -660,8 +817,15 @@ fn serve(mut reqs: BufReader<PipeReader>, out: PipeWriter, ctl: Arc<Ctl>) {
             (_, None) => Err(format!("{command}: the browser is not running")),
             ("setBreakpoints", Some(i)) => Ok(i.set_breakpoints(&args)),
             ("configurationDone", Some(i)) => {
-                let url = i.st().url.clone();
-                i.cdp.call("Page.navigate", json!({"url": url})).map(|_| Value::Null)
+                let (node, url) = {
+                    let st = i.st();
+                    (st.node, st.url.clone())
+                };
+                if node {
+                    i.cdp.call("Runtime.runIfWaitingForDebugger", json!({})).map(|_| Value::Null)
+                } else {
+                    i.cdp.call("Page.navigate", json!({"url": url})).map(|_| Value::Null)
+                }
             }
             ("continue", Some(i)) => i.cdp.call("Debugger.resume", json!({})).map(|_| json!({"allThreadsContinued": true})),
             ("next" | "stepIn" | "stepOut", Some(i)) => {

@@ -50,6 +50,8 @@ pub fn idea_type(kind: RunKind) -> (&'static str, &'static str) {
         RunKind::Npm => ("js.build_tools.npm", ""),
         RunKind::Node => ("NodeJSConfigurationType", ""),
         RunKind::JsDebug => ("JavascriptDebugType", ""),
+        RunKind::Vitest => ("JavaScriptTestRunnerVitest", ""),
+        RunKind::Jest => ("JavaScriptTestRunnerJest", ""),
     }
 }
 
@@ -169,7 +171,7 @@ pub fn to_xml(root: &Path, c: &RunConfig, kind_of: &dyn Fn(&str) -> Option<RunKi
             body.push(opt("TARGET", &c.parameters));
             body.push(opt("USE_OPTIONS", "false"));
         }
-        RunKind::Compound | RunKind::Npm | RunKind::Node | RunKind::JsDebug => {}
+        RunKind::Compound | RunKind::Npm | RunKind::Node | RunKind::JsDebug | RunKind::Vitest | RunKind::Jest => {}
     }
     let steps: Vec<String> = crate::compound_names(&c.before_run)
         .into_iter()
@@ -285,8 +287,8 @@ fn read_all_in(p: &Path) -> usize {
     }
 }
 
-/// WebStorm's npm and Node.js configurations: the package and script, or the file, with the
-/// arguments, working directory and variables.
+/// WebStorm's npm, Node.js, Jest and Vitest configurations: the package and script, the file
+/// or the tests, with the arguments, working directory and variables.
 fn node_body(c: &RunConfig, body: &mut Vec<String>) {
     let tag = |name: &str, value: &str| format!("<{name} value=\"{}\" />", esc(value));
     if c.kind == RunKind::Npm {
@@ -296,6 +298,32 @@ fn node_body(c: &RunConfig, body: &mut Vec<String>) {
         body.push(format!("  {}", tag("script", &c.script)));
         body.push("</scripts>".into());
         body.push(tag("arguments", &c.parameters));
+    } else if let Some(r) = crate::jstest::Runner::of(c.kind) {
+        // WebStorm's Jest / Vitest: the scope (all, a folder, a file or a test in it).
+        let prefix = if r == crate::jstest::Runner::Jest { "jest" } else { "vitest" };
+        body.push(tag("node-parameters", &c.interpreter_options));
+        body.push(tag("working-dir", &project_path(&c.working_directory)));
+        body.push(tag(&format!("{prefix}-options"), &c.parameters));
+        let first = crate::split_args(&c.target).into_iter().next().unwrap_or_default();
+        let parts = crate::split_nodeid(&first);
+        let path = parts[0];
+        if path.is_empty() {
+            body.push(tag("scope-kind", "ALL"));
+        } else if parts.len() > 1 {
+            body.push(tag("test-file", &project_path(path)));
+            body.push("<test-names>".into());
+            for n in &parts[1..] {
+                body.push(format!("  {}", tag("test-name", n)));
+            }
+            body.push("</test-names>".into());
+            body.push(tag("scope-kind", "TEST"));
+        } else if crate::jstest::is_test_file(Path::new(path)) {
+            body.push(tag("test-file", &project_path(path)));
+            body.push(tag("scope-kind", "TEST_FILE"));
+        } else {
+            body.push(tag("test-directory", &project_path(path)));
+            body.push(tag("scope-kind", "DIRECTORY"));
+        }
     } else {
         body.push(tag("path-to-js-file", &project_path(&c.target)));
         body.push(tag("application-parameters", &c.parameters));

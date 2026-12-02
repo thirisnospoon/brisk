@@ -60,11 +60,13 @@ pub enum Kind {
     Doctest,
     Npm,
     Node,
+    Vitest,
+    Jest,
     JsDebug,
 }
 
 impl Kind {
-    const ALL: [Kind; 13] = [
+    const ALL: [Kind; 15] = [
         Kind::Script,
         Kind::Module,
         Kind::Pytest,
@@ -77,6 +79,8 @@ impl Kind {
         Kind::DjangoTests,
         Kind::Npm,
         Kind::Node,
+        Kind::Vitest,
+        Kind::Jest,
         Kind::JsDebug,
     ];
     fn of(c: &RunConfig) -> Kind {
@@ -91,6 +95,8 @@ impl Kind {
             (RunKind::DjangoTests, _) => Kind::DjangoTests,
             (RunKind::Npm, _) => Kind::Npm,
             (RunKind::Node, _) => Kind::Node,
+            (RunKind::Vitest, _) => Kind::Vitest,
+            (RunKind::Jest, _) => Kind::Jest,
             (RunKind::JsDebug, _) => Kind::JsDebug,
             (_, true) => Kind::Module,
             _ => Kind::Script,
@@ -110,6 +116,8 @@ impl Kind {
             Kind::DjangoTests => "Django tests",
             Kind::Npm => "npm",
             Kind::Node => "Node.js",
+            Kind::Vitest => "Vitest",
+            Kind::Jest => "Jest",
             Kind::JsDebug => "JavaScript Debug",
         }
     }
@@ -137,6 +145,8 @@ impl Kind {
             Kind::DjangoTests => "manage.py test",
             Kind::Npm => "npm run dev (pnpm, yarn, bun by the lock file)",
             Kind::Node => "node app.js, tsx app.ts",
+            Kind::Vitest => "vitest run src/math.test.ts (the project's vitest)",
+            Kind::Jest => "jest src/math.test.js (the project's jest)",
             Kind::JsDebug => "a page in Chrome or Edge, with breakpoints",
         }
     }
@@ -161,6 +171,8 @@ impl Kind {
             Kind::DjangoTests => RunKind::DjangoTests,
             Kind::Npm => RunKind::Npm,
             Kind::Node => RunKind::Node,
+            Kind::Vitest => RunKind::Vitest,
+            Kind::Jest => RunKind::Jest,
             Kind::JsDebug => RunKind::JsDebug,
             _ => RunKind::Python,
         };
@@ -270,7 +282,7 @@ fn template_fields(kind: Kind) -> Vec<Field> {
     if kind == Kind::JsDebug {
         return vec![F::Interpreter, F::AllowMultiple];
     }
-    if !matches!(kind, Kind::Pytest | Kind::Unittest | Kind::Doctest | Kind::Npm | Kind::Node) {
+    if !matches!(kind, Kind::Pytest | Kind::Unittest | Kind::Doctest | Kind::Npm | Kind::Node | Kind::Vitest | Kind::Jest) {
         v.extend([F::PythonConsole, F::EmulateTerminal]);
     }
     v
@@ -329,19 +341,20 @@ fn label(f: Field, kind: Kind) -> &'static str {
             Kind::Django | Kind::DjangoTests => "manage.py:",
             Kind::Npm => "package.json:",
             Kind::Node => "JavaScript file:",
+            Kind::Vitest | Kind::Jest => "Tests:",
             Kind::JsDebug => "URL:",
         },
         Field::Keywords => "Keywords (-k):",
         Field::Script => "Script:",
         Field::Parameters if kind == Kind::Npm => "Arguments:",
         Field::Parameters => "Parameters:",
-        Field::InterpreterOptions if kind == Kind::Node => "Node options:",
+        Field::InterpreterOptions if matches!(kind, Kind::Node | Kind::Vitest | Kind::Jest) => "Node options:",
         Field::InterpreterOptions => "Interpreter options:",
         Field::WorkingDirectory => "Working directory:",
         Field::Env => "Environment:",
         Field::EnvFiles => "Paths to .env files:",
         Field::Interpreter if kind == Kind::Npm => "Package manager:",
-        Field::Interpreter if kind == Kind::Node => "Node interpreter:",
+        Field::Interpreter if matches!(kind, Kind::Node | Kind::Vitest | Kind::Jest) => "Node interpreter:",
         Field::Interpreter if kind == Kind::JsDebug => "Browser:",
         Field::Interpreter => "Interpreter:",
         Field::BeforeRun => "Before launch, run:",
@@ -1185,12 +1198,16 @@ impl Workspace {
                                 Kind::Django | Kind::DjangoTests => "manage.py (no Django manage.py found in the project)".to_string(),
                                 Kind::Npm => "package.json (relative to the project)".to_string(),
                                 Kind::Node => "app.js or src/main.ts (relative to the project)".to_string(),
+                                Kind::Vitest | Kind::Jest => "src, src/math.test.ts::math::adds (empty: everything)".to_string(),
                                 Kind::JsDebug => "http://localhost:5173 (the dev server's page)".to_string(),
                             },
                             Field::Script => "dev, build, test (a key of \"scripts\")".into(),
                             Field::Parameters if kind == Kind::Npm => "passed to the script, e.g. --port 3000".into(),
                             Field::Interpreter if kind == Kind::Npm => "from the lock file: npm, pnpm, yarn or bun on PATH".into(),
                             Field::Interpreter if kind == Kind::Node => "node on PATH (TypeScript: the project's tsx)".into(),
+                            Field::Interpreter if matches!(kind, Kind::Vitest | Kind::Jest) => "node on PATH".into(),
+                            Field::Parameters if kind == Kind::Vitest => "vitest options, e.g. --bail 1".into(),
+                            Field::Parameters if kind == Kind::Jest => "jest options, e.g. --bail".into(),
                             Field::Interpreter if kind == Kind::JsDebug => "Chrome, else Edge (or the path of another Chromium browser)".into(),
                             Field::Parameters if kind == Kind::FastApi => "uvicorn options, e.g. --reload --port 8001".into(),
                             Field::Parameters if kind == Kind::Flask => "flask run options, e.g. --debug --port 5001".into(),
@@ -1201,6 +1218,8 @@ impl Workspace {
                                     "the script's folder".into()
                                 } else if kind == Kind::Npm {
                                     "the package.json folder".into()
+                                } else if matches!(kind, Kind::Vitest | Kind::Jest) {
+                                    "the folder of the package that has the runner".into()
                                 } else {
                                     "the project root".into()
                                 }

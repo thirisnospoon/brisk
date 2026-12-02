@@ -139,6 +139,9 @@ impl Workspace {
         if cfg.kind == brisk_run::RunKind::JsDebug {
             return self.start_browser_debug(cfg, window, cx);
         }
+        if cfg.kind.is_js_tests() {
+            return self.start_node_debug(cfg, window, cx);
+        }
         let remote = self.ssh_for(&cfg, cx);
         if remote.is_none() && self.remote_blocks(&cfg, "Debugging", cx) {
             return;
@@ -221,6 +224,46 @@ impl Workspace {
         self.debug.update(cx, |d, cx| {
             d.cwd = root;
             d.start(Adapter::Browser, None, name, format!("Opening {url}"), ("launch", args), Then::Debug(cfg), cx);
+        });
+        cx.notify();
+    }
+
+    /// Debug Vitest / Jest tests: Node.js under the inspector, through the same in-process
+    /// adapter as browser debugging.
+    fn start_node_debug(&mut self, cfg: RunConfig, window: &mut Window, cx: &mut Context<Self>) {
+        if self.before_launch(&cfg, crate::workspace::before_launch_ui::Then::Debug, window, cx) {
+            return;
+        }
+        if !self.env_files_ok(&cfg, cx) {
+            return;
+        }
+        self.save_all(cx);
+        let cmd = brisk_dap::cdp::node::free_port()
+            .map_err(|e| e.to_string())
+            .and_then(|port| brisk_run::jstest::debug_command(&self.root, &cfg, port).map(|c| (c, port)));
+        let (cmd, port) = match cmd {
+            Ok(c) => c,
+            Err(e) => {
+                self.show_toast(e, true, cx);
+                return;
+            }
+        };
+        if self.debug.read(cx).is_live() {
+            self.debug.update(cx, |d, cx| d.stop(cx));
+        }
+        {
+            let mut d = self.debug.as_mut(cx);
+            d.last = Some(cfg.clone());
+            d.last_attach = None;
+        }
+        let args = brisk_dap::cdp::node_launch_args(&cmd.program, &cmd.args, &cmd.cwd, &cmd.env, port, &self.root);
+        let name = cfg.name.clone();
+        let runner = if cfg.kind == brisk_run::RunKind::Jest { "Jest" } else { "Vitest" };
+        self.bottom = Some(BottomTool::Debug);
+        self.status = format!("Debugging '{name}' with {runner}");
+        self.debug.update(cx, |d, cx| {
+            d.cwd = cmd.cwd.clone();
+            d.start(Adapter::Browser, None, name, format!("Starting {runner}"), ("launch", args), Then::Debug(cfg), cx);
         });
         cx.notify();
     }

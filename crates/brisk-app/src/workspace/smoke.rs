@@ -17,6 +17,7 @@ mod git;
 mod gutter;
 mod hang;
 mod intel;
+mod jstest;
 mod keymap;
 mod latency;
 mod marks;
@@ -249,6 +250,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_NODE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.node_smoke(window, cx));
+    }
+    if let Ok(mode) = std::env::var("BRISK_SMOKE_JSTEST") {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.jstest_smoke(mode, window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_PROBE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.probe_smoke(window, cx));

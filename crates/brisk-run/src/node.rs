@@ -237,6 +237,13 @@ pub fn build(root: &Path, cfg: &RunConfig) -> Result<Command, String> {
             args.extend(split_args(&cfg.parameters));
             (program, args, dir)
         }
+        RunKind::Vitest | RunKind::Jest => {
+            let node = match custom {
+                Some(p) => p,
+                None => on_path("node").ok_or_else(|| missing("node"))?,
+            };
+            crate::jstest::command(root, cfg, node)?
+        }
         _ => return Err(format!("'{}' is not a Node.js configuration", cfg.name)),
     };
     let cwd = if cfg.working_directory.trim().is_empty() { cwd } else { resolve(root, &cfg.working_directory) };

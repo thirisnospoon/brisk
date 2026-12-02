@@ -509,7 +509,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Breakpoints set in the editor work in the original files: Vite's and webpack's source maps (inline or as `.map` files) take them to the code the browser runs, also for code that runs while the page loads. Files the server serves as they are (`/src/main.js`) need no map.
 - When stopped, the Debug window shows the frames at their original files and lines, the scopes (Locals, Closure, Block, Globals) with objects and arrays expandable, and Evaluate and Watches run in the selected frame. `F8`, `F7`, `Shift+F8`, `F9` and Pause work as for Python; conditional breakpoints too. The exception breakpoints pause on uncaught exceptions, or on every one when raised exceptions are on.
 - `console.log` and errors from the page appear in the Debug console. Closing the browser ends the session; Stop closes the browser.
-- Not yet: attaching to a browser that is already running, Node.js debugging and Set Value.
+- Not yet: attaching to a browser that is already running, debugging a Node.js program outside its tests (Vitest and Jest tests can be debugged, see below) and Set Value.
 
 ## Testing
 
@@ -536,6 +536,17 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - The test tree, gutter results, Rerun Failed and history work as for pytest. Progress is reported by Brisk's own runner; the command shown in the header is the usual one. `subTest`, `setUpClass` errors and modules that fail to import show up in the tree.
 - Imported from PyCharm (`tests` / `Unittests` and `tests` / `Doctests`).
 - Default test runner (in Edit Configuration Templates): what `Ctrl+Shift+F10` and gutter marks use. Autodetect (pytest if installed in the interpreter, otherwise unittest), pytest or Unittests. Stored in `.brisk/run.json` as `testRunner`, imported from `PROJECT_TEST_RUNNER` in the `.iml` file.
+
+### Vitest and Jest
+
+- JavaScript and TypeScript tests run with the project's own Vitest or Jest, as PyCharm's Vitest and Jest configurations do. The runner comes from the package the test file is in (or a workspace root above it): a `vitest.config.*` or `jest.config.*`, a `vitest` / `jest` dependency, the `jest` key of `package.json` or a script that calls one; otherwise one installed in its `node_modules`. Vitest wins when a package has both. Nothing is downloaded: without the package in `node_modules`, Brisk says to run `npm install`.
+- Test files are `*.test.*` and `*.spec.*` (`.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`) and JS / TS files in a `__tests__` folder.
+- Run marks in the gutter on `describe`, `test` and `it` blocks (with `.only`, `.skip`, `.each`, `.concurrent` and the like), nested as the blocks are. A click opens Run / Debug for that block; the block's name goes to the runner's `-t`, with `.each` placeholders (`%i`, `$a`) matching any case. After a run the marks show the results, as for pytest.
+- `Ctrl+Shift+F10` in a test file runs the block at the caret, or the whole file outside any block; on a test file in Project, the file.
+- Configuration kinds Vitest and Jest (Run > Edit Configurations): Tests is a folder, a file or `file::describe::test` (empty: everything), with the runner's options, node options, working directory (default: the folder of the package that has the runner), environment and the node interpreter (default: node on PATH). The command runs the runner's script with node: `node node_modules/vitest/vitest.mjs run …`, `node node_modules/jest/bin/jest.js …`. Saved as WebStorm's `JavaScriptTestRunnerVitest` / `JavaScriptTestRunnerJest` when stored as a project file.
+- Results go to the same test tree as pytest's: file → describe → test, with status and time, the failure (message, diff and a stack with clickable `file:line` links) and, for Vitest, each test's console output. Double click, `Enter` or `F4` opens the test's line. Rerun Failed Tests, Show Passed / Ignored, Sort by Duration, the Test History and Export Test Results work as for pytest. Tests that `-t` leaves out are not listed.
+- Progress comes from a small reporter Brisk adds next to the runner's default one (`--reporter` for Vitest 1 to 5, `--reporters` for Jest 27 and later); nothing is written into the project.
+- Debug runs the tests under the Node.js inspector and uses the same Debug window as browser debugging: breakpoints in test files and in the code they test (TypeScript through the runner's source maps), frames, variables, Evaluate, Watches and stepping. Jest runs in one process (`--runInBand`); Vitest opens the inspector in its test worker (`--inspect-brk`, one file at a time). The runner's output goes to the Debug console, and the session ends when the tests are done.
 
 ## Python console and packages
 
