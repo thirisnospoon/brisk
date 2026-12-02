@@ -3,10 +3,10 @@
 //! typing, completion words come from the lines around the caret, and inlay hints are off.
 //! From `LAZY_FOLD_LINES` lines on, fold markers are recomputed on a background thread
 //! `FOLD_DEBOUNCE` after the last edit instead of on every frame, and so are the ▶ run marks.
-//! The syntax tree of a large file is not parsed on the UI thread after an edit: the old tree
-//! is shifted to the new positions (highlights stay in place) and the incremental parse runs
-//! on a background thread (`background_parse`). Only a first parse without a tree runs here,
-//! within `PARSE_BUDGET`.
+//! The syntax tree of a file over `BG_PARSE_LINES` lines is not parsed on the UI thread after
+//! an edit: the old tree is shifted to the new positions (highlights stay in place) and the
+//! incremental parse runs on a background thread (`background_parse`). Only a first parse
+//! without a tree runs here, within `PARSE_BUDGET` in a large file.
 
 use super::Editor;
 use gpui::Context;
@@ -18,11 +18,16 @@ pub const BIG_LINES: usize = 20_000;
 /// How often throttled whole-file work may run while the text keeps changing.
 const REFRESH: Duration = Duration::from_millis(1000);
 
-/// From this many lines on, fold markers are computed off the UI thread.
-pub const LAZY_FOLD_LINES: usize = 5_000;
+/// From this many lines on, fold markers are computed off the UI thread (with the tree parsed
+/// there too, the markers of a fresh tree would cost about 2 ms per keystroke here).
+pub const LAZY_FOLD_LINES: usize = BG_PARSE_LINES;
 
 /// Pause in typing before the fold markers are recomputed.
 pub(super) const FOLD_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// From this many lines on, edits are parsed on a background thread: tree-sitter's error
+/// recovery on a half-typed statement takes 20-30 ms in a 5,000-line Python file.
+pub const BG_PARSE_LINES: usize = 2_000;
 
 /// Longest reparse on the UI thread in a large file.
 pub const PARSE_BUDGET: Duration = Duration::from_millis(30);
@@ -79,8 +84,9 @@ impl Editor {
                 if let Some(c) = e.folds.candidates.0.as_mut() {
                     *c = u64::MAX;
                 }
-                // The outline (Structure, breadcrumbs) was read without a complete tree.
-                e.scope_cache = Default::default();
+                // The outline (Structure, breadcrumbs) was read without a complete tree: keep
+                // drawing it, recompute it in the background.
+                e.outline_outdated();
                 if e.big.collapse_pending && e.syntax.as_ref().is_some_and(|s| !s.is_stale()) {
                     e.big.collapse_pending = false;
                     e.collapse_imports();

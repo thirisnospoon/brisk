@@ -144,6 +144,11 @@ pub enum RunKind {
     /// (brisk_dap::cdp); `interpreter` is the browser's path (empty: the first found).
     #[serde(rename = "jsdebug")]
     JsDebug,
+    /// PyCharm's Vitest: the project's vitest on `target` (files, folders or
+    /// `file::suite::test` blocks, like pytest's), through node (`interpreter`).
+    Vitest,
+    /// PyCharm's Jest, as Vitest.
+    Jest,
 }
 
 impl RunKind {
@@ -153,12 +158,17 @@ impl RunKind {
 
     /// Runs with Node.js tools, not Python.
     pub fn is_node(&self) -> bool {
-        matches!(self, RunKind::Npm | RunKind::Node)
+        matches!(self, RunKind::Npm | RunKind::Node | RunKind::Vitest | RunKind::Jest)
+    }
+
+    /// Vitest or Jest.
+    pub fn is_js_tests(&self) -> bool {
+        matches!(self, RunKind::Vitest | RunKind::Jest)
     }
 
     /// A test runner with a test tree in the Run window.
     pub fn is_tests(&self) -> bool {
-        matches!(self, RunKind::Pytest | RunKind::Unittest | RunKind::Doctest)
+        matches!(self, RunKind::Pytest | RunKind::Unittest | RunKind::Doctest | RunKind::Vitest | RunKind::Jest)
     }
 }
 
@@ -198,6 +208,9 @@ impl RunConfig {
     /// A context test configuration with the given runner (pytest, unittest or doctest),
     /// named as PyCharm does: "pytest in test_x.py", "Unittests for test_x.TestA.test_b".
     pub fn for_tests_with(root: &Path, path: &Path, scope: &[String], kind: RunKind) -> Self {
+        if let Some(r) = crate::jstest::Runner::of(kind) {
+            return Self::for_js_tests(root, path, scope, r);
+        }
         let rel = crate::relativize(root, path);
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| rel.clone());
         let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

@@ -9,6 +9,7 @@ pub mod django;
 pub mod env;
 pub mod envfile;
 mod interp;
+pub mod jstest;
 mod links;
 pub mod node;
 pub mod plots;

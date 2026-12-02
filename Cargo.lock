@@ -760,6 +760,7 @@ name = "brisk-git"
 version = "0.5.3"
 dependencies = [
  "brisk-platform",
+ "serde_json",
  "similar",
 ]
 
@@ -776,14 +777,18 @@ dependencies = [
 name = "brisk-index"
 version = "0.5.3"
 dependencies = [
+ "brisk-lint",
+ "brisk-lsp",
  "brisk-platform",
  "brisk-project",
  "brisk-search",
  "brisk-syntax",
+ "futures",
  "memchr",
  "memmap2",
  "regex",
  "regex-syntax",
+ "serde_json",
 ]
 
 [[package]]

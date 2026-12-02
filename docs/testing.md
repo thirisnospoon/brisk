@@ -219,6 +219,12 @@ Checks `Alt+Enter` → Import and its undo, Optimize Imports, auto-import in com
 - `usages`: the Find Usages tree for `add`.
 - `inlay`: the end of the run, with inlay hints.
 
+### `BRISK_SMOKE_AUTOIMPORT=1`
+
+Folder: empty, with a virtual environment in `.venv` (`python -m venv --without-pip .venv`). Writes `app/models.py`, a package `fakehttp` (with its `.dist-info`) in site-packages and `main.py` that uses `Account` and `HttpClient` without importing them.
+
+Checks `Alt+Enter` on both names: an import from the project for `Account`, the package's public module before its `_private` one for `HttpClient`. Applies both and checks where they go: after `import os` / `from pathlib import Path`, the package and the project each in a group of their own. `=popup` stops with the popup for `HttpClient` open, for screenshots at 1093x614.
+
 ### `BRISK_SMOKE_COMPLETE=1`
 
 Folder: empty. Writes `comp.py`.
@@ -463,6 +469,17 @@ Sets the breakpoint, debugs `url` and prints the frames (at the original file an
 
 `cargo test -p brisk-dap browser_session -- --ignored` checks the same without the UI: it serves such a site itself, starts the browser found on the machine and checks the stop in the TypeScript file, a local variable, an evaluation and a step.
 
+### `BRISK_SMOKE_JSTEST=1`
+
+Vitest in the app. Folder: a package with Vitest in `node_modules` and two files:
+
+- `src/math.ts`: `add(a, b)` (its second line is `const sum = a + b`) and `mul(a, b)`;
+- `src/math.test.ts`: `describe('math')` with `it('adds')` (prints a line), `it('multiplies')` (fails), `it.each(...)('add(%i, %i) = %i')` with two cases, then a top-level `test.skip('later')`, on lines 4, 5, 10, 14 and 19.
+
+Checks the gutter marks of the test file, runs the file (summary "Tests failed: 1, passed: 3, ignored: 1 of 5 tests"), the jump to the failed test's line, the gutter results, Rerun Failed Tests (only the failed test runs), then debugs `adds` with a breakpoint in `math.ts` (the stop, its locals) and resumes until the session ends with the runner's summary in the Debug console. `=tree` stays after the first run, `=debug` stays paused, for screenshots.
+
+The reporters themselves are checked without a runner by `cargo test -p brisk-run jstest`: Node runs each reporter with fake Vitest (current and 1.x / 2.x hooks) and Jest objects, and the events it writes are read into the test tree (skipped when node is not on PATH).
+
 ### `BRISK_SMOKE_DEBUGPY_OFFER=1`
 
 Starts debugging with an interpreter that has no debugpy, from an exe with no bundled copy (`lib\debugpy` next to it or `vendor\debugpy-lib` above it), and checks the offer to install debugpy, then presses Install; pip runs offline, so the check is that its error is shown. Prints `SKIP` when debugpy is found. `=offer` leaves the offer open.
@@ -581,6 +598,18 @@ Folder: a copy of the project. Writes `soak/` and makes the folder a Git reposit
 A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` sets another length. Each cycle opens 20 files, edits and undoes each, and closes them, runs a short script, opens a Terminal tab and closes it, runs Find in Files, opens and closes Search Everywhere, and reloads Git. After each cycle it prints private bytes, working set, handles, threads, GDI and USER objects, child processes and live editors. At the end it prints the growth per cycle (the first 3 cycles are warm-up and do not count) and the child processes still alive. It always exits with 0: read the numbers.
 
 `BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only the listed steps, to find which one grows. With all steps a cycle takes about 6 s. Caches fill for the first few minutes, so the line for the second half is the one that tells a leak. A clean run grows by 0 handles and 0 editors per cycle.
+
+### `BRISK_SMOKE_PULLS=1`
+
+Folder: a Git repository whose `origin` is a GitHub repository with open pull requests, for example `git init` plus `git remote add origin https://github.com/cli/cli.git` (no commits needed), on a branch that is not pushed. `gh` has to be signed in; with a fresh `APPDATA`, set `GH_CONFIG_DIR` to the real `%APPDATA%\GitHub CLI`.
+
+Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
+
+### `BRISK_SMOKE_TYPING=1|report`
+
+Folder: empty. Set `BRISK_TSC` for the TypeScript part.
+
+Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it. It prints p50 / p95 / max, the split into queue, wait for the frame and the frame itself, frames over 30 ms with their slowest parts, and the slowest parts per frame. GPUI draws on the next vsync, so up to 16.7 ms of each key is spent waiting for it. Exits with code 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over 50 ms; `=report` only prints.
 
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 

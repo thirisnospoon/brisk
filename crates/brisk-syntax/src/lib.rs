@@ -714,10 +714,37 @@ impl SyntaxTree {
     /// Python, descends only into statements that can hold a definition: expressions, strings
     /// and argument lists, most of the tree's nodes, are skipped.
     pub fn outline(&self, text: &str) -> Vec<OutlineItem> {
+        match &self.tree {
+            Some(tree) => outline_of(tree, self.lang, text),
+            None => Vec::new(),
+        }
+    }
+
+    /// The outline of the current tree, to compute off the UI thread: a copy of the tree
+    /// (cheap, shared nodes) with the text it was parsed from. `None` without a tree.
+    pub fn outline_job(&self) -> Option<OutlineJob> {
+        Some(OutlineJob { tree: self.tree.clone()?, lang: self.lang })
+    }
+}
+
+/// [`SyntaxTree::outline`] of a tree copy, for a background thread.
+pub struct OutlineJob {
+    tree: Tree,
+    lang: Lang,
+}
+
+impl OutlineJob {
+    /// `text` has to be the text the tree was parsed from.
+    pub fn run(&self, text: &str) -> Vec<OutlineItem> {
+        outline_of(&self.tree, self.lang, text)
+    }
+}
+
+fn outline_of(tree: &Tree, lang: Lang, text: &str) -> Vec<OutlineItem> {
+    {
         let mut out = Vec::new();
-        let Some(tree) = &self.tree else { return out };
-        let python = self.lang == Lang::Python;
-        if !python && !self.lang.is_js() {
+        let python = lang == Lang::Python;
+        if !python && !lang.is_js() {
             return out;
         }
         let mut cur = tree.walk();
@@ -759,7 +786,9 @@ impl SyntaxTree {
             }
         }
     }
+}
 
+impl SyntaxTree {
     /// Module-level assignments (`NAME = ...`, `x: int = ...`, `a, b = ...`), each name once,
     /// for Go to Symbol (PyCharm lists module variables and constants there too). In JS / TS:
     /// top-level `const` / `let` / `var` names (exported or not) that are not functions.

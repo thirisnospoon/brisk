@@ -213,6 +213,13 @@ pub(super) fn node_location(tree: &TestTree, i: usize) -> Option<(PathBuf, usize
     if let Some(l) = n.line {
         return Some((file, l));
     }
+    // Vitest / Jest without locations: the block in the file.
+    if brisk_run::jstest::is_test_file(&file) && n.depth > 1 {
+        let scope: Vec<String> = brisk_run::split_nodeid(&n.id)[1..].iter().map(|s| s.to_string()).collect();
+        if let Some(l) = std::fs::read_to_string(&file).ok().and_then(|t| brisk_run::jstest::locate(&t, &scope)) {
+            return Some((file, l));
+        }
+    }
     if !n.is_test && n.depth > 1 {
         // A class: find its definition.
         if let Ok(text) = std::fs::read_to_string(&file) {
@@ -384,7 +391,7 @@ impl TerminalPanel {
         cfg.target = failed.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(" ");
         cfg.keywords.clear();
         cfg.working_directory = r.cmd.cwd.display().to_string();
-        let cmd = brisk_run::build(&self.root, &cfg, &r.cmd.program);
+        let cmd = if cfg.kind.is_node() { brisk_run::node::build(&self.root, &cfg)? } else { brisk_run::build(&self.root, &cfg, &r.cmd.program) };
         let name = cfg.name.clone();
         self.run(cfg, cmd)?;
         Ok(Some(name))

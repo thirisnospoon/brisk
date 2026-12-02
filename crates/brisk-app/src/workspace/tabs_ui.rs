@@ -301,7 +301,7 @@ impl Workspace {
         parts.extend(rel.iter().map(|p| p.to_string_lossy().into_owned()));
         // The symbols around the caret follow the file (class › method); cached in the editor
         // per text version and caret line.
-        let (outline, chain) = e.update(cx, |ed, _| ed.caret_scope());
+        let (outline, chain) = e.update(cx, |ed, _| ed.caret_scope_view());
         let file = parts.len() - 1;
         let last = file + chain.len();
         let mut row = div()

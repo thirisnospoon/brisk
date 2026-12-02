@@ -1,6 +1,7 @@
 //! Run icons in the gutter, like PyCharm's: `if __name__ == "__main__":`, pytest tests and
 //! `Test*` classes in test files, and `def main` when the file has no `__main__` block;
-//! `package.json` scripts; Compose services and a Dockerfile's `FROM`.
+//! `package.json` scripts; Compose services and a Dockerfile's `FROM`; the `describe` /
+//! `test` / `it` blocks of a JS / TS test file in a package with Vitest or Jest.
 //! A click asks the workspace for the Run / Debug menu; pytest results color the icon.
 
 use super::Editor;
@@ -91,8 +92,11 @@ pub fn run_marks(text: &str, test_file: bool) -> Vec<RunMark> {
 }
 
 /// The marks of the file `name`: `package.json` scripts, Compose services, a Dockerfile's
-/// build, else Python's.
-fn marks_for(text: &str, test_file: bool, name: &str) -> Vec<RunMark> {
+/// build, a JS test file's blocks (`js`), else Python's.
+fn marks_for(text: &str, test_file: bool, name: &str, js: bool) -> Vec<RunMark> {
+    if js {
+        return brisk_run::jstest::blocks(text).into_iter().map(|b| RunMark { line: b.line, target: RunTarget::Test(b.scope) }).collect();
+    }
     if is_docker_name(name) {
         return brisk_run::devcontainer::docker_marks(name, text).into_iter().map(|(line, m)| RunMark { line, target: RunTarget::Docker(m) }).collect();
     }
@@ -117,12 +121,24 @@ impl Editor {
         if self.show_gutter
             && !self.is_field
             && self.path.is_some()
-            && (self.is_python() || self.is_stylesheet() || matches!(self.file_name().as_str(), n if n == "package.json" || is_docker_name(n)))
+            && (self.is_python()
+                || self.is_stylesheet()
+                || matches!(self.file_name().as_str(), n if n == "package.json" || is_docker_name(n))
+                || self.is_js_test())
         {
             px(SLOT)
         } else {
             px(0.)
         }
+    }
+
+    /// A JS / TS test file of a package with Vitest or Jest.
+    pub fn is_js_test(&self) -> bool {
+        self.path
+            .as_deref()
+            .filter(|p| brisk_run::jstest::is_test_file(p))
+            .and_then(|p| p.parent())
+            .is_some_and(|d| brisk_run::jstest::detect_cached(d).is_some())
     }
 
     /// CSS, SCSS, Less: the slot shows colour swatches.
@@ -152,7 +168,8 @@ impl Editor {
         if self.run_cache.0 != v {
             let test = self.path.as_deref().is_some_and(brisk_run::is_test_file);
             self.text();
-            self.run_cache = (v, marks_for(&self.text_cache.1, test, &self.file_name()));
+            let js = self.is_js_test();
+            self.run_cache = (v, marks_for(&self.text_cache.1, test, &self.file_name(), js));
         }
         self.run_cache.1.clone()
     }
@@ -187,8 +204,9 @@ impl Editor {
                     }
                     let test = e.path.as_deref().is_some_and(brisk_run::is_test_file);
                     let name = e.file_name();
+                    let js = e.is_js_test();
                     let text = e.text().to_string();
-                    Some(cx.background_executor().spawn(async move { marks_for(&text, test, &name) }))
+                    Some(cx.background_executor().spawn(async move { marks_for(&text, test, &name, js) }))
                 })
                 .ok()
                 .flatten();

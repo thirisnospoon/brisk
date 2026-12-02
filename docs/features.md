@@ -123,7 +123,9 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - After an edit, the syntax tree is reparsed only around the change, so highlighting keeps up in a 50,000-line file.
 - In files over 20,000 lines, full reparses, usage highlighting and run marks are computed on a background thread. Until a reparse finishes, the previous highlighting is kept and shifted with the text. The first parse when opening such a file also runs in the background.
 - In files over 20,000 lines, inlay hints are off, the longest-line width updates at most once a second, and completion without ty takes words from the 2,000 lines around the caret. A notification says so when the file opens.
-- In files from 5,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
+- In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
+- The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
 
 ## Navigation and search
 
@@ -136,7 +138,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Search Everywhere (`Shift Shift`) with tabs All / Classes / Files / Symbols / Actions. Switch tabs with a click, `Tab` or by repeating the shortcut.
 - `Ctrl+N` Go to Class, `Ctrl+Shift+N` Go to File, `Ctrl+Alt+Shift+N` Go to Symbol, `Ctrl+Shift+A` Find Action, `Ctrl+E` Recent Files, `Ctrl+G` Go to Line (accepts `line:column`).
 - Find Action matches a whole word or the start of words (`sf` finds Show Files, not every title with an s and an f), and an action reachable from several menus is listed once.
-- Files are indexed in the background, respecting `.gitignore`, with fuzzy matching. Classes and functions of all `.py` files, and of JS / TS files (classes, interfaces, enums, functions, methods, `const f = () => …` and top-level constants; minified bundles and `.d.ts` are skipped), are indexed by tree-sitter in the background and updated after each save. The index is saved in Brisk's cache folder, so on the next open Search Everywhere finds symbols at once, before the project has been walked; then only files with a different size or modification time are parsed again. Structure, breadcrumbs and sticky lines use the same outline. This does not need ty or a TypeScript server.
+- Files are indexed in the background, respecting `.gitignore`, with fuzzy matching. Classes and functions of all `.py` files, and of JS / TS files (classes, interfaces, enums, functions, methods, `const f = () => …` and top-level constants; minified bundles and `.d.ts` are skipped), are indexed by tree-sitter in the background and updated after each save. The index is saved in Brisk's cache folder, so on the next open Search Everywhere finds symbols at once, before the project has been walked; then only files with a different size or modification time are parsed again. The classes, functions and methods of the project interpreter's packages (its site-packages) follow the project's own in the Classes and Symbols tabs, with the package name on the right. Their index is built once per environment, kept in the same cache folder and shared by every project that uses the environment; after an install or upgrade it is rebuilt from the previous one, parsing only what changed. Structure, breadcrumbs and sticky lines use the same outline. This does not need ty or a TypeScript server.
 - Names match by prefix and by word starts: `fbp` finds `find_by_prefix`, `UR` finds `UserRepository`, `Repo.ad` finds member `ad…` of class `Repo…`. Go to Symbol also lists module-level variables and constants (`MAX_RETRIES`).
 - `Ctrl+F12` File Structure (with a filter), `Alt+↑/↓` previous / next method.
 - `Ctrl+Shift+T` Go to Test: from `shapes.py` to `test_shapes.py` or `shapes_test.py` (the one closest in the tree first) and back, landing on `test_area` from `area`, `TestShape` from `Shape` and the other way round. When there is no test, Create New Test… writes `test_shapes.py` into the project's `tests` folder (or next to the module) with an import and a failing test for the function or class at the caret: pytest style, or a `TestCase` when the default test runner is Unittests.
@@ -211,13 +213,13 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - The selected item shows its documentation on the right. Kind markers: `c` class, `f` function, `m` method, `v` variable or value, `p` field or property, `▣` module, `k` keyword.
 - `Ctrl+P` Parameter Info opens after `(` and updates after `,`, with the active parameter highlighted (by position or by `key=`). Overloaded functions show one line per overload; the ones that match the call are not dimmed. A function without parameters shows `<no parameters>`.
 - Postfix completion after `expr.`: `if`, `not`, `for`, `print`, `return`, `par`. For example `x > 1.if` → `if x > 1:`, `items.for` → `for item in items:`, `f(x).par` → `(f(x))`. Works without ty.
-- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line, in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
+- `Alt+Enter` on an unknown name offers Import (`Import 'collections.defaultdict'`, best module first) and Qualify (`Qualify as 'pkg.util.add'`) from ty, next to ruff's fixes. The import is merged into an existing `from … import` or added as a new line in its group (standard library, installed packages, the project, relative imports, as Optimize Imports sorts them), in one undo step. The first import search in a large environment can take a couple of seconds ("Looking for imports…" in the status bar).
 
 ### Intentions (`Alt+Enter`)
 
 Next to ruff's fixes, `Alt+Enter` offers PyCharm's intentions. Without ty only the purely syntactic ones are available. Each is one undo step.
 
-- Import `'pkg.mod.name'` from the project's own symbol index, when ty did not already offer the same import.
+- Import `'pkg.mod.name'` from the symbol indexes, when ty did not already offer the same import: the project's modules first, then the installed packages' (with the package on the right); in each, public modules before `_private` ones, modules outside tests first, shallower first.
 - Create function `'name'` on a call to an unknown name: `def name(arg, …): pass` before the current top-level statement, with PEP 8 blank lines. For a capitalized name, Create class `'Name'` comes first: a class whose `__init__` takes the arguments and stores them.
 - Create parameter `'x'` for an unknown name inside a function: `x=None` is added to its parameters (before `*args` and keyword-only ones), so existing calls keep working.
 - Create attribute `'x'` for an unknown `self.x` in a method: `self.x = None` at the end of `__init__`, which is written if the class has none.
@@ -509,7 +511,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Breakpoints set in the editor work in the original files: Vite's and webpack's source maps (inline or as `.map` files) take them to the code the browser runs, also for code that runs while the page loads. Files the server serves as they are (`/src/main.js`) need no map.
 - When stopped, the Debug window shows the frames at their original files and lines, the scopes (Locals, Closure, Block, Globals) with objects and arrays expandable, and Evaluate and Watches run in the selected frame. `F8`, `F7`, `Shift+F8`, `F9` and Pause work as for Python; conditional breakpoints too. The exception breakpoints pause on uncaught exceptions, or on every one when raised exceptions are on.
 - `console.log` and errors from the page appear in the Debug console. Closing the browser ends the session; Stop closes the browser.
-- Not yet: attaching to a browser that is already running, Node.js debugging and Set Value.
+- Not yet: attaching to a browser that is already running, debugging a Node.js program outside its tests (Vitest and Jest tests can be debugged, see below) and Set Value.
 
 ## Testing
 
@@ -536,6 +538,17 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - The test tree, gutter results, Rerun Failed and history work as for pytest. Progress is reported by Brisk's own runner; the command shown in the header is the usual one. `subTest`, `setUpClass` errors and modules that fail to import show up in the tree.
 - Imported from PyCharm (`tests` / `Unittests` and `tests` / `Doctests`).
 - Default test runner (in Edit Configuration Templates): what `Ctrl+Shift+F10` and gutter marks use. Autodetect (pytest if installed in the interpreter, otherwise unittest), pytest or Unittests. Stored in `.brisk/run.json` as `testRunner`, imported from `PROJECT_TEST_RUNNER` in the `.iml` file.
+
+### Vitest and Jest
+
+- JavaScript and TypeScript tests run with the project's own Vitest or Jest, as PyCharm's Vitest and Jest configurations do. The runner comes from the package the test file is in (or a workspace root above it): a `vitest.config.*` or `jest.config.*`, a `vitest` / `jest` dependency, the `jest` key of `package.json` or a script that calls one; otherwise one installed in its `node_modules`. Vitest wins when a package has both. Nothing is downloaded: without the package in `node_modules`, Brisk says to run `npm install`.
+- Test files are `*.test.*` and `*.spec.*` (`.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`) and JS / TS files in a `__tests__` folder.
+- Run marks in the gutter on `describe`, `test` and `it` blocks (with `.only`, `.skip`, `.each`, `.concurrent` and the like), nested as the blocks are. A click opens Run / Debug for that block; the block's name goes to the runner's `-t`, with `.each` placeholders (`%i`, `$a`) matching any case. After a run the marks show the results, as for pytest.
+- `Ctrl+Shift+F10` in a test file runs the block at the caret, or the whole file outside any block; on a test file in Project, the file.
+- Configuration kinds Vitest and Jest (Run > Edit Configurations): Tests is a folder, a file or `file::describe::test` (empty: everything), with the runner's options, node options, working directory (default: the folder of the package that has the runner), environment and the node interpreter (default: node on PATH). The command runs the runner's script with node: `node node_modules/vitest/vitest.mjs run …`, `node node_modules/jest/bin/jest.js …`. Saved as WebStorm's `JavaScriptTestRunnerVitest` / `JavaScriptTestRunnerJest` when stored as a project file.
+- Results go to the same test tree as pytest's: file → describe → test, with status and time, the failure (message, diff and a stack with clickable `file:line` links) and, for Vitest, each test's console output. Double click, `Enter` or `F4` opens the test's line. Rerun Failed Tests, Show Passed / Ignored, Sort by Duration, the Test History and Export Test Results work as for pytest. Tests that `-t` leaves out are not listed.
+- Progress comes from a small reporter Brisk adds next to the runner's default one (`--reporter` for Vitest 1 to 5, `--reporters` for Jest 27 and later); nothing is written into the project.
+- Debug runs the tests under the Node.js inspector and uses the same Debug window as browser debugging: breakpoints in test files and in the code they test (TypeScript through the runner's source maps), frames, variables, Evaluate, Watches and stepping. Jest runs in one process (`--runInBand`); Vitest opens the inspector in its test worker (`--inspect-brk`, one file at a time). The runner's output goes to the Debug console, and the session ends when the tests are done.
 
 ## Python console and packages
 
@@ -572,6 +585,17 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - Stash Changes…: a message and Include untracked files (`Alt+U`). Open files are saved first. Unstash Changes…: the stash list with Apply, Pop and Drop (`Enter`, `Shift+Enter`, `Delete`) and the files of the selected stash; clicking a file shows its diff against the commit the stash was made on. A conflict on apply opens Conflicts.
 - Show History (VCS Operations, or Git: Show History in the context menu of a file in the tree or editor): the file's commits, following renames, with the selected commit's patch on the right. `Enter`, `Ctrl+D` or double click opens the full diff. With a selection in the editor, Show History for Selection lists only the commits that changed those lines (`git log -L`).
 - Success and error notifications. After operations, open files are reloaded from disk; unsaved edits are left alone.
+
+### GitHub pull requests
+
+- Pull Requests tool window, as in PyCharm. Open it from Git › View Pull Requests, View › Tool Windows, or the stripe button (shown when a remote is on github.com). It works through the GitHub CLI (`gh`), so `gh auth login` is the only sign-in and Brisk stores no token. Without `gh`, the window says how to install it. `BRISK_GH` points to another `gh`.
+- The list on the left shows Open, Merged, Closed or All (the 100 most recently updated). Each row has the number, title, author and last update. `↑/↓` move through it, `Esc` returns to the editor, and ↻ reads it again.
+- On the right is the selected pull request. Its header has the state, the review decision and the branches. Checkout puts its branch in the working tree (`gh pr checkout`), and ↗ opens it on GitHub. It has three tabs:
+  - Overview: the description, then the conversation (comments and reviews with their verdicts) in time order, then the review comment threads with their file and line.
+  - Files: changed files with `+`/`−` counts. The selected file's diff has review comments under the lines they are on; outdated ones come at the end.
+  - Checks: failed first, then running, passed and skipped. A click opens the check's page.
+- New Pull Request (`+` in the header, or Git › Create Pull Request…) comes from the current branch. The title and description come from the last commit and the base is the default branch; Draft is optional. `Ctrl+Enter` creates the pull request and `Esc` cancels. If the branch is not pushed, has unpushed commits or is the base itself, the form says so and stays disabled.
+- Not yet: posting comments or reviews, and merging. Use Open on GitHub for these.
 
 ## Database
 

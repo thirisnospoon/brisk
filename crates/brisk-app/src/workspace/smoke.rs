@@ -5,6 +5,7 @@ use super::*;
 
 mod actions;
 mod ansi;
+mod autoimport;
 mod bars;
 mod big;
 mod complete;
@@ -17,6 +18,7 @@ mod git;
 mod gutter;
 mod hang;
 mod intel;
+mod jstest;
 mod keymap;
 mod latency;
 mod marks;
@@ -47,6 +49,7 @@ mod test_runners;
 mod test_view;
 mod tour;
 mod ts;
+mod typing;
 mod vcs;
 mod w7;
 mod w7_2;
@@ -88,11 +91,17 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     if std::env::var_os("BRISK_SMOKE_CSS").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.css_smoke(window, cx));
     }
+    if std::env::var_os("BRISK_SMOKE_PULLS").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.pulls_smoke(window, cx));
+    }
     if std::env::var_os("BRISK_SMOKE_PROJMEM").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.projmem_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_COMPLETE").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.complete_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_AUTOIMPORT").is_some() {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.autoimport_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_INTEL").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.intel_smoke(window, cx));
@@ -251,6 +260,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     if std::env::var_os("BRISK_SMOKE_NODE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.node_smoke(window, cx));
     }
+    if let Ok(mode) = std::env::var("BRISK_SMOKE_JSTEST") {
+        cx.defer_in(window, move |this: &mut Workspace, window, cx| this.jstest_smoke(mode, window, cx));
+    }
     if std::env::var_os("BRISK_SMOKE_PROBE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.probe_smoke(window, cx));
     }
@@ -298,6 +310,8 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_OPEN").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.open_smoke(window, cx));
+    } else if std::env::var_os("BRISK_SMOKE_TYPING").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.typing_smoke(window, cx));
     } else if crate::stall::frames_enabled() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.list_scroll_smoke(window, cx));
     }
