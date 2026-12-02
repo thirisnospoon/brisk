@@ -282,11 +282,8 @@ pub fn run_script(host: &str, script: &str, input: Option<&[u8]>) -> Result<Stri
     let mut c = script_command(host, script);
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("Cannot start ssh: {e}"))?;
-    if let (Some(data), Some(mut stdin)) = (input, child.stdin.take()) {
-        let data = data.to_vec();
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(&data);
-        });
+    if let (Some(data), Some(stdin)) = (input, child.stdin.take()) {
+        brisk_platform::process::feed_stdin(stdin, data.to_vec());
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if out.status.success() {

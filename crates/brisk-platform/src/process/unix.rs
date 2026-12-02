@@ -49,3 +49,11 @@ pub fn start_unix_ms(_: &Child) -> Option<u64> {
 pub fn has_window(_: u32) -> bool {
     false
 }
+
+/// From `/proc/self` on Linux; `None` elsewhere.
+pub fn resources() -> Option<super::Resources> {
+    let handles = std::fs::read_dir("/proc/self/fd").ok()?.count() as u32;
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let threads = status.lines().find_map(|l| l.strip_prefix("Threads:")).and_then(|v| v.trim().parse().ok())?;
+    Some(super::Resources { handles, threads, gdi: 0, user: 0 })
+}

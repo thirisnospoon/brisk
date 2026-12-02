@@ -222,7 +222,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find.open = false;
         self.find.cancel.store(true, Ordering::Relaxed);
         self.focus_editor(window, cx);

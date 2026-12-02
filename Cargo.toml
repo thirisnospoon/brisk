@@ -33,6 +33,9 @@ exclude = ["third_party"]
 # it is not compiled on Windows.
 [patch.crates-io]
 xattr = { path = "third_party/xattr" }
+# alacritty_terminal 0.26.0 leaks four handles per ConPTY session on Windows (process,
+# thread, two pipe ends); third_party/alacritty_terminal is that release with them closed.
+alacritty_terminal = { path = "third_party/alacritty_terminal" }
 
 [workspace.package]
 version = "0.5.3"
