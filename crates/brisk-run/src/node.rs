@@ -243,7 +243,7 @@ pub fn build(root: &Path, cfg: &RunConfig) -> Result<Command, String> {
     };
     let cwd = if cfg.working_directory.trim().is_empty() { cwd } else { resolve(root, &cfg.working_directory) };
     // npm already puts the package's .bin on PATH; a node run gets it too.
-    let sep = if cfg!(windows) { ";" } else { ":" };
+    let sep = brisk_platform::fs::PATH_LIST_SEP;
     let mut env = HashMap::new();
     let mut path: Vec<String> = bin_dirs(&cwd, root).iter().map(|p| p.display().to_string()).collect();
     path.push(std::env::var("PATH").unwrap_or_default());

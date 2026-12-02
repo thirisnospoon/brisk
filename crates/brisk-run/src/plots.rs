@@ -70,7 +70,7 @@ pub fn apply(cmd: &mut Command, root: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     let dir = backend_dir()?;
-    let sep = if cfg!(windows) { ";" } else { ":" };
+    let sep = brisk_platform::fs::PATH_LIST_SEP;
     let pp = match cmd.env.get("PYTHONPATH").filter(|p| !p.is_empty()) {
         Some(p) => format!("{p}{sep}{}", dir.display()),
         None => dir.display().to_string(),
