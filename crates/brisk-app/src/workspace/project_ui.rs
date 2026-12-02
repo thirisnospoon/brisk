@@ -245,6 +245,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     this.symbols.building = false;
                     if let Some(idx) = saved {
+                        super::budget_probe::mark("symbols_from_disk");
                         let files = Arc::new(idx.file_list(&root));
                         this.symbols.list = Some(Arc::new(SymIndex(idx)));
                         this.symbols.files = Some(files.clone());
@@ -287,6 +288,7 @@ impl Workspace {
             let (idx, changed) = task.await;
             let list = Arc::new(SymIndex(idx));
             let _ = this.update(cx, |this, cx| {
+                super::budget_probe::mark("symbols_built");
                 this.symbols.building = false;
                 this.symbols.list = Some(list.clone());
                 this.symbols.files = Some(files);

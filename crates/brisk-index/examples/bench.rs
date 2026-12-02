@@ -55,6 +55,13 @@ fn main() {
     println!("rebuild, no edits {} (stat of every file, nothing parsed)", ms(t));
     assert_eq!(again.len(), back.len());
 
+    // A save: the file is named, nothing else is looked at.
+    let one: std::collections::HashSet<String> = list.files.iter().filter(|f| f.ends_with(".py")).take(1).cloned().collect();
+    let t = Instant::now();
+    let up = SymbolIndex::update(&list, &back, &one);
+    println!("update, one saved {} ({one:?})", ms(t));
+    assert_eq!(up.len(), back.len());
+
     for q in &queries {
         let ql = q.to_lowercase();
         let t = Instant::now();
@@ -108,6 +115,11 @@ fn trigrams(root: &std::path::Path, list: &FileList, cache: &std::path::Path) {
     let again = TrigramIndex::build(list, Some(&idx));
     println!("trigrams: rebuild, no edits {}", ms(t));
     assert!(again.same_content(&idx));
+    let one: std::collections::HashSet<String> = list.files.iter().filter(|f| f.ends_with(".py")).take(1).cloned().collect();
+    let t = Instant::now();
+    let up = TrigramIndex::update(list, &idx, &one);
+    println!("trigrams: update, one saved {}", ms(t));
+    assert!(up.same_content(&idx));
     let cases: [(&str, bool); 6] = [
         ("def parse_args", false),
         ("HTTPConnection", false),
