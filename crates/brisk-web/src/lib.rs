@@ -6,8 +6,10 @@
 //!
 //! Everything is read from the source with tree-sitter; nothing is imported or run.
 
+pub mod css;
 mod refs;
 mod scan;
+pub mod tailwind;
 mod ts;
 
 pub use refs::{looks_like_template, python_ref, template_ref, templates_in_scope, Ref};
