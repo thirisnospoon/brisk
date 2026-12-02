@@ -567,3 +567,11 @@ Checks the TODO list, adding a TODO and saving, `Enter` navigation and collapsin
 Folder: a copy of the project. Writes `mb_flood.py` and `mb_tabs/`.
 
 Runs a script that prints 200,000 lines, opens and closes 50 tabs, runs Find in Files, and prints the working set, private bytes and the number of live child processes. Exits with code 1 if the working set is over budget (250 MB by default, `=<MB>` sets another). `=hold` leaves the window open.
+
+Between opening and closing the tabs, background tabs drop their syntax trees, as idle tabs do after a few minutes. The line before the tab totals shows how much that frees.
+
+### `BRISK_SMOKE_PROJMEM=<file>;<file>`
+
+Folder: a copy of a real, medium-sized project. Set `BRISK_TSC` when a file is TS / JS.
+
+Opens the files (paths relative to the project), so their language servers start: ty for Python, TypeScript for TS / JS. It waits until the servers are ready, gives them 15 s to check the project, then samples the working set of Brisk and every process it started for 30 s. It prints the peak and each server's memory. Exits with code 1 above the budget: 400 MB by default (the target in [goals.md](goals.md)); `BRISK_SMOKE_PROJMEM_MB` sets another.

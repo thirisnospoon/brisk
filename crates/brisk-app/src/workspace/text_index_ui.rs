@@ -22,9 +22,18 @@ pub(super) struct TextIndex {
     over: Option<Arc<FileList>>,
     building: bool,
     /// Asked to refresh while a build ran.
-    again: bool,
+    again: Option<Refresh>,
     /// Files saved since `idx` was built (relative paths).
     saved: HashSet<String>,
+    /// Saved while a build ran (it may have read the text from before the save).
+    saved_while_building: HashSet<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Refresh {
+    List,
+    Saves,
+    Disk,
 }
 
 /// What a search needs to read fewer files: the index and the files it may not know.
@@ -43,27 +52,41 @@ fn rel(root: &Path, p: &Path) -> Option<String> {
 }
 
 impl Workspace {
-    /// Builds the index over the current file list in the background, when it is missing,
-    /// built over another list, or `refresh` asks to look for files changed on disk.
-    pub(super) fn ensure_text_index(&mut self, refresh: bool, cx: &mut Context<Self>) {
+    /// Brings the index up to date in the background. `Refresh::List` builds it when it is
+    /// missing or was built over another file list; `Refresh::Saves` reads only the files
+    /// Brisk saved since; `Refresh::Disk` also looks for files other programs changed (one
+    /// listing per folder). Only files with a new size or modification time are read.
+    pub(super) fn ensure_text_index(&mut self, how: Refresh, cx: &mut Context<Self>) {
         let Some(files) = self.files.clone() else { return };
         let t = &mut self.text_index;
+        let same = t.over.as_ref().is_some_and(|o| Arc::ptr_eq(o, &files));
         if t.building {
-            t.again |= refresh || !t.over.as_ref().is_some_and(|o| Arc::ptr_eq(o, &files));
+            t.again = Some(match (t.again, how) {
+                (Some(Refresh::Disk), _) | (_, Refresh::Disk) => Refresh::Disk,
+                (Some(Refresh::Saves), _) | (_, Refresh::Saves) => Refresh::Saves,
+                _ => Refresh::List,
+            });
             return;
         }
-        if !refresh && t.over.as_ref().is_some_and(|o| Arc::ptr_eq(o, &files)) {
-            return;
-        }
+        let only = match how {
+            Refresh::List if same => return,
+            Refresh::Saves if same && t.saved.is_empty() => return,
+            Refresh::Saves if same => Some(t.saved.clone()),
+            _ => None,
+        };
         t.building = true;
-        t.again = false;
+        t.again = None;
+        let read = t.saved.clone();
         let old = t.idx.clone();
         let file = saved_index(&self.root);
         let for_task = files.clone();
         let task = cx.background_executor().spawn(async move {
             let loaded = if old.is_none() { TrigramIndex::load(&file).map(Arc::new) } else { None };
             let old = old.or(loaded);
-            let idx = TrigramIndex::build(&for_task, old.as_deref());
+            let idx = match (&old, &only) {
+                (Some(o), Some(only)) => TrigramIndex::update(&for_task, o, only),
+                _ => TrigramIndex::build(&for_task, old.as_deref()),
+            };
             let changed = old.as_ref().is_none_or(|o| !o.same_content(&idx));
             // Saved, then read back mapped: the built copy's memory is freed.
             let idx = if changed && idx.save(&file).is_ok() { TrigramIndex::load(&file).unwrap_or(idx) } else { idx };
@@ -76,24 +99,36 @@ impl Workspace {
                 t.building = false;
                 t.idx = Some(Arc::new(idx));
                 t.over = Some(files);
-                t.saved.clear();
-                let again = t.again;
+                // Saved again while this ran: still dirty, the next update reads it.
+                let later = std::mem::take(&mut t.saved_while_building);
+                t.saved.retain(|p| !read.contains(p) || later.contains(p));
+                let again = t.again.take();
                 // Results read while the index was out of date: search again.
                 if changed && this.find.open {
                     this.schedule_search(cx);
                 }
-                if again {
-                    this.ensure_text_index(true, cx);
+                if let Some(how) = again {
+                    this.ensure_text_index(how, cx);
                 }
             });
         })
         .detach();
     }
 
-    /// Files Brisk saved: searched whatever the index says, until it is rebuilt.
-    pub(super) fn text_files_saved(&mut self, saved: &[PathBuf]) {
+    /// Files Brisk saved: searched whatever the index says until an update has read them.
+    /// The indexes read them lazily: the symbol index when it is next used, the trigram
+    /// index now if Find in Files is open (it is searching), else when it opens.
+    pub(super) fn text_files_saved(&mut self, saved: &[PathBuf], cx: &mut Context<Self>) {
         let root = self.root.clone();
-        self.text_index.saved.extend(saved.iter().filter_map(|p| rel(&root, p)));
+        let rels: Vec<String> = saved.iter().filter_map(|p| rel(&root, p)).collect();
+        self.symbols.saved_paths.extend(rels.iter().cloned());
+        if self.text_index.building {
+            self.text_index.saved_while_building.extend(rels.iter().cloned());
+        }
+        self.text_index.saved.extend(rels);
+        if self.find.open {
+            self.ensure_text_index(Refresh::Saves, cx);
+        }
     }
 
     /// The index for a search over `self.files` (or a part of it), when it covers that list.

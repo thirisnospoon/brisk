@@ -357,10 +357,28 @@ impl SymbolIndex {
     /// modification time are those in `old` keep their symbols from it instead of being
     /// parsed again.
     pub fn build(list: &FileList, old: Option<&SymbolIndex>) -> SymbolIndex {
-        let by_path: Option<HashMap<&str, usize>> = old.map(|o| (0..o.n_files).map(|f| (o.path(f as u32), f)).collect());
+        Self::build_with(list, old, None)
+    }
+
+    /// `old` brought up to date with `list` when only the files in `changed` (relative
+    /// paths) can differ from what `old` has: those and the files `old` does not have are
+    /// read, every other file keeps its symbols without its folder being listed.
+    pub fn update(list: &FileList, old: &SymbolIndex, changed: &std::collections::HashSet<String>) -> SymbolIndex {
+        Self::build_with(list, Some(old), Some(changed))
+    }
+
+    fn build_with(list: &FileList, old: Option<&SymbolIndex>, changed: Option<&std::collections::HashSet<String>>) -> SymbolIndex {
+        // A changed file is read again even when its size and time look the same.
+        let by_path: Option<HashMap<&str, usize>> =
+            old.map(|o| (0..o.n_files).map(|f| (o.path(f as u32), f)).filter(|(p, _)| !changed.is_some_and(|c| c.contains(*p))).collect());
         let old_ref = old.zip(by_path.as_ref());
         let n = list.files.len();
-        let stamps = stamps(list);
+        let stamps = match (changed, old, &by_path) {
+            (Some(changed), Some(o), Some(by)) => {
+                list.files.iter().map(|rel| if changed.contains(rel) { None } else { by.get(rel.as_str()).map(|&f| o.stamp(f)) }).collect()
+            }
+            _ => stamps(list),
+        };
         let next = std::sync::atomic::AtomicUsize::new(0);
         let work = || {
             let mut out = Vec::new();
@@ -744,7 +762,8 @@ def main():
         let stamp = first.stamp(list.files.iter().position(|f| f == "pkg/models.py").unwrap());
         let models = d.join("pkg/models.py");
         let mtime = std::fs::metadata(&models).unwrap().modified().unwrap();
-        std::fs::write(&models, "class Other:\n    pass\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n").unwrap();
+        // Longer than the old text: cut to the old size below, it stays text.
+        std::fs::write(&models, format!("class Other:\n    pass{}", "\n".repeat(200))).unwrap();
         let f = std::fs::File::options().write(true).open(&models).unwrap();
         f.set_len(stamp.0).unwrap();
         f.set_modified(mtime).unwrap();
@@ -754,6 +773,43 @@ def main():
         assert!(got.iter().any(|g| g == "app.py:helper:3:4"), "{got:?}");
         assert!(got.iter().any(|g| g == "pkg/models.py:User:0:6"), "kept: {got:?}");
         assert!(!got.iter().any(|g| g.contains("Other")), "{got:?}");
+        // Told that it changed, it is read whatever its stamp.
+        let changed: std::collections::HashSet<String> = ["pkg/models.py".to_string()].into();
+        let third = SymbolIndex::update(&FileList::scan(&d), &second, &changed);
+        let got = names(&third);
+        assert!(got.iter().any(|g| g.starts_with("pkg/models.py:Other")), "{got:?}");
+        assert!(got.iter().any(|g| g == "app.py:helper:3:4"), "{got:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn update_reads_only_the_named_files() {
+        let d = project("update");
+        let list = FileList::scan(&d);
+        let first = SymbolIndex::build(&list, None);
+        // Not named: kept as it was, even though it changed on disk.
+        std::fs::write(
+            d.join("app.py"),
+            "def other():
+    pass
+",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("pkg/new.py"),
+            "class Fresh:
+    pass
+",
+        )
+        .unwrap();
+        let list = FileList::scan(&d);
+        let changed = std::collections::HashSet::new();
+        let got = names(&SymbolIndex::update(&list, &first, &changed));
+        assert!(got.iter().any(|g| g == "app.py:main:2:4"), "{got:?}");
+        assert!(got.iter().any(|g| g == "pkg/new.py:Fresh:0:6"), "a new file is read: {got:?}");
+        let changed = ["app.py".to_string()].into();
+        let up = SymbolIndex::update(&list, &first, &changed);
+        assert!(up.same_content(&SymbolIndex::build(&list, None)));
         let _ = std::fs::remove_dir_all(&d);
     }
 }
