@@ -23,6 +23,17 @@ pub fn connect(path: &Path) -> Result<Sqlite, String> {
     Ok(Sqlite { conn })
 }
 
+/// A syntax error with where it is: `Position: N` in characters, as PostgreSQL reports it.
+fn prepare_err(e: rusqlite::Error) -> String {
+    match &e {
+        rusqlite::Error::SqlInputError { msg, sql, offset, .. } if *offset >= 0 => {
+            let at = sql.get(..*offset as usize).map_or(0, |s| s.chars().count());
+            format!("{msg}\nPosition: {}", at + 1)
+        }
+        _ => e.to_string(),
+    }
+}
+
 pub(crate) fn cell(v: ValueRef<'_>) -> Option<String> {
     match v {
         ValueRef::Null => None,
@@ -49,7 +60,7 @@ impl Connection for Sqlite {
     }
 
     fn run(&mut self, sql: &str, limit: usize) -> Result<QueryOutput, String> {
-        let mut st = self.conn.prepare(sql).map_err(|e| e.to_string())?;
+        let mut st = self.conn.prepare(sql).map_err(prepare_err)?;
         let mut out = QueryOutput::default();
         if st.column_count() == 0 {
             let n = st.execute([]).map_err(|e| e.to_string())?;

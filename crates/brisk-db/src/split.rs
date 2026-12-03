@@ -66,12 +66,40 @@ pub fn split_statements(sql: &str, driver: Driver) -> Vec<Range<usize>> {
     let mut start = 0;
     scan(sql, driver, |r, p| {
         if let Piece::Semicolon = p {
+            if inside_trigger_body(&sql[start..r.start], driver) {
+                return;
+            }
             push(sql, start..r.start, &mut out);
             start = r.end;
         }
     });
     push(sql, start..sql.len(), &mut out);
     out
+}
+
+/// Is a `;` after `stmt` inside a trigger's `BEGIN … END` (SQLite, MySQL)? Then it does not
+/// end the statement. PostgreSQL bodies are dollar-quoted instead.
+fn inside_trigger_body(stmt: &str, driver: Driver) -> bool {
+    if driver == Driver::Postgres {
+        return false;
+    }
+    let code = code_only(stmt, driver).to_ascii_lowercase();
+    let words: Vec<&str> = code.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
+    // CREATE [TEMP] TRIGGER, MySQL's CREATE DEFINER = … TRIGGER.
+    if words.first() != Some(&"create") || !words.iter().take(8).any(|w| *w == "trigger") {
+        return false;
+    }
+    let Some(b) = words.iter().position(|w| *w == "begin") else { return false };
+    // Nested CASE … END inside the body counts as well.
+    let mut depth = 0i32;
+    for w in &words[b..] {
+        match *w {
+            "begin" | "case" => depth += 1,
+            "end" => depth -= 1,
+            _ => {}
+        }
+    }
+    depth > 0
 }
 
 /// `sql` with string literals, quoted identifiers and comments blanked out (same length),

@@ -16,6 +16,8 @@ fn main() {
     let mut script = String::from(
         "create table customers(id integer primary key, name text not null, email text unique, created_at text default current_timestamp);
          create table orders(id integer primary key, customer_id integer not null references customers(id), total real not null, status text not null);
+         create index orders_status on orders(status, total);
+         create trigger orders_paid after update of status on orders begin select 1; end;
          create view big_orders as select o.id, c.name, o.total from orders o join customers c on c.id = o.customer_id where o.total > 100;
          insert into customers(name, email) values ('Ann Smith', 'ann@example.com'), ('Bob Lee', 'bob@example.com'), ('Иван Петров', null);",
     );
