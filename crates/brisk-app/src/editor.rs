@@ -39,6 +39,7 @@ mod html_edit;
 mod inlay;
 mod local_sig;
 mod lsp;
+mod map;
 mod marks;
 pub(crate) mod memory;
 mod middle_click;
@@ -111,6 +112,8 @@ pub struct Editor {
     guides: guides::Guides,
     /// Error stripe marks on the vertical scrollbar (editor/stripe.rs).
     stripe: stripe::Stripe,
+    /// The scrollbar's map mode (editor/map.rs).
+    map: map::MapState,
     /// View › Active Editor › Show Whitespaces and the per-line cache (editor/whitespace.rs).
     whitespace: whitespace::Whitespace,
     /// (buffer version, longest line in chars): the horizontal scroll range.
@@ -394,6 +397,7 @@ impl Editor {
             sticky: Default::default(),
             guides: Default::default(),
             stripe: Default::default(),
+            map: Default::default(),
             whitespace: Default::default(),
             max_line: (u64::MAX, 0),
             big: Default::default(),
@@ -497,6 +501,7 @@ impl Editor {
             sticky: Default::default(),
             guides: Default::default(),
             stripe: Default::default(),
+            map: Default::default(),
             whitespace: Default::default(),
             max_line: (u64::MAX, 0),
             big: Default::default(),
@@ -1413,6 +1418,7 @@ impl Editor {
         self.hover_scrollbar(Some(e.position), cx);
         self.sticky_hover(Some(e.position), cx);
         self.stripe_hover(Some(e.position), cx);
+        self.map_hover(Some(e.position), cx);
         if in_gutter != self.gutter_hover {
             self.gutter_hover = in_gutter;
             cx.notify();
@@ -1562,7 +1568,7 @@ impl Editor {
             .id("inspection-widget")
             .absolute()
             .top(px(4.))
-            .right(px(18.))
+            .right(px(self.bar_w() + 6.))
             .flex()
             .gap(px(8.))
             .px(px(6.))
@@ -1773,6 +1779,7 @@ impl Render for Editor {
                     this.hover_scrollbar(None, cx);
                     this.sticky_hover(None, cx);
                     this.stripe_hover(None, cx);
+                    this.map_hover(None, cx);
                     if this.inlays.tip.take().is_some() {
                         cx.notify();
                     }
@@ -1787,6 +1794,7 @@ impl Render for Editor {
             .when(self.is_python() && self.diag_version != u64::MAX, |d| d.child(self.render_widget(cx)))
             .when_some(self.render_tooltip(cx), |d, t| d.child(t))
             .when_some(self.render_stripe_tip(), |d, t| d.child(t))
+            .when_some(self.render_map_preview().filter(|_| self.stripe.hover.is_none()), |d, t| d.child(t))
             .when_some(self.render_breakpoint_tip(), |d, t| d.child(t))
             .when_some(self.render_inlay_tip(), |d, t| d.child(t))
             .when_some(self.render_middle_anchor(), |d, a| d.child(a))
@@ -2062,7 +2070,7 @@ impl Element for EditorElement {
                 // The text area in columns, less room for the wrap sign.
                 let digits = ed.buffer.len_lines().to_string().len().max(3);
                 let gutter = if ed.show_gutter { char_w * digits as f32 + px(46.) + ed.annotation_width(char_w) + ed.run_slot() } else { px(0.) };
-                let w = f32::from(bounds.size.width - gutter) - 8.0 - scroll::BAR - 2.0 * f32::from(char_w);
+                let w = f32::from(bounds.size.width - gutter) - 8.0 - ed.bar_w() - 2.0 * f32::from(char_w);
                 {
                     let _s = crate::stall::span("ed.sync_wrap");
                     ed.sync_wrap((w / f32::from(char_w).max(1.0)).floor().max(1.0) as usize);
@@ -2083,6 +2091,10 @@ impl Element for EditorElement {
             {
                 let _s = crate::stall::span("ed.update_stripe");
                 ed.update_stripe();
+            }
+            {
+                let _s = crate::stall::span("ed.update_map");
+                ed.update_map(f32::from(bounds.size.height), cx);
             }
             {
                 let _s = crate::stall::span("ed.update_whitespace");
@@ -2670,9 +2682,16 @@ impl Element for EditorElement {
             }
         }
         let mut thumbs: Vec<gpui::PaintQuad> = Vec::new();
+        let bar_w = ed.bar_w();
+        let map_on = ed.map_on();
         if ed.show_gutter {
             let vh = f32::from(bounds.size.height);
-            let line_y = |l: usize| bounds.top() + px(ed.row_of(l) as f32 * line_height() / total * vh);
+            let k = ed.track_k(vh, total);
+            let line_y = |l: usize| bounds.top() + px(ed.row_of(l) as f32 * k);
+            // Map mode (editor/map.rs): the miniature and the shaded part in view, under the marks.
+            if map_on {
+                ed.map_paint(bounds, &mut thumbs);
+            }
             // The error stripe (editor/stripe.rs): changes as a thin strip on the left of the track,
             // the rest as small marks, errors on top; marks closer than 2 px to the previous one of
             // the same kind are skipped. Then the caret line's tick.
@@ -2684,12 +2703,27 @@ impl Element for EditorElement {
                     continue;
                 }
                 last = Some((m.kind, t));
-                let (x, w) = if vcs { (11., 2.) } else { (8., 6.) };
+                // On the map: changes along its left edge, the rest in the marks column.
+                let (x, w) = if vcs && map_on {
+                    (bar_w - 1., 2.)
+                } else if vcs {
+                    (11., 2.)
+                } else {
+                    (8., 6.)
+                };
                 stripe.push(fill(Bounds::new(point(bounds.right() - px(x), bounds.top() + px(t)), size(px(w), px(h))), m.kind.color()));
             }
             if !ed.stripe.marks.is_empty() || !ed.diagnostics.is_empty() {
                 let t = ed.stripe_caret_y(vh, total);
                 stripe.push(fill(Bounds::new(point(bounds.right() - px(9.), bounds.top() + px(t)), size(px(8.), px(1.))), Theme::caret().opacity(0.7)));
+            }
+            if map_on {
+                // The caret line across the map.
+                let t = ed.stripe_caret_y(vh, total);
+                stripe.push(fill(
+                    Bounds::new(point(bounds.right() - px(bar_w - 1.), bounds.top() + px(t)), size(px(bar_w - 1.), px(1.))),
+                    Theme::caret().opacity(0.5),
+                ));
             }
             if pp.marks.occurrence_lines.len() > 1 {
                 let mut last_y = -10.0f32;
@@ -2703,7 +2737,7 @@ impl Element for EditorElement {
             }
             // Hovered or dragged: a faint track, and a lighter thumb 2 px thicker.
             let look = |bar| if ed.bar_hot(bar) { (Theme::scroll_thumb_hot(), scroll::BAR - 2.) } else { (Theme::scroll_thumb(), scroll::BAR - 4.) };
-            if let Some((top, h)) = ed.v_thumb(vh) {
+            if let Some((top, h)) = ed.v_thumb(vh).filter(|_| !map_on) {
                 let (color, t) = look(scroll::Bar::Vertical);
                 if ed.bar_hot(scroll::Bar::Vertical) {
                     thumbs.push(fill(
@@ -2713,7 +2747,7 @@ impl Element for EditorElement {
                 }
                 thumbs.push(fill(Bounds::new(point(bounds.right() - px(t + 1.), bounds.top() + px(top)), size(px(t), px(h))), color).corner_radii(px(t / 2.)));
             }
-            let vw = f32::from(bounds.right() - text_left) - scroll::BAR;
+            let vw = f32::from(bounds.right() - text_left) - bar_w;
             if let Some((left, w)) = ed.h_thumb(vw) {
                 let (color, t) = look(scroll::Bar::Horizontal);
                 if ed.bar_hot(scroll::Bar::Horizontal) {
@@ -2926,7 +2960,7 @@ impl Element for EditorElement {
                 window.paint_quad(q);
             }
             if !pp.sticky.is_empty() {
-                let right = bounds.right() - px(scroll::BAR);
+                let right = bounds.right() - px(bar_w);
                 for (text, num, y, hover) in &pp.sticky {
                     let top = bounds.top() + px(*y);
                     let row = Bounds::new(point(bounds.left(), top), size(right - bounds.left(), lh));

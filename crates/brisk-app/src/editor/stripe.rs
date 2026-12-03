@@ -4,7 +4,7 @@
 //! one of those changes; a frame just places them. A click on a mark goes to it, hovering shows
 //! what is there.
 
-use super::{line_height, scroll::BAR, Editor};
+use super::{line_height, Editor};
 use crate::theme::Theme;
 use crate::ui_kit::OneLine as _;
 use brisk_lint::Severity;
@@ -187,7 +187,7 @@ impl Editor {
 
     /// Where a mark is drawn: (top, height) relative to the editor's top.
     pub(super) fn stripe_y(&self, m: &Mark, vh: f32, total: f32) -> (f32, f32) {
-        let k = line_height() / total * vh;
+        let k = self.track_k(vh, total);
         let top = m.rows.0 * k;
         let h = if m.kind.vcs() {
             ((m.rows.1 - m.rows.0) * k).max(2.0)
@@ -201,7 +201,7 @@ impl Editor {
 
     /// The caret line's tick: its top relative to the editor's top.
     pub(super) fn stripe_caret_y(&self, vh: f32, total: f32) -> f32 {
-        self.row_of(self.caret_line_col().0) as f32 * line_height() / total * vh
+        self.row_of(self.caret_line_col().0) as f32 * self.track_k(vh, total)
     }
 
     /// Marks at this point on the scrollbar, the most important first.
@@ -211,7 +211,9 @@ impl Editor {
             return None;
         }
         let x = f32::from(p.x - l.bounds.left());
-        if x < f32::from(l.bounds.size.width) - BAR || x > f32::from(l.bounds.size.width) {
+        // On the map only its marks column.
+        let w = if self.map_on() { super::map::MARKS_W } else { self.bar_w() };
+        if x < f32::from(l.bounds.size.width) - w || x > f32::from(l.bounds.size.width) {
             return None;
         }
         let (top, vh, total) = self.stripe_track()?;
@@ -306,7 +308,7 @@ impl Editor {
         Some(
             div()
                 .absolute()
-                .right(px(BAR + 6.))
+                .right(px(self.bar_w() + 6.))
                 .when(below, |d| d.top(px((*y - 12.0).max(4.0))))
                 .when(!below, |d| d.bottom(px((vh - *y - 12.0).max(4.0))))
                 .max_w(px(520.))

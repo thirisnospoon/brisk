@@ -239,6 +239,10 @@ With `BRISK_TY` pointing at a file that does not exist, and no ty in the interpr
 
 Writes `stripe.py`. Needs ruff. Prints the error stripe marks, the search marks, how many times the marks were rebuilt during 1.5 s of idle (expected 0), the tooltip over an error mark and a TODO mark, and where a click on a mark leads. `=hold` leaves the tooltip on screen.
 
+### `BRISK_SMOKE_MAP=1`
+
+On an empty folder. Turns the scrollbar's map mode on (not saved) and writes `map.py` (3,000 lines). Checks the map's width, that a comment line has the comment colour and a string line the string colour, that a key re-lexes one line without summing the map again, that an open `"""` turns the lines after it into a string and undo puts them back, that a press low on the map scrolls down and a drag up scrolls back, and the hover preview. Then writes `big.py` (1,000,000 lines) and measures how long the map takes to be ready, to update after a key and after Enter, and to paint. Fails when a paint takes 1 ms or more or an update after a key takes 2 ms or more. `=small` skips the big file; `=hold` stops on the small file with the preview shown (for ui-shot).
+
 ### `BRISK_SMOKE_SQUIGGLE=1`
 
 Writes `squiggle.py`. Needs ruff. Prints which columns of each line get a wavy underline (a multi-line `RUF023` starts at the first non-blank character of each line) and adds a struck-through `deprecated` the way ty reports it. `=hold` for screenshots.
