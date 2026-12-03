@@ -22,8 +22,8 @@ pub(super) struct LinesState {
 }
 
 impl Editor {
-    /// Char ranges of whole lines to work on: those of each non-empty selection (a selection
-    /// that ends at a line's start does not take that line), else the whole text.
+    /// Char ranges of whole lines to work on: those of each selection over two lines or more
+    /// (a selection that ends at a line's start does not take that line), else the whole text.
     fn line_scopes(&self) -> Vec<Range<usize>> {
         let b = &self.buffer;
         let mut out: Vec<Range<usize>> = Vec::new();
@@ -36,6 +36,11 @@ impl Editor {
             let (mut last, col) = b.pos_to_line_col(r.end);
             if col == 0 && last > first {
                 last -= 1;
+            }
+            // A selection inside one line (a word, a Find match) does not narrow the
+            // operation: sorting one line does nothing, so the whole file is meant.
+            if last == first {
+                continue;
             }
             let range = b.line_start(first)..end_of(last);
             match out.last_mut() {
@@ -87,8 +92,9 @@ impl Editor {
                 .filter_map(|r| {
                     let text = rope.slice(r.clone()).to_string();
                     let out = lines::apply(&text, op, pred);
-                    before += text.lines().count();
-                    after += out.lines().count();
+                    let count = |s: &str| s.bytes().filter(|&b| b == b'\n').count() + usize::from(!s.is_empty() && !s.ends_with('\n'));
+                    before += count(&text);
+                    after += count(&out);
                     (out != text).then_some((r, out))
                 })
                 .collect();

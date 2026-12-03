@@ -500,11 +500,13 @@ impl Editor {
         let count = self.find_count();
         let input = |e: Entity<Editor>, bad: bool| {
             let h = crate::ui_kit::COMPACT_H;
-            crate::ui_kit::input_frame(false, bad, h).w(px(320.)).child(crate::ui_kit::editor_slot(&e, "", false, h - 2.))
+            // 320 px wide, giving way first when the editor is narrow (a 13" screen).
+            crate::ui_kit::input_frame(false, bad, h).w(px(320.)).min_w(px(140.)).flex_shrink().child(crate::ui_kit::editor_slot(&e, "", false, h - 2.))
         };
         let toggle = |id: &'static str, label: &'static str, on: bool, tip: char, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .flex_none()
                 .px(px(6.))
                 .h(px(22.))
                 .flex()
@@ -520,6 +522,7 @@ impl Editor {
         let button = |id: &'static str, label: &'static str, cx: &mut Context<Self>, act: fn(&mut Editor, &mut Window, &mut Context<Editor>)| {
             div()
                 .id(id)
+                .flex_none()
                 .px(px(8.))
                 .h(px(24.))
                 .flex()
@@ -544,6 +547,7 @@ impl Editor {
             .child(toggle("find-in-sel", "In selection", f.opts.in_selection, 'e', cx))
             .child(
                 div()
+                    .flex_none()
                     .min_w(px(80.))
                     .px(px(6.))
                     .text_size(px(12.))

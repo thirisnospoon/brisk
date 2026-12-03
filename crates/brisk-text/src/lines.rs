@@ -45,20 +45,37 @@ pub fn apply(text: &str, op: LineOp, matches: Option<&(dyn Fn(&str) -> bool + Sy
     let body = if tail == "\r\n" { &body[..body.len() - 1] } else { body };
     let crlf = tail == "\r\n" || body.split('\n').next().is_some_and(|l| l.ends_with('\r'));
     let mut lines: Vec<&str> = body.split('\n').map(|l| if crlf { l.strip_suffix('\r').unwrap_or(l) } else { l }).collect();
-    let mut owned: Option<Vec<String>> = None;
     match op {
-        LineOp::SortAscending => lines.sort(),
-        LineOp::SortDescending => lines.sort_by(|a, b| b.cmp(a)),
-        LineOp::SortCaseInsensitive => lines.sort_by_cached_key(|l| l.to_lowercase()),
-        LineOp::SortNumeric => lines.sort_by(|a, b| match (leading_number(a), leading_number(b)) {
-            (Some(x), Some(y)) => x.total_cmp(&y),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }),
-        LineOp::SortByLength => lines.sort_by_key(|l| l.chars().count()),
+        // Equal lines are identical, so an unstable sort gives the same text, faster.
+        LineOp::SortAscending => lines.sort_unstable(),
+        LineOp::SortDescending => lines.sort_unstable_by(|a, b| b.cmp(a)),
+        LineOp::SortCaseInsensitive => {
+            // The lower-case key once per line, copied only for lines that have capitals.
+            fn lower(l: &str) -> std::borrow::Cow<'_, str> {
+                if l.is_ascii() && !l.bytes().any(|c| c.is_ascii_uppercase()) {
+                    std::borrow::Cow::Borrowed(l)
+                } else {
+                    std::borrow::Cow::Owned(l.to_lowercase())
+                }
+            }
+            let mut keyed: Vec<(std::borrow::Cow<'_, str>, &str)> = lines.iter().map(|l| (lower(l), *l)).collect();
+            keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+            lines = keyed.into_iter().map(|k| k.1).collect();
+        }
+        LineOp::SortNumeric => {
+            // Each line's number is parsed once; lines without one go last, in their order.
+            let mut keyed: Vec<(Option<f64>, &str)> = lines.iter().map(|l| (leading_number(l), *l)).collect();
+            keyed.sort_by(|a, b| match (a.0, b.0) {
+                (Some(x), Some(y)) => x.total_cmp(&y),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            });
+            lines = keyed.into_iter().map(|k| k.1).collect();
+        }
+        LineOp::SortByLength => lines.sort_by_cached_key(|l| l.chars().count()),
         LineOp::RemoveDuplicatesSorted => {
-            lines.sort();
+            lines.sort_unstable();
             lines.dedup();
         }
         LineOp::RemoveDuplicates => {
@@ -66,7 +83,7 @@ pub fn apply(text: &str, op: LineOp, matches: Option<&(dyn Fn(&str) -> bool + Sy
             lines.retain(|l| seen.insert(*l));
         }
         LineOp::RemoveEmpty => lines.retain(|l| !l.trim().is_empty()),
-        LineOp::TrimTrailing => owned = Some(lines.iter().map(|l| l.trim_end().to_string()).collect()),
+        LineOp::TrimTrailing => lines.iter_mut().for_each(|l| *l = l.trim_end()),
         LineOp::Reverse => lines.reverse(),
         LineOp::Shuffle(seed) => shuffle(&mut lines, seed),
         LineOp::KeepMatching => {
@@ -82,19 +99,14 @@ pub fn apply(text: &str, op: LineOp, matches: Option<&(dyn Fn(&str) -> bool + Sy
     }
     let eol = if crlf { "\r\n" } else { "\n" };
     let mut out = String::with_capacity(text.len());
-    let mut push = |i: usize, l: &str| {
+    for (i, l) in lines.iter().enumerate() {
         if i > 0 {
             out.push_str(eol);
         }
         out.push_str(l);
-    };
-    match &owned {
-        Some(v) => v.iter().enumerate().for_each(|(i, l)| push(i, l)),
-        None => lines.iter().enumerate().for_each(|(i, l)| push(i, l)),
     }
     // Everything removed: no line left to end.
-    let empty = owned.as_ref().map_or(lines.is_empty(), |v| v.is_empty());
-    if !empty {
+    if !lines.is_empty() {
         out.push_str(tail);
     }
     out

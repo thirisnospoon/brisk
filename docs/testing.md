@@ -634,6 +634,10 @@ The live test `cargo test -p brisk-git -- --ignored live_writes` does send. It w
 
 Writes `tools.txt` with three lines in the project and puts three carets in it. Insert Sequence: the default 1, 2, 3, then the live preview with start 8 and width 2, hex FE with step 10, a bad step (the preview is taken back and the Step field is flagged), `Esc`, `Enter`, and one undo that removes it all. Then Base64, URL, Python escape and an invalid JSON minify on two selections, Copy MD5 of both, the Alt+Enter list on a selection and a bad Base64 decode that changes nothing. Prints `ok` or `FAIL` for each. `=hold` leaves the Insert Sequence popup open, for screenshots.
 
+### `BRISK_SMOKE_TEXTTOOLS=1|report`
+
+On an empty folder. Writes a 1,000,000-line file and runs every Edit › Lines operation through its action, timing each from the request to the edit and checking that one Undo restores the text. Then Replace All with a million matches (time and one-step undo), the regex case escapes (`\U$1\E`, `\u${name}`), the inline replace preview, Extended mode (`\t`) and a Replace Set. Prints `smoke-texttools:` lines; exits with code 1 when a check fails, a Lines operation takes over 600 ms or Replace All over 1 s. `=report` only prints.
+
 ### `BRISK_SMOKE_TYPING=1|report`
 
 Folder: empty. Set `BRISK_TSC` for the TypeScript part.
