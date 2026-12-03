@@ -77,8 +77,9 @@ static KEYS: Mutex<Vec<f32>> = Mutex::new(Vec::new());
 /// When the editor got the key, and when the frame that showed it began to render.
 static KEY_HANDLED: Mutex<Option<Instant>> = Mutex::new(None);
 static RENDER_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
-/// Per key: (posted -> handled, handled -> frame start, frame start -> painted), ms.
-static KEY_PARTS: Mutex<Vec<(f32, f32, f32)>> = Mutex::new(Vec::new());
+/// Per key: (posted -> handled, handled -> frame start, frame start -> painted, painted ->
+/// next vblank, refresh period), ms.
+static KEY_PARTS: Mutex<Vec<[f32; 5]>> = Mutex::new(Vec::new());
 /// The spans of the frame being drawn, and frames over [`SLOW_FRAME_MS`] with theirs.
 static FRAME_SPANS: Mutex<Vec<(&'static str, f32)>> = Mutex::new(Vec::new());
 static SLOW: Mutex<Vec<(f32, String)>> = Mutex::new(Vec::new());
@@ -105,9 +106,10 @@ pub fn key_handled() {
     }
 }
 
-/// Per key (posted -> handled, handled -> frame start, frame start -> painted), ms.
+/// Per key (posted -> handled, handled -> frame start, frame start -> painted, painted -> next
+/// vblank, refresh period), ms.
 #[cfg(feature = "smoke")]
-pub fn take_key_parts() -> Vec<(f32, f32, f32)> {
+pub fn take_key_parts() -> Vec<[f32; 5]> {
     KEY_PARTS.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default()
 }
 
@@ -160,7 +162,11 @@ pub fn frame_probe() -> Option<gpui::AnyElement> {
                         let handled = KEY_HANDLED.lock().ok().and_then(|mut h| h.take()).unwrap_or(t);
                         let render = render.unwrap_or(handled);
                         if let Ok(mut p) = KEY_PARTS.lock() {
-                            p.push((ms(t, handled), ms(handled, render), ms(render, now)));
+                            #[cfg(feature = "smoke")]
+                            let (vblank, period) = crate::paint_now::next_vblank().unwrap_or((0.0, 0.0));
+                            #[cfg(not(feature = "smoke"))]
+                            let (vblank, period) = (0.0, 0.0);
+                            p.push([ms(t, handled), ms(handled, render), ms(render, now), vblank, period]);
                         }
                     }
                 }
