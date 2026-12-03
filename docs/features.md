@@ -98,6 +98,8 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Copy or cut without a selection takes the whole line. Pasting a whole line inserts it above the current one.
 - Copy and paste work per caret with multiple carets. Column Selection Mode: `Alt+Shift+Insert`, then `Shift+Arrow`.
 - `Ctrl, Ctrl+↑/↓` (hold the second `Ctrl`) clones the caret up or down.
+- Edit › Insert Sequence…: numbers at every caret (a column selection, Alt+click or Alt+J carets), in a small popup at the top right with Start, Step and Width (zero padding) and Decimal or Hex (`Alt+H`). The carets show the numbers while you type; `↑` / `↓` step the field's value, `Tab` moves between fields, `Enter` keeps them as one undo step and `Esc` takes them back. A negative number keeps its sign before the zeros (`-05`).
+- Edit › Convert Selection…, also in `Alt+Enter` on a selection: Base64 encode and decode (standard or URL-safe, padding optional), URL encode and decode (`%XX`, `+` as a space), JSON pretty print (4 spaces, key order kept) and minify, escape and unescape a Python or JSON string, and Copy MD5 / Copy SHA-256 (hex, one line per selection, to the clipboard). Each runs on every selection and is one undo step; the result stays selected. If one selection cannot be converted (bad Base64, invalid JSON with its line and column), a short message says why and nothing changes.
 - `Ctrl+W` / `Ctrl+Shift+W` extend / shrink the selection along the syntax tree: word, expression, bracket contents, brackets, call, block, file.
 - `Ctrl+Shift+V` Paste from History: the last 30 copied or pasted fragments, with a filter.
 - Undo / redo with typing grouped into steps, up to 1000 steps per file.

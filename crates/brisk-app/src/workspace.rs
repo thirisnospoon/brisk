@@ -29,6 +29,7 @@ mod pr_ui;
 mod services_ui;
 mod ssh_ui;
 mod text_index_ui;
+mod text_tools_ui;
 mod todo_ui;
 mod web_lsp_ui;
 mod web_ui;
@@ -435,6 +436,8 @@ pub struct Workspace {
     /// The folder waiting for the This Window / New Window choice.
     project_pending: Option<PathBuf>,
     folder_picker: Option<folder_picker_ui::FolderPicker>,
+    /// Edit › Insert Sequence… while open.
+    seq: Option<text_tools_ui::SeqDialog>,
     tree: ProjectTree,
     tree_selected: Option<NodeId>,
     tree_scroll: UniformListScrollHandle,
@@ -705,6 +708,7 @@ impl Workspace {
             file_op: None,
             project_pending: None,
             folder_picker: None,
+            seq: None,
             tree,
             tree_selected: Some(0),
             tree_scroll: UniformListScrollHandle::new(),
@@ -1266,7 +1270,8 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.python_console_key(e, window, cx)
+        if self.sequence_key(e, window, cx)
+            || self.python_console_key(e, window, cx)
             || self.packages_key(e, window, cx)
             || self.todo_key(e, window, cx)
             || self.pr_key(e, window, cx)
@@ -1450,6 +1455,8 @@ impl Workspace {
             A::FindAction => self.open_popup(PopupKind::FindAction),
             A::RecentFiles => self.open_popup(PopupKind::RecentFiles),
             A::GotoLine if self.active.is_some() => self.open_popup(PopupKind::GotoLine),
+            A::InsertSequence => self.open_sequence(window, cx),
+            A::ConvertSelection => self.open_convert(window, cx),
             A::ToggleProjectWindow => self.toggle_left(LeftTool::Project, window, cx),
             A::ToggleCommitWindow => {
                 self.toggle_left(LeftTool::Commit, window, cx);
@@ -3537,6 +3544,7 @@ impl Render for Workspace {
             .children(self.render_biome_offer(cx).map(|e| fade_in("biome-offer-in", e, Enter::Toast)))
             .children(self.render_update_balloon(cx).map(|e| fade_in("update-balloon-in", e, Enter::Toast)))
             .children(self.render_popup(cx).map(|e| fade_in("popup-in", e, Enter::Popup)))
+            .children(self.render_sequence(window, cx).map(|e| fade_in("seq-in", e, Enter::Popup)))
             .children(self.render_find_popup(cx).map(|e| fade_in("find-in", e, Enter::Popup)))
             .children(self.render_ds_dialog(cx).map(|e| fade_in("ds-in", e, Enter::Dialog)))
             .children(self.render_settings(cx).map(|e| fade_in("settings-in", e, Enter::Dialog)))

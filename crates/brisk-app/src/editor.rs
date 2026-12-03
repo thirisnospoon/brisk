@@ -28,6 +28,7 @@ pub use select::{clipboard_history, remember_clip};
 mod big;
 mod column;
 mod complete_statement;
+pub mod convert;
 mod disk;
 pub(crate) mod doc_view;
 mod extract;

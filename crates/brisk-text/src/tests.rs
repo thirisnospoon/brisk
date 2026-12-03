@@ -611,3 +611,21 @@ fn set_text_random_pairs() {
         assert_eq!(b.text(), c, "from {a:?}");
     }
 }
+
+#[test]
+fn replace_selections_one_undo_step() {
+    let mut b = buf("ab\ncd\nef");
+    b.selections = vec![Selection { anchor: 0, head: 2, goal_col: None }, Selection::caret(4), Selection { anchor: 8, head: 6, goal_col: None }];
+    b.replace_selections(&["X".into(), "123".into(), "".into()], true);
+    assert_eq!(b.text(), "X\nc123d\n");
+    assert_eq!(b.selections.iter().map(|s| s.range()).collect::<Vec<_>>(), vec![0..1, 3..6, 8..8]);
+    b.undo();
+    assert_eq!(b.text(), "ab\ncd\nef");
+    // Carets after the text, and a count mismatch changes nothing.
+    b.selections = vec![Selection::caret(0), Selection::caret(3)];
+    b.replace_selections(&["1".into(), "2".into()], false);
+    assert_eq!(b.text(), "1ab\n2cd\nef");
+    assert_eq!(b.selections.iter().map(|s| (s.anchor, s.head)).collect::<Vec<_>>(), vec![(1, 1), (5, 5)]);
+    b.replace_selections(&["x".into()], false);
+    assert_eq!(b.text(), "1ab\n2cd\nef");
+}

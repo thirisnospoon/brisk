@@ -24,6 +24,8 @@ pub(super) enum ProblemsTab {
 /// Alt+Enter choices.
 #[derive(Clone)]
 pub(super) enum Intent {
+    /// Edit › Convert Selection: run this on every selection.
+    Convert(crate::editor::convert::Conversion),
     Fix(Diagnostic),
     FixAllOfCode(String),
     FixAll,
@@ -775,8 +777,10 @@ impl Workspace {
         if let Some(ed) = self.focused_editor(window, cx) {
             typos.splice(0..0, self.requirement_items(&ed, cx));
         }
-        if !typos.is_empty() && !self.focused_editor(window, cx).is_some_and(|e| e.read(cx).is_python()) {
-            return self.open_intentions(&[], Vec::new(), typos, Vec::new());
+        // On a selection: Convert Selection (Base64, URL, JSON, escapes, hashes) at the end.
+        let conv = self.focused_editor(window, cx).map(|ed| self.convert_items(&ed, cx)).unwrap_or_default();
+        if (!typos.is_empty() || !conv.is_empty()) && !self.focused_editor(window, cx).is_some_and(|e| e.read(cx).is_python()) {
+            return self.open_intentions(&[], Vec::new(), typos, conv);
         }
         if let Some(ed) = self.focused_editor(window, cx).filter(|e| e.read(cx).path.as_deref().is_some_and(|p| self.biome_wanted(p))) {
             return self.show_biome_intentions(ed, window, cx);
@@ -795,7 +799,8 @@ impl Workspace {
             p.retain(|d| d.severity != brisk_lint::Severity::Typo);
             p
         };
-        let (mut front, back, hint) = self.syntax_intentions(&ed, &probs, cx);
+        let (mut front, mut back, hint) = self.syntax_intentions(&ed, &probs, cx);
+        back.extend(conv);
         // Create class comes before Create function, as in PyCharm.
         let created = self.create_items(&ed, &probs, cx);
         let at = front.iter().position(|i| i.label.starts_with("Create function")).unwrap_or(front.len());
@@ -1073,6 +1078,7 @@ impl Workspace {
         self.focus_editor(window, cx);
         let Some(ed) = self.active_editor().cloned() else { return };
         match intent {
+            Intent::Convert(c) => self.run_conversion(c, ed.clone(), cx),
             Intent::Fix(d) => {
                 if let Some(f) = &d.fix {
                     ed.update(cx, |e, cx| e.apply_fix(f, cx));
