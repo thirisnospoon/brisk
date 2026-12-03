@@ -120,10 +120,16 @@ impl Editor {
     }
 
     /// The display row of a buffer line (a hidden line maps to the row after its header).
+    /// Code Vision labels (vision.rs) take rows of their own above their lines.
     pub fn row_of(&self, line: usize) -> usize {
         if self.wrap_active() {
             return self.wrap_first_row(line);
         }
+        self.fold_row_of(line) + self.vision_rows_through(line)
+    }
+
+    /// [`Self::row_of`] counting folds only (no soft wraps, no labels).
+    pub(super) fn fold_row_of(&self, line: usize) -> usize {
         let mut hidden = 0;
         for &(a, z) in &self.folds.hidden {
             if a > line {
@@ -139,11 +145,22 @@ impl Editor {
         line - hidden
     }
 
-    /// The buffer line shown on a display row.
+    /// Whether a fold hides this line.
+    pub(super) fn line_hidden(&self, l: usize) -> bool {
+        let h = &self.folds.hidden;
+        let i = h.partition_point(|&(_, z)| z < l);
+        h.get(i).is_some_and(|&(a, _)| a <= l)
+    }
+
+    /// The buffer line shown on a display row (a label's row: the line under the label).
     pub fn line_of_row(&self, row: usize) -> usize {
         if self.wrap_active() {
             return self.wrap_line_of_row(row);
         }
+        let row = match self.vision_at_row(row) {
+            Ok(line) => return line,
+            Err(labels_above) => row - labels_above,
+        };
         let mut line = row;
         for &(a, z) in &self.folds.hidden {
             if a > line {
@@ -159,7 +176,7 @@ impl Editor {
             return self.wrap_total_rows();
         }
         let hidden: usize = self.folds.hidden.iter().map(|&(a, z)| z + 1 - a).sum();
-        self.buffer.len_lines().saturating_sub(hidden).max(1)
+        self.buffer.len_lines().saturating_sub(hidden).max(1) + self.vision_shown().len()
     }
 
     /// The next shown line after `line`.
