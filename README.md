@@ -117,6 +117,9 @@ The full list, including the places where Brisk deliberately differs from PyChar
 **Editing**
 - Multiple carets and column selection, Extend Selection (Ctrl+W), smart Enter and
   paste, Join Lines, folding, sticky lines, soft wraps, spell check.
+- Notepad++-style text tools: Insert Sequence across carets (start, step, zero
+  padding, decimal or hex, previewed live) and Convert Selection (Base64, URL, JSON
+  pretty and minify, Python and JSON string escapes, MD5 and SHA-256).
 - Find and Replace with regex groups and Preserve case; matches on the scrollbar.
 - A map-mode scrollbar as in Visual Studio: a miniature of the file with the error
   stripe on top, click or drag to scroll, a preview of the code on hover. It stays under
@@ -382,8 +385,6 @@ far less mature.
       lines);
     - case conversion and saved replace sets in Replace, and an extended search mode
       (`\n`, `\t` without regex);
-    - number sequences across carets;
-    - conversions of the selection (Base64, URL, JSON, hashes).
   - The Linux build.
 - **Planned:** WSL interpreters; a local PostgreSQL with one click; Docker containers
   without Docker Desktop or WSL ([design](docs/design/containers.md)).

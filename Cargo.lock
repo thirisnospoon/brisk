@@ -715,8 +715,11 @@ dependencies = [
  "embed-resource",
  "futures",
  "gpui",
+ "md-5 0.10.6",
  "raw-window-handle",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -127,6 +127,8 @@ actions! {
     DeleteLine => "Delete Line", "Edit";
     JoinLines => "Join Lines", "Edit";
     ToggleCase => "Toggle Case", "Edit";
+    InsertSequence => "Insert Sequence…", "Edit";
+    ConvertSelection => "Convert Selection…", "Edit";
     MoveLineUp => "Move Line Up", "Edit";
     MoveLineDown => "Move Line Down", "Edit";
     MoveStatementUp => "Move Statement Up", "Edit";

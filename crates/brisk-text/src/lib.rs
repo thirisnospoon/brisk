@@ -549,6 +549,30 @@ impl Buffer {
         self.apply(edits, EditKind::Other, |map, _| ends.iter().map(|&(st, n)| Selection::caret(map(st, false) + n)).collect());
     }
 
+    /// Forget the redo steps (a live preview that was taken back should not be redoable).
+    pub fn drop_redo(&mut self) {
+        self.redo.clear();
+    }
+
+    /// Replace each selection with its own text (`texts[i]` for `selections[i]`) as one undo
+    /// step. With `select`, each new text stays selected; otherwise the caret goes after it.
+    pub fn replace_selections(&mut self, texts: &[String], select: bool) {
+        if texts.len() != self.selections.len() {
+            return;
+        }
+        let edits: Vec<_> = self.selections.iter().zip(texts).map(|(s, t)| (s.range(), t.clone())).collect();
+        let spans: Vec<(usize, usize)> = self.selections.iter().zip(texts).map(|(s, t)| (s.range().start, t.chars().count())).collect();
+        self.apply(edits, EditKind::Other, |map, _| {
+            spans
+                .iter()
+                .map(|&(st, n)| {
+                    let a = map(st, false);
+                    Selection { anchor: if select { a } else { a + n }, head: a + n, goal_col: None }
+                })
+                .collect()
+        });
+    }
+
     /// Type a char with PyCharm-like auto-pairing for brackets and quotes.
     pub fn type_char(&mut self, c: char) {
         if self.python && self.py_type(c) {
