@@ -5,6 +5,8 @@
 
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
+#[cfg(feature = "smoke")]
+mod alloc_count;
 mod crash;
 mod data_view;
 mod diff_view;
@@ -24,11 +26,19 @@ mod ui_kit;
 mod window_state;
 mod workspace;
 
+#[cfg(feature = "smoke")]
+#[global_allocator]
+static ALLOC: alloc_count::Counting = alloc_count::Counting;
+
 use gpui::{App, AppContext, Application, TitlebarOptions, WindowOptions};
 use std::path::PathBuf;
 use workspace::Workspace;
 
 fn main() {
+    #[cfg(feature = "smoke")]
+    if smoke::on("BRISK_SMOKE_SOAK") {
+        alloc_count::start();
+    }
     workspace::budget_probe::mark("main");
     crash::install();
     // Strip the Windows verbatim prefix so paths display normally.

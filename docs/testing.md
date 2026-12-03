@@ -614,7 +614,9 @@ Folder: a copy of the project. Writes `soak/` and makes the folder a Git reposit
 
 A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` sets another length. Each cycle opens 20 files, edits and undoes each, and closes them, runs a short script, opens a Terminal tab and closes it, runs Find in Files, opens and closes Search Everywhere, and reloads Git. After each cycle it prints private bytes, working set, handles, threads, GDI and USER objects, child processes and live editors. At the end it prints the growth per cycle (the first 3 cycles are warm-up and do not count) and the child processes still alive. It always exits with 0: read the numbers.
 
-`BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only the listed steps, to find which one grows. With all steps a cycle takes about 6 s. Caches fill for the first few minutes, so the line for the second half is the one that tells a leak. A clean run grows by 0 handles and 0 editors per cycle.
+`BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only the listed steps, to find which one grows. With all steps a cycle takes about 6 s. Caches fill for the first few minutes, so the slope over the second half (least squares) is the line that tells a leak. "heap" is what Rust code holds, counted by the allocator; the rest of private memory is mostly GPU and font buffers, which swing by a few MB. A clean 30-minute run grows by 0 handles and 0 editors per cycle, with a heap slope near 0.
+
+`BRISK_SMOKE_SOAK_SITES=1` also samples allocations from halfway on and, at the end, lists where the ones still alive were made, biggest first. For function names and lines, build with debug info in a separate target folder, so the usual smoke build is kept: `CARGO_TARGET_DIR=target-dbg CARGO_PROFILE_SMOKE_DEBUG=line-tables-only CARGO_PROFILE_SMOKE_STRIP=none cargo build --profile smoke -p brisk-app --features smoke`.
 
 ### `BRISK_SMOKE_PULLS=1`
 

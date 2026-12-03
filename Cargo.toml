@@ -36,6 +36,9 @@ xattr = { path = "third_party/xattr" }
 # alacritty_terminal 0.26.0 leaks four handles per ConPTY session on Windows (process,
 # thread, two pipe ends); third_party/alacritty_terminal is that release with them closed.
 alacritty_terminal = { path = "third_party/alacritty_terminal" }
+# gpui 0.2.2 keeps a map entry for every entity ever drawn, released ones too (a slow leak in
+# long sessions); third_party/gpui is that release with the entries removed.
+gpui = { path = "third_party/gpui" }
 
 [workspace.package]
 version = "0.6.0"

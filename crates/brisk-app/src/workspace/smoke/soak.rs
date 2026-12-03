@@ -6,7 +6,9 @@
 //! child processes and live editors; at the end, the growth per cycle after the first few
 //! (warm-up) cycles and the child processes still alive. `=<minutes>` sets the length (default 10).
 //! `BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only those steps, to tell
-//! which one grows. Exits with 0: the numbers are the result.
+//! which one grows. `BRISK_SMOKE_SOAK_SITES=1` samples allocations from halfway on and lists,
+//! at the end, where the ones still alive were made (slow; build with debug info for names).
+//! Exits with 0: the numbers are the result.
 
 use super::git::sh;
 use crate::workspace::{Action, Workspace};
@@ -28,6 +30,8 @@ struct Sample {
     user: u32,
     children: usize,
     editors: usize,
+    /// Live heap bytes the allocator counts.
+    heap: u64,
 }
 
 fn mb(b: u64) -> f64 {
@@ -54,6 +58,7 @@ fn sample() -> Sample {
         user: r.user,
         children: children().len(),
         editors: crate::editor::live_editors(),
+        heap: crate::alloc_count::live().0.max(0) as u64,
     }
 }
 
@@ -113,8 +118,15 @@ impl Workspace {
             eprintln!("smoke-soak: {minutes} min; start: private {:.1} MB, handles {}, threads {}, children {:?}", mb(s0.private), s0.handles, s0.threads, children());
             let mut samples: Vec<Sample> = Vec::new();
             let mut cycle = 0;
+            let sites = std::env::var_os("BRISK_SMOKE_SOAK_SITES").is_some();
+            let mut sampling = false;
             while t0.elapsed() < end {
                 cycle += 1;
+                // Allocation sites: what the second half allocates and keeps.
+                if sites && !sampling && t0.elapsed() >= end / 2 {
+                    sampling = true;
+                    crate::alloc_count::start_sites();
+                }
                 // Files: open, edit, undo, close.
                 for f in files.iter().filter(|_| on("files")) {
                     let _ = this.update_in(cx, |this, window, cx| {
@@ -194,9 +206,10 @@ impl Workspace {
 
                 let s = sample();
                 eprintln!(
-                    "smoke-soak: cycle {cycle} at {:.0?}: private {:.1} MB, working set {:.1} MB, handles {}, threads {}, gdi {}, user {}, children {}, editors {}",
+                    "smoke-soak: cycle {cycle} at {:.0?}: private {:.1} MB, heap {:.1} MB, working set {:.1} MB, handles {}, threads {}, gdi {}, user {}, children {}, editors {}",
                     t0.elapsed(),
                     mb(s.private),
+                    mb(s.heap),
                     mb(s.working_set),
                     s.handles,
                     s.threads,
@@ -209,11 +222,22 @@ impl Workspace {
             }
             if samples.len() >= 8 {
                 // Caches fill for longer than the warm-up: a leak still grows in the second half.
-                let (a, b) = (samples[samples.len() / 2], samples[samples.len() - 1]);
-                let n = (samples.len() - 1 - samples.len() / 2) as f64;
+                // A least-squares slope: single samples swing by megabytes (GPU and font buffers).
+                let half = &samples[samples.len() / 2..];
+                let slope = |f: &dyn Fn(&Sample) -> f64| {
+                    let n = half.len() as f64;
+                    let (mx, my) = ((n - 1.0) / 2.0, half.iter().map(f).sum::<f64>() / n);
+                    let (num, den) = half.iter().enumerate().fold((0.0, 0.0), |(a, b), (i, s)| {
+                        let dx = i as f64 - mx;
+                        (a + dx * (f(s) - my), b + dx * dx)
+                    });
+                    num / den
+                };
                 eprintln!(
-                    "smoke-soak: private per cycle over the second half ({n} cycles): {:+.2} MB",
-                    (mb(b.private) - mb(a.private)) / n
+                    "smoke-soak: slope over the second half ({} cycles): private {:+.4} MB, heap {:+.4} MB per cycle",
+                    half.len(),
+                    slope(&|s| mb(s.private)),
+                    slope(&|s| mb(s.heap))
                 );
             }
             if samples.len() > WARMUP + 1 {
@@ -232,6 +256,11 @@ impl Workspace {
                     per(a.children as f64, b.children as f64),
                     per(a.editors as f64, b.editors as f64),
                 );
+            }
+            if sampling {
+                for l in crate::alloc_count::report_sites(30) {
+                    eprintln!("smoke-soak: kept {l}");
+                }
             }
             eprintln!("smoke-soak: children at the end {:?}", children());
             eprintln!("smoke-soak: done after {cycle} cycles, {:.0?}", t0.elapsed());
