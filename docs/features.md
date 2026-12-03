@@ -263,7 +263,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - What it gives, the same way ty does for Python: type errors as you type (in the editor and the Problems tool window), completion by type after `.` and as you type a name, `Ctrl+B` / `Ctrl+Click` to the declaration (also into `node_modules` and `.d.ts` files), `Ctrl+Shift+B` to the type, `Ctrl+Q` and hover documentation, parameter info, Find Usages and `Shift+F6` Rename across files.
 - While it runs, `Ctrl+B` in JS and TS uses it; the text-based navigation below stays for HTML and CSS and for when it is not running. Path completion in imports stays Brisk's own.
 - Memory: about 60 MB for a small project; it grows with the project and its type definitions.
-- Not yet: Vue, Svelte and Angular files (their language tools need the older Node-based `tsserver`) and ESLint.
+- Vue files and ESLint get their own servers from the project's `node_modules` (Volar and ESLint, below). Not yet: Svelte and Angular files.
 
 ### Biome
 
