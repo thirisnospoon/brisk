@@ -655,6 +655,11 @@ handles per ConPTY session (the child's process and thread handles and two pipe 
 long session that opens and closes Terminal tabs kept them all. The copy closes them (its
 README lists the lines); it goes once a release has the fix.
 
+`third_party/gpui` is GPUI 0.2.2 without its examples and with one fix: the map from entity to
+the windows that redraw when it changes kept an entry for every entity ever drawn, so each
+file opened and closed left a little behind (about 3 KB a minute in the soak smoke). The copy
+removes entries for released entities; `BRISK.md` there lists the lines.
+
 #### Step P2. Create `brisk-platform` from `brisk-proc`
 
 Rename `brisk-proc` to `brisk-platform::process` and add `command()`. Replace the 24
