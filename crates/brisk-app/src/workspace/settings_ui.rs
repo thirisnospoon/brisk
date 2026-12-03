@@ -36,6 +36,9 @@ pub(super) enum SetCtl {
     Blink,
     Slide,
     Sticky,
+    /// Editor › Scrollbar: a plain bar (false) or a map (true), and the map's width.
+    Scrollbar(bool),
+    MapWidth(u8),
     Font(usize),
     Size(i8),
     Spacing(i8),
@@ -63,7 +66,12 @@ impl SettingsDialog {
     /// Every control, in the order Tab visits them (top to bottom, left to right).
     fn controls(&self) -> Vec<SetCtl> {
         use SetCtl::*;
-        let mut v = vec![Theme(false), Theme(true), Style(false), Style(true), UiSize(-1), UiSize(1), Animations, Updates, Smooth, Blink, Slide, Sticky];
+        let mut v =
+            vec![Theme(false), Theme(true), Style(false), Style(true), UiSize(-1), UiSize(1), Animations, Updates, Smooth, Scrollbar(false), Scrollbar(true)];
+        if settings::current().scrollbar_map {
+            v.extend((0..3).map(MapWidth));
+        }
+        v.extend([Blink, Slide, Sticky]);
         v.extend((0..self.fonts.len()).map(Font));
         v.extend([Size(-1), Size(1), Spacing(-1), Spacing(1), Inlay, Whitespace, Spell, TabRows(false), TabRows(true), TabLimit(-1), TabLimit(1)]);
         v.extend([WrapFiles, WrapIndent, WrapExtra(-1), WrapExtra(1), CommentCol, CommentSpace]);
@@ -222,6 +230,8 @@ impl Workspace {
             SetCtl::Blink => self.settings_edit(|s| s.caret_blinking = !s.caret_blinking, window),
             SetCtl::Slide => self.settings_edit(|s| s.smooth_caret = !s.smooth_caret, window),
             SetCtl::Sticky => self.settings_edit(|s| s.sticky_lines = !s.sticky_lines, window),
+            SetCtl::Scrollbar(map) => self.settings_edit(|s| s.scrollbar_map = map, window),
+            SetCtl::MapWidth(i) => self.settings_edit(|s| s.scrollbar_map_width = settings::MapWidth::ALL[i as usize % 3], window),
             SetCtl::Whitespace => self.settings_edit(|s| s.show_whitespaces = !s.show_whitespaces, window),
             SetCtl::Spell => self.settings_edit(|s| s.spell_check = !s.spell_check, window),
             SetCtl::Inlay => self.settings_edit(|s| s.inlay_hints = !s.inlay_hints, window),
@@ -333,6 +343,32 @@ impl Workspace {
         let spacing = stepper("set-spacing", format!("{:.1}", s.line_spacing), SetCtl::Spacing, cx);
         let ui_size = stepper("set-ui-size", format!("{}", s.ui_font_size), SetCtl::UiSize, cx);
         let tab_limit = stepper("set-tab-limit", format!("{}", s.tab_limit), SetCtl::TabLimit, cx);
+        let scrollbar = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(choices(
+                "set-scrollbar",
+                vec![("Bar".into(), !s.scrollbar_map, SetCtl::Scrollbar(false)), ("Map".into(), s.scrollbar_map, SetCtl::Scrollbar(true))],
+                cx,
+            ))
+            .when(s.scrollbar_map, |d| {
+                let items = settings::MapWidth::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(i, w)| {
+                        let name = match w {
+                            settings::MapWidth::Narrow => "Narrow",
+                            settings::MapWidth::Medium => "Medium",
+                            settings::MapWidth::Wide => "Wide",
+                        };
+                        (name.to_string(), s.scrollbar_map_width == *w, SetCtl::MapWidth(i as u8))
+                    })
+                    .collect();
+                d.child(choices("set-map-width", items, cx))
+            })
+            .into_any_element();
         let tab_rows = choices(
             "set-tab-rows",
             vec![("One row".into(), !s.tab_rows, SetCtl::TabRows(false)), ("Multiple rows".into(), s.tab_rows, SetCtl::TabRows(true))],
@@ -485,6 +521,7 @@ impl Workspace {
                                 .child(row("Updates", updates))
                                 .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("EDITOR › GENERAL"))
                                 .child(row("Scrolling", smooth))
+                                .child(row("Scrollbar", scrollbar))
                                 .child(row("Caret", caret))
                                 .child(row("Sticky lines", sticky))
                                 .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("EDITOR › FONT"))

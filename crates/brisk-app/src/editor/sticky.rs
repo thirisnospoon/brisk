@@ -69,7 +69,7 @@ impl Editor {
     fn sticky_at(&self, p: Point<Pixels>) -> Option<usize> {
         let l = self.layout.as_ref()?;
         let b = l.bounds;
-        if p.x < b.left() || p.x >= b.right() - gpui::px(super::scroll::BAR) {
+        if p.x < b.left() || p.x >= b.right() - gpui::px(self.bar_w()) {
             return None;
         }
         let y = f32::from(p.y - b.top());

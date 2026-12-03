@@ -22,6 +22,8 @@ pub(super) enum Drag {
     /// Dragging the vertical thumb; offset of the grab point inside it.
     Vertical(f32),
     Horizontal(f32),
+    /// Dragging the shaded part of the map (editor/map.rs); offset of the grab point inside it.
+    Map(f32),
 }
 
 impl Editor {
@@ -44,7 +46,7 @@ impl Editor {
 
     /// Width of the area that shows text (between the gutter and the vertical scrollbar).
     fn view_width(&self) -> f32 {
-        self.layout.as_ref().map(|l| f32::from(l.bounds.right() - l.text_left) - BAR).unwrap_or(600.0).max(1.0)
+        self.layout.as_ref().map(|l| f32::from(l.bounds.right() - l.text_left) - self.bar_w()).unwrap_or(600.0).max(1.0)
     }
 
     fn view_height(&self) -> f32 {
@@ -127,8 +129,9 @@ impl Editor {
         if !(0.0..f32::from(b.size.width)).contains(&x) || !(0.0..vh).contains(&y) {
             return None;
         }
-        if x >= f32::from(b.size.width) - BAR {
-            return self.v_thumb(vh).map(|_| Bar::Vertical);
+        if x >= f32::from(b.size.width) - self.bar_w() {
+            // The map is a scrollbar even when the whole text fits.
+            return (self.map_on() || self.v_thumb(vh).is_some()).then_some(Bar::Vertical);
         }
         if y >= vh - BAR && p.x >= l.text_left {
             return self.h_thumb(vw).map(|_| Bar::Horizontal);
@@ -147,7 +150,8 @@ impl Editor {
 
     /// A scrollbar is hovered or dragged: drawn lighter and wider.
     pub(super) fn bar_hot(&self, bar: Bar) -> bool {
-        self.bar_hover == Some(bar) || matches!((self.drag, bar), (Some(Drag::Vertical(_)), Bar::Vertical) | (Some(Drag::Horizontal(_)), Bar::Horizontal))
+        self.bar_hover == Some(bar)
+            || matches!((self.drag, bar), (Some(Drag::Vertical(_) | Drag::Map(_)), Bar::Vertical) | (Some(Drag::Horizontal(_)), Bar::Horizontal))
     }
 
     /// A press on a scrollbar: on the thumb start dragging it; beside it scroll a page that way.
@@ -159,7 +163,14 @@ impl Editor {
         let (b, text_left) = (l.bounds, l.text_left);
         let (vh, vw) = (self.view_height(), self.view_width());
         let (x, y) = (f32::from(p.x - b.left()), f32::from(p.y - b.top()));
-        if x >= f32::from(b.size.width) - BAR {
+        if x >= f32::from(b.size.width) - self.bar_w() {
+            if self.map_on() {
+                if self.max_scroll_y() > 0.0 {
+                    let grab = self.map_down(y);
+                    self.drag = Some(Drag::Map(grab));
+                }
+                return true;
+            }
             let Some((top, h)) = self.v_thumb(vh) else { return true };
             if y >= top && y <= top + h {
                 self.drag = Some(Drag::Vertical(y - top));
@@ -204,6 +215,7 @@ impl Editor {
                     self.scroll_x = (left / room).clamp(0.0, 1.0) * self.max_scroll_x();
                 }
             }
+            Some(Drag::Map(grab)) => self.map_drag(f32::from(p.y - b.top()), grab),
             None => {}
         }
     }

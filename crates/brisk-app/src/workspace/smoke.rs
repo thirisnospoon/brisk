@@ -21,6 +21,7 @@ mod intel;
 mod jstest;
 mod keymap;
 mod latency;
+mod map;
 mod marks;
 mod membudget;
 mod motion;
@@ -184,6 +185,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_SQUIGGLE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.squiggle_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_MAP").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.map_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_STRIPE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.stripe_smoke(window, cx));

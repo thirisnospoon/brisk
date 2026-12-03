@@ -46,6 +46,10 @@ pub struct Settings {
     pub sticky_lines: bool,
     /// Editor › General › Appearance: "Show whitespaces" (the default for every editor).
     pub show_whitespaces: bool,
+    /// Editor › Scrollbar: the vertical scrollbar as a map of the file (Visual Studio's map
+    /// mode) instead of a plain bar, and the map's width.
+    pub scrollbar_map: bool,
+    pub scrollbar_map_width: MapWidth,
     /// Editor › General › Soft Wraps: "Soft-wrap these files" (`;`-separated masks).
     pub soft_wrap_files: String,
     /// "Use original line's indent for wrapped parts", plus this many columns.
@@ -65,6 +69,40 @@ pub struct Settings {
     pub spell_check: bool,
     /// Tools › Python Plots: matplotlib figures of runs go to the Plots tool window.
     pub python_plots: bool,
+}
+
+/// How wide the scrollbar's map is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MapWidth {
+    Narrow,
+    #[default]
+    Medium,
+    Wide,
+}
+
+impl MapWidth {
+    pub const ALL: [MapWidth; 3] = [MapWidth::Narrow, MapWidth::Medium, MapWidth::Wide];
+
+    /// The map's width in px.
+    pub fn px(self) -> u32 {
+        match self {
+            MapWidth::Narrow => 44,
+            MapWidth::Medium => 64,
+            MapWidth::Wide => 96,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MapWidth::Narrow => "narrow",
+            MapWidth::Medium => "medium",
+            MapWidth::Wide => "wide",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|w| w.as_str() == s)
+    }
 }
 
 /// PyCharm's default for "Soft-wrap these files".
@@ -96,6 +134,8 @@ impl Default for Settings {
             line_comment_first_column: true,
             line_comment_space: true,
             show_whitespaces: false,
+            scrollbar_map: false,
+            scrollbar_map_width: MapWidth::Medium,
             animations: true,
             check_updates: true,
             biome_everywhere: false,
@@ -129,6 +169,8 @@ static CARET_BLINKING: AtomicBool = AtomicBool::new(true);
 static SMOOTH_CARET: AtomicBool = AtomicBool::new(false);
 static STICKY_LINES: AtomicBool = AtomicBool::new(true);
 static SHOW_WHITESPACES: AtomicBool = AtomicBool::new(false);
+/// 0: a plain bar; otherwise the map's width in px.
+static SCROLLBAR_MAP: AtomicU32 = AtomicU32::new(0);
 static ANIMATIONS: AtomicBool = AtomicBool::new(true);
 /// The font size in use (the setting, or a zoomed size: Alt+Shift+. / Ctrl+wheel).
 static FONT_SIZE: AtomicU32 = AtomicU32::new(0);
@@ -223,6 +265,12 @@ fn read(p: &Path) -> Settings {
             s.biome_everywhere = flag("biome_everywhere").unwrap_or(s.biome_everywhere);
             s.spell_check = flag("spell_check").unwrap_or(s.spell_check);
             s.python_plots = flag("python_plots").unwrap_or(s.python_plots);
+            if let Some(t) = v.get("scrollbar").and_then(|t| t.as_str()) {
+                s.scrollbar_map = t == "map";
+            }
+            if let Some(w) = v.get("scrollbar_map_width").and_then(|t| t.as_str()).and_then(MapWidth::parse) {
+                s.scrollbar_map_width = w;
+            }
             if let Some(t) = v.get("soft_wrap_files").and_then(|t| t.as_str()) {
                 s.soft_wrap_files = t.to_string();
             }
@@ -260,6 +308,7 @@ pub fn apply(s: &Settings) {
     SMOOTH_CARET.store(s.smooth_caret, Ordering::Relaxed);
     STICKY_LINES.store(s.sticky_lines, Ordering::Relaxed);
     SHOW_WHITESPACES.store(s.show_whitespaces, Ordering::Relaxed);
+    SCROLLBAR_MAP.store(if s.scrollbar_map { s.scrollbar_map_width.px() } else { 0 }, Ordering::Relaxed);
     ANIMATIONS.store(s.animations, Ordering::Relaxed);
     // An editor zoom (Alt+Shift+. / Ctrl+wheel) lasts until the font size setting itself
     // changes: editing another setting, or Cancel after not touching the size, keeps it.
@@ -323,6 +372,8 @@ fn to_json(s: &Settings) -> serde_json::Value {
         "smooth_caret": s.smooth_caret,
         "sticky_lines": s.sticky_lines,
         "show_whitespaces": s.show_whitespaces,
+        "scrollbar": if s.scrollbar_map { "map" } else { "bar" },
+        "scrollbar_map_width": s.scrollbar_map_width.as_str(),
         "animations": s.animations,
         "check_updates": s.check_updates,
         "biome_everywhere": s.biome_everywhere,
@@ -442,6 +493,12 @@ pub fn show_whitespaces() -> bool {
     SHOW_WHITESPACES.load(Ordering::Relaxed)
 }
 
+/// The editor's vertical scrollbar: None for a plain bar, or the map's width in px.
+pub fn scrollbar_map() -> Option<f32> {
+    let w = SCROLLBAR_MAP.load(Ordering::Relaxed);
+    (w > 0).then_some(w as f32)
+}
+
 pub fn sticky_lines() -> bool {
     STICKY_LINES.load(Ordering::Relaxed)
 }
@@ -549,6 +606,8 @@ mod tests {
             smooth_caret: true,
             sticky_lines: false,
             show_whitespaces: true,
+            scrollbar_map: true,
+            scrollbar_map_width: MapWidth::Wide,
             soft_wrap_files: "*.md".into(),
             soft_wrap_indent: false,
             soft_wrap_extra_indent: 4,
@@ -600,6 +659,8 @@ mod tests {
             "smooth_caret": false,
             "sticky_lines": true,
             "show_whitespaces": false,
+            "scrollbar": "bar",
+            "scrollbar_map_width": "medium",
             "animations": true,
             "check_updates": true,
             "biome_everywhere": false,
