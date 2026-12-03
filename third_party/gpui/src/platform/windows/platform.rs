@@ -89,10 +89,37 @@ impl WindowsPlatformState {
 
 impl WindowsPlatform {
     pub(crate) fn new() -> Result<Self> {
+        // brisk: the Direct3D device and the device-independent half of DirectWrite are made on
+        // threads of their own while this thread does OLE, the drop target helper, the icon and
+        // the Windows version. They used to run one after another, about 200 ms of startup.
+        struct SendDevices(Result<DirectXDevices>);
+        // SAFETY: D3D11 devices and DXGI factories are free-threaded; the immediate context is
+        // only moved to this thread, never used from two threads.
+        unsafe impl Send for SendDevices {}
+        let dx_thread = std::thread::Builder::new()
+            .name("gpui-directx-init".into())
+            .spawn(|| SendDevices(DirectXDevices::new()))?;
+        let dwrite_thread = std::thread::Builder::new()
+            .name("gpui-dwrite-init".into())
+            .spawn(DirectWritePrep::new)?;
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
-        let directx_devices = DirectXDevices::new().context("Creating DirectX devices")?;
+        let drop_target_helper: IDropTargetHelper = unsafe {
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
+                .context("Error creating drop target helper.")?
+        };
+        let icon = load_icon().unwrap_or_default();
+        let windows_version = WindowsVersion::new().context("Error retrieve windows version")?;
+        let directx_devices = dx_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("The DirectX init thread panicked"))?
+            .0
+            .context("Creating DirectX devices")?;
+        let dwrite = dwrite_thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("The DirectWrite init thread panicked"))?
+            .context("Error creating DirectWriteTextSystem")?;
         let (main_sender, main_receiver) = flume::unbounded::<Runnable>();
         let validation_number = if usize::BITS == 64 {
             rand::random::<u64>() as usize
@@ -101,7 +128,7 @@ impl WindowsPlatform {
         };
         let raw_window_handles = Arc::new(RwLock::new(SmallVec::new()));
         let text_system = Arc::new(
-            DirectWriteTextSystem::new(&directx_devices)
+            DirectWriteTextSystem::from_prep(dwrite, &directx_devices)
                 .context("Error creating DirectWriteTextSystem")?,
         );
         register_platform_window_class();
@@ -140,12 +167,6 @@ impl WindowsPlatform {
         let background_executor = BackgroundExecutor::new(dispatcher.clone());
         let foreground_executor = ForegroundExecutor::new(dispatcher);
 
-        let drop_target_helper: IDropTargetHelper = unsafe {
-            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
-                .context("Error creating drop target helper.")?
-        };
-        let icon = load_icon().unwrap_or_default();
-        let windows_version = WindowsVersion::new().context("Error retrieve windows version")?;
 
         Ok(Self {
             inner,

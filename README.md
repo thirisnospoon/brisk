@@ -81,7 +81,7 @@ launch uses a fresh settings folder. Numbers are working sets unless noted.
 |---|---|---|
 | `brisk.exe` size | 25.7 MB | 26 MB |
 | Portable zip (with ty, ruff, debugpy) | 39.1 MB | 40 MB |
-| Startup, process start to first frame with the project open | 0.28 s | 0.4 s |
+| Startup, process start to first frame with the project open | 0.28 s; 0.19 s in the next release | 0.4 s |
 | IDE process, idle, 5 s after start | 70 MB (76 MB private) | 110 MB |
 | IDE process after opening and closing 50 tabs | 97 MB | 200 MB |
 | ty language server, peak during that session (separate process) | 95 MB | not checked |

@@ -69,8 +69,25 @@ struct FontIdentifier {
     style: i32,
 }
 
-impl DirectWriteComponent {
-    pub fn new(directx_devices: &DirectXDevices) -> Result<Self> {
+/// brisk: the parts of the text system that need no GPU device. They are made on a thread of
+/// their own while the Direct3D device is created, which takes about 40 ms off startup.
+pub(crate) struct DirectWritePrep {
+    locale: String,
+    factory: IDWriteFactory5,
+    in_memory_loader: IDWriteInMemoryFontFileLoader,
+    builder: IDWriteFontSetBuilder1,
+    text_renderer: Arc<TextRendererWrapper>,
+    system_font_collection: IDWriteFontCollection1,
+    custom_font_collection: IDWriteFontCollection1,
+    system_ui_font_name: SharedString,
+}
+
+// SAFETY: the factory is a shared (free-threaded) DirectWrite factory, and the objects made
+// from it are moved to the main thread once, never used from two threads at a time.
+unsafe impl Send for DirectWritePrep {}
+
+impl DirectWritePrep {
+    pub(crate) fn new() -> Result<Self> {
         // todo: ideally this would not be a large unsafe block but smaller isolated ones for easier auditing
         unsafe {
             let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
@@ -84,16 +101,22 @@ impl DirectWriteComponent {
             GetUserDefaultLocaleName(&mut locale_vec);
             let locale = String::from_utf16_lossy(&locale_vec);
             let text_renderer = Arc::new(TextRendererWrapper::new(&locale));
-
-            let gpu_state = GPUState::new(directx_devices)?;
-
-            Ok(DirectWriteComponent {
+            let system_font_collection = {
+                let mut result = std::mem::zeroed();
+                factory.GetSystemFontCollection(false, &mut result, true)?;
+                result.unwrap()
+            };
+            let custom_font_set = builder.CreateFontSet()?;
+            let custom_font_collection = factory.CreateFontCollectionFromFontSet(&custom_font_set)?;
+            Ok(Self {
                 locale,
                 factory,
                 in_memory_loader,
                 builder,
                 text_renderer,
-                gpu_state,
+                system_font_collection,
+                custom_font_collection,
+                system_ui_font_name: get_system_ui_font_name(),
             })
         }
     }
@@ -183,28 +206,28 @@ impl GPUState {
 }
 
 impl DirectWriteTextSystem {
+    #[allow(dead_code)]
     pub(crate) fn new(directx_devices: &DirectXDevices) -> Result<Self> {
-        let components = DirectWriteComponent::new(directx_devices)?;
-        let system_font_collection = unsafe {
-            let mut result = std::mem::zeroed();
-            components
-                .factory
-                .GetSystemFontCollection(false, &mut result, true)?;
-            result.unwrap()
-        };
-        let custom_font_set = unsafe { components.builder.CreateFontSet()? };
-        let custom_font_collection = unsafe {
-            components
-                .factory
-                .CreateFontCollectionFromFontSet(&custom_font_set)?
-        };
-        let system_ui_font_name = get_system_ui_font_name();
+        Self::from_prep(DirectWritePrep::new()?, directx_devices)
+    }
 
+    /// brisk: the text system from its device-independent part (made on another thread) and
+    /// the Direct3D device.
+    pub(crate) fn from_prep(prep: DirectWritePrep, directx_devices: &DirectXDevices) -> Result<Self> {
+        let gpu_state = GPUState::new(directx_devices)?;
+        let components = DirectWriteComponent {
+            locale: prep.locale,
+            factory: prep.factory,
+            in_memory_loader: prep.in_memory_loader,
+            builder: prep.builder,
+            text_renderer: prep.text_renderer,
+            gpu_state,
+        };
         Ok(Self(RwLock::new(DirectWriteState {
             components,
-            system_ui_font_name,
-            system_font_collection,
-            custom_font_collection,
+            system_ui_font_name: prep.system_ui_font_name,
+            system_font_collection: prep.system_font_collection,
+            custom_font_collection: prep.custom_font_collection,
             fonts: Vec::new(),
             font_selections: HashMap::default(),
             font_id_by_identifier: HashMap::default(),
