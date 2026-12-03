@@ -73,15 +73,15 @@ behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.7.0 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on Brisk 0.7.1 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.7.0 | Limit checked before each release |
+| Metric | Brisk 0.7.1 | Limit checked before each release |
 |---|---|---|
 | `brisk.exe` size | 25.7 MB | 26 MB |
 | Portable zip (with ty, ruff, debugpy) | 39.1 MB | 40 MB |
-| Startup, process start to first frame with the project open | 0.28 s; 0.19 s in the next release | 0.4 s |
+| Startup, process start to first frame with the project open | 0.19 s | 0.4 s |
 | IDE process, idle, 5 s after start | 70 MB (76 MB private) | 110 MB |
 | IDE process after opening and closing 50 tabs | 97 MB | 200 MB |
 | ty language server, peak during that session (separate process) | 95 MB | not checked |
@@ -372,6 +372,7 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
+- **New in 0.7.1:** a faster start: 0.19 s to the first frame instead of 0.28 s.
 - **New in 0.7.0:** Notepad++-style text tools (Edit › Lines, Insert Sequence, Convert
   Selection, case changes, Extended mode and Replace Sets in Replace); a map-mode
   scrollbar as in Visual Studio; the Database window pages, sorts, filters, edits rows
