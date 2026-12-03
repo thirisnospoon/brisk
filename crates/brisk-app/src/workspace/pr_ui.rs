@@ -2,8 +2,10 @@
 //! left (Open / Merged / Closed / All), the selected pull request on the right with its
 //! description, reviews and comments (Overview), changed files with their diff and review
 //! comments under the lines (Files), and checks (Checks). Checkout puts its branch in the
-//! working tree; New creates one from the current branch. Posting comments and merging are
-//! left to GitHub for now (Open on GitHub).
+//! working tree; New creates one from the current branch. Comments, reviews and merging are
+//! in `write`.
+
+mod write;
 
 use super::{BottomTool, Workspace};
 use crate::editor::Editor;
@@ -37,8 +39,15 @@ impl Pulls {
         Self { focus: cx.focus_handle(), model: None, github: has_github_remote(root) }
     }
 
-    /// The text fields of the New Pull Request form, when it is open.
+    /// The window's text fields: the New Pull Request form's, then the write bar's.
     pub fn fields(&self, cx: &gpui::App) -> Vec<Entity<Editor>> {
+        let mut f = self.create_fields(cx);
+        f.extend(self.model.as_ref().and_then(|m| m.read(cx).w.composer()));
+        f
+    }
+
+    /// The text fields of the New Pull Request form, when it is open.
+    fn create_fields(&self, cx: &gpui::App) -> Vec<Entity<Editor>> {
         self.model.as_ref().and_then(|m| m.read(cx).create.as_ref().map(|f| vec![f.title.clone(), f.base.clone(), f.body.clone()])).unwrap_or_default()
     }
 }
@@ -123,6 +132,7 @@ pub struct PrModel {
     create: Option<CreateForm>,
     generation: u64,
     detail_generation: u64,
+    w: write::Writing,
 }
 
 impl EventEmitter<PrEvent> for PrModel {}
@@ -184,6 +194,7 @@ impl PrModel {
             create: None,
             generation: 0,
             detail_generation: 0,
+            w: write::Writing::default(),
         }
     }
 
@@ -259,6 +270,7 @@ impl PrModel {
         let view = bg.spawn(async move { g1.view(number) });
         let comments = bg.spawn(async move { g2.review_comments(number) });
         let diff = bg.spawn(async move { g3.diff(number) });
+        self.load_thread_states(number, cx);
         let fresh = move |t: &PrModel| t.detail_generation == gen && t.shown.as_ref().is_some_and(|s| s.number == number);
         cx.spawn(async move |this, cx| {
             let v = view.await;
@@ -444,6 +456,7 @@ impl PrModel {
             "down" if n > 0 => self.select((self.selected + 1).min(n - 1), cx),
             "home" if n > 0 => self.select(0, cx),
             "end" if n > 0 => self.select(n - 1, cx),
+            "escape" if self.w.compose.is_some() => self.w.compose = None,
             "escape" => return Some(PrEvent::FocusEditor),
             _ => return None,
         }
@@ -462,7 +475,14 @@ impl PrModel {
         let rows = if path.is_empty() {
             Rc::new(vec![DiffRow::Header(text.clone())])
         } else {
-            let threads: Vec<_> = s.threads.iter().filter(|t| &t[0].path == path).cloned().collect();
+            let mut threads: Vec<_> = s.threads.iter().filter(|t| &t[0].path == path).cloned().collect();
+            // Comments waiting for the review, under their lines (those on removed lines are
+            // counted in the bar only).
+            for n in self.pending_here().into_iter().filter(|n| &n.path == path && !n.left) {
+                let c =
+                    ReviewComment { id: 0, path: n.path, line: Some(n.line), author: "Pending".into(), body: n.body, created: String::new(), reply_to: None };
+                threads.push(vec![c]);
+            }
             Rc::new(github::diff_rows(text, &threads))
         };
         self.rows_cache = Some((key, rows.clone()));
@@ -609,7 +629,7 @@ impl PrModel {
             }))
     }
 
-    fn render_detail(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_detail(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(s) = &self.shown else {
             let t = if self.list.is_empty() { "" } else { "Select a pull request" };
             return div().flex_1().p(px(12.)).text_color(Theme::text_dim()).child(t).into_any_element();
@@ -663,6 +683,7 @@ impl PrModel {
                     .text_color(Theme::text_muted())
                     .child(div().flex_none().px(px(6.)).rounded(px(3.)).border_1().border_color(color).text_color(color).child(state))
                     .when_some(review_label(&p.review), |d, (r, c)| d.child(div().flex_none().text_color(c).child(r)))
+                    .when_some(self.merge_chip(), |d, (m, c)| d.child(div().flex_none().text_color(c).child(m)))
                     .child(div().min_w_0().one_line().child(format!("{} wants to merge {} into {}", p.author, p.head, p.base))),
             );
         let (files_n, checks) = match &s.detail {
@@ -693,13 +714,17 @@ impl PrModel {
             .border_color(Theme::divider())
             .child(self.tab_button(PrTab::Overview, if comments_n > 0 { format!("Overview · {comments_n}") } else { "Overview".into() }, cx))
             .child(self.tab_button(PrTab::Files, format!("Files {files_n}"), cx))
-            .child(self.tab_button(PrTab::Checks, checks, cx));
+            .child(self.tab_button(PrTab::Checks, checks, cx))
+            // Writing, at the right of the tabs so the title keeps the header's width.
+            .child(div().flex_1())
+            .child(div().h_full().flex().items_center().gap(px(3.)).children(self.header_buttons(p.state, cx)));
         let body = match (&s.error, self.tab) {
             (Some(e), _) => div().p(px(12.)).text_color(Theme::error()).whitespace_normal().child(e.clone()).into_any_element(),
-            (None, PrTab::Overview) => self.render_overview(),
+            (None, PrTab::Overview) => self.render_overview(cx),
             (None, PrTab::Files) => self.render_files(cx),
             (None, PrTab::Checks) => self.render_checks(cx),
         };
+        let bar = self.render_write_bar(window, cx);
         div()
             .flex_1()
             .min_w_0()
@@ -709,10 +734,11 @@ impl PrModel {
             .child(header)
             .child(tabs)
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .children(bar)
             .into_any_element()
     }
 
-    fn render_overview(&self) -> AnyElement {
+    fn render_overview(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(s) = &self.shown else { return div().into_any_element() };
         let Some(d) = &s.detail else { return div().p(px(12.)).text_color(Theme::text_dim()).child("Loading…").into_any_element() };
         let now = now();
@@ -782,11 +808,26 @@ impl PrModel {
                 if s.threads.len() == 1 { "" } else { "s" }
             )));
             for t in &s.threads {
+                let resolved = self.thread_state(t[0].id).is_some_and(|st| st.resolved);
                 let at = match t[0].line {
                     Some(l) => format!("{}:{l}", t[0].path),
                     None => format!("{} (outdated)", t[0].path),
                 };
-                col = col.child(div().pt(px(8.)).text_size(ui_px(12.)).font_family(mono_font()).text_color(Theme::accent()).child(at));
+                let (to, author) = (t[0].id, t[0].author.clone());
+                // A click opens the thread in the write bar: reply, resolve.
+                col = col.child(
+                    div()
+                        .id(("pr-thread", to))
+                        .pt(px(8.))
+                        .flex()
+                        .gap(px(8.))
+                        .cursor_pointer()
+                        .text_size(ui_px(12.))
+                        .child(div().font_family(mono_font()).text_color(Theme::accent()).hover(|s| s.underline()).child(at))
+                        .when(resolved, |d| d.child(div().text_color(Theme::file_added()).child("✓ Resolved")))
+                        .tooltip(|_, cx| cx.new(|_| super::Tip("Reply or resolve".into())).into())
+                        .on_click(cx.listener(move |t, _, w, cx| t.open_compose(write::Compose::Reply { to, author: author.clone() }, w, cx))),
+                );
                 for c in t {
                     col = col.child(div().pl(px(10.)).child(block(c.author.clone(), &c.created, None, github::plain_body(&c.body))));
                 }
@@ -853,7 +894,22 @@ impl PrModel {
             uniform_list(
                 "pr-diff",
                 rows.len(),
-                cx.processor(move |_t, range: std::ops::Range<usize>, _w, _cx| range.filter_map(|i| rows.get(i).map(diff_row)).collect()),
+                cx.processor(move |_t, range: std::ops::Range<usize>, _w, cx| {
+                    range
+                        .filter_map(|i| {
+                            let r = rows.get(i)?;
+                            let clickable = matches!(r, DiffRow::Line { .. } | DiffRow::Comment { thread: 1.., .. });
+                            Some(
+                                diff_row(r)
+                                    .id(("pr-diff-row", i))
+                                    .when(clickable, |d| {
+                                        d.cursor_pointer().hover(|s| s.bg(Theme::hover_row())).on_click(cx.listener(move |t, _, w, cx| t.pick_row(i, w, cx)))
+                                    })
+                                    .into_any_element(),
+                            )
+                        })
+                        .collect()
+                }),
             )
             .flex_1()
             .h_full()
@@ -1004,12 +1060,12 @@ impl PrModel {
     }
 }
 
-fn diff_row(r: &DiffRow) -> AnyElement {
+fn diff_row(r: &DiffRow) -> gpui::Div {
     let num =
         |n: Option<u32>| div().flex_none().w(px(40.)).pr(px(6.)).text_right().text_color(Theme::text_dim()).child(n.map(|n| n.to_string()).unwrap_or_default());
     let row = div().w_full().h(ui_px(20.)).flex().items_center().whitespace_nowrap().overflow_hidden();
     match r {
-        DiffRow::Header(t) => row.px(px(8.)).bg(Theme::diff_modified_bg()).text_color(Theme::text_muted()).child(t.clone()).into_any_element(),
+        DiffRow::Header(t) => row.px(px(8.)).bg(Theme::diff_modified_bg()).text_color(Theme::text_muted()).child(t.clone()),
         DiffRow::Line { kind, old, new, text } => {
             let bg = match kind {
                 '+' => Some(Theme::diff_added_bg()),
@@ -1021,24 +1077,23 @@ fn diff_row(r: &DiffRow) -> AnyElement {
                 .child(num(*new))
                 .child(div().flex_none().w(px(14.)).text_color(Theme::text_dim()).child(kind.to_string()))
                 .child(div().text_color(Theme::text()).child(text.replace('\t', "    ")))
-                .into_any_element()
         }
-        DiffRow::Comment { author, body, reply } => row
+        DiffRow::Comment { author, body, reply, thread } => row
             .pl(px(if *reply { 112. } else { 94. }))
             .pr(px(8.))
             .gap(px(6.))
             .bg(Theme::panel())
             .font_family(crate::theme::ui_font())
-            .child(div().flex_none().text_color(Theme::accent()).child(if *reply { "↳" } else { "💬" }))
+            // Pending (not sent yet) comments in the warning colour.
+            .child(div().flex_none().text_color(if *thread == 0 { Theme::warning() } else { Theme::accent() }).child(if *reply { "↳" } else { "💬" }))
             .child(div().flex_none().font_weight(gpui::FontWeight::SEMIBOLD).text_color(Theme::text()).child(author.clone()))
-            .child(div().min_w_0().one_line().text_color(Theme::text()).child(body.clone()))
-            .into_any_element(),
+            .child(div().min_w_0().one_line().text_color(Theme::text()).child(body.clone())),
     }
 }
 
 impl Render for PrModel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let right = if self.create.is_some() { self.render_create(window, cx) } else { self.render_detail(cx) };
+        let right = if self.create.is_some() { self.render_create(window, cx) } else { self.render_detail(window, cx) };
         div()
             .id("pr-window")
             .size_full()
@@ -1101,8 +1156,20 @@ impl Workspace {
         let Some(m) = self.pulls.model.clone() else { return false };
         let k = &e.keystroke;
         let mods = &k.modifiers;
+        // The write bar: Ctrl+Enter asks (and on the question, sends), Esc goes back.
+        if m.read(cx).w.composer().is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window)) {
+            if k.key == "enter" && mods.control {
+                m.update(cx, |m, cx| m.primary(cx));
+                return true;
+            }
+            if k.key == "escape" && !mods.control && !mods.alt && !mods.shift {
+                m.update(cx, |m, cx| m.close_compose(window, cx));
+                return true;
+            }
+            return false;
+        }
         // The New Pull Request form: Ctrl+Enter creates, Esc cancels, Tab moves on.
-        let fields = self.pulls.fields(cx);
+        let fields = self.pulls.create_fields(cx);
         if let Some(i) = fields.iter().position(|f| f.read(cx).focus_handle(cx).is_focused(window)) {
             if k.key == "enter" && mods.control {
                 m.update(cx, |m, cx| m.submit_create(cx));
@@ -1247,6 +1314,41 @@ impl Workspace {
                         });
                     }
                 });
+            }
+            // The write bar up to the question for each step; nothing is sent.
+            if let Ok(steps) = std::env::var("BRISK_SMOKE_PULLS_WRITE") {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(m) = model(this) {
+                        m.update(cx, |m, cx| {
+                            m.cancel_create(window, cx);
+                            m.select(0, cx);
+                        });
+                    }
+                });
+                for _ in 0..200 {
+                    pause(100).await;
+                    let ready = this
+                        .update(cx, |this, cx| model(this).is_some_and(|m| m.read(cx).shown.as_ref().is_some_and(|s| s.detail.is_some() && s.diff.is_some())))
+                        .unwrap_or(false);
+                    if ready {
+                        break;
+                    }
+                }
+                for step in steps.split(',').map(str::trim) {
+                    let r =
+                        this.update_in(cx, |this, window, cx| model(this).map(|m| m.update(cx, |m, cx| m.smoke_write_step(step, window, cx)))).ok().flatten();
+                    let r = r.unwrap_or_default();
+                    let ok = match step {
+                        "comment" => r.contains("Post this comment on #"),
+                        "line" => r.contains("pending 1"),
+                        "review" => r.contains("question \"Request changes on #") && r.contains("with 1 line comment"),
+                        "merge" => r.contains("Some(Merge)"),
+                        "merge-ask" => r.contains("question \"") || r.contains("pending"),
+                        _ => true,
+                    };
+                    eprintln!("smoke-pulls: write {step} {} -> {r}", if ok { "ok" } else { "FAIL" });
+                    pause(2500).await;
+                }
             }
             eprintln!("smoke-pulls: done");
             if !hold {

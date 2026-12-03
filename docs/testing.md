@@ -565,6 +565,23 @@ Checks Annotate with Git Blame, Conflicts and Merge after a conflicting `git mer
 
 Runs the SQL in the console of the first data source, prints the result and opens the data of the first table. Then folds and unfolds the first data source with real Windows mouse clicks on its arrow. `examples/demo_project` has a SQLite data source `shop.db` (see [building.md](building.md)).
 
+### `BRISK_SMOKE_DB_MORE=1` (with `BRISK_SMOKE_DB`)
+
+Folder: `examples/demo_project` with a fresh `data/shop.db` (`cargo run -p brisk-db --example make_demo`). Writes `ddl/…/main.orders.sql` in the config folder and changes rows of `orders` and `customers`.
+
+After the `BRISK_SMOKE_DB` steps: the keys, foreign keys, indexes and triggers of `orders` in the tree; Jump to DDL; the data tab's three pages (500, 500, 200 rows), a sort by `total` descending and a WHERE filter; an edit of a cell, a new row and a deleted row, the SQL preview and the submit, then a failing submit that changes nothing; and an error in the second statement of the console, with its line and column and the caret on it. Prints `smoke-db: ok …` or `smoke-db: FAIL …` per check. `=tree` and `=grid` stop after the tree or the grid, for screenshots.
+
+### Live servers
+
+`cargo test -p brisk-db -- --ignored` runs `postgres_live`, `postgres_live_tree_and_edits` and `mysql_live` against the servers in `BRISK_TEST_PG_URL` and `BRISK_TEST_MYSQL_URL` (they skip when unset). They create and drop their own schema or tables. For PostgreSQL in a container on dev-server, reached through an SSH tunnel (Git Bash):
+
+```sh
+ssh dev-server 'docker run -d --name brisk-pg-test --label brisk.test=1 -e POSTGRES_PASSWORD=brisk -p 127.0.0.1:55432:5432 postgres:16-alpine'
+ssh -N -L 55432:127.0.0.1:55432 dev-server &
+BRISK_TEST_PG_URL=postgresql://postgres:brisk@127.0.0.1:55432/postgres cargo test -p brisk-db -- --ignored postgres_live
+kill %1; ssh dev-server 'docker rm -f brisk-pg-test'
+```
+
 ## Settings, history and TODO
 
 ### `BRISK_SMOKE_SETTINGS=1`
@@ -605,13 +622,15 @@ A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` set
 
 Folder: a Git repository whose `origin` is a GitHub repository with open pull requests, for example `git init` plus `git remote add origin https://github.com/cli/cli.git` (no commits needed), on a branch that is not pushed. `gh` has to be signed in; with a fresh `APPDATA`, set `GH_CONFIG_DIR` to the real `%APPDATA%\GitHub CLI`.
 
-Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
+Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots. `BRISK_SMOKE_PULLS_WRITE=comment,line,review,merge` then opens the write bar for each step and takes it up to its question, never sending: a comment, a pending comment on the first added line, a Request changes review that carries it, and the merge bar (the last one stays open with `=hold`).
+
+The live test `cargo test -p brisk-git -- --ignored live_writes` does send. It writes only to the repository named by `BRISK_PR_TEST_REPO` (`owner/name`, a scratch one), on its pull request `BRISK_PR_TEST_PR`: a comment, a line comment and a reply, resolve and unresolve, and a review. It never merges. Without `BRISK_PR_TEST_REPO` it sends nothing.
 
 ### `BRISK_SMOKE_TYPING=1|report`
 
 Folder: empty. Set `BRISK_TSC` for the TypeScript part.
 
-Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it. It prints p50 / p95 / max, the split into queue, wait for the frame and the frame itself, frames over 30 ms with their slowest parts, and the slowest parts per frame. GPUI draws on the next vsync, so up to 16.7 ms of each key is spent waiting for it. Exits with code 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over 50 ms; `=report` only prints.
+Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it, split into the input queue, the wait for the frame, the frame itself and the wait for the next display refresh (from DWM's timing). It also prints at which refresh after the key the change is on screen, frames over 30 ms with their slowest parts, and the slowest parts per frame. Exits with code 1 when the key-to-frame p95 is over 16 ms or a key or a frame took over 50 ms; `=report` only prints. `BRISK_PAINT_ON_TICK=1` turns off painting right after a key, to compare with GPUI's own scheduling.
 
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 

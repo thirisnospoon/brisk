@@ -25,6 +25,8 @@ pub struct Settings {
     /// Editor Tabs: how many tabs a group keeps open; past it the least recently used
     /// unpinned, unmodified tab closes.
     pub tab_limit: u32,
+    /// Database: rows per page of a result or a table's data (PyCharm's "Limit page size").
+    pub db_page_size: u32,
     /// Editor Tabs: "Show tabs in multiple rows" instead of one scrolling row.
     pub tab_rows: bool,
     /// Appearance: the UI font size (11–16); the whole UI scales with it (13 = 100%).
@@ -78,6 +80,7 @@ impl Default for Settings {
             inlay_hints: true,
             islands: false,
             tab_limit: DEFAULT_TAB_LIMIT,
+            db_page_size: DEFAULT_DB_PAGE_SIZE,
             tab_rows: false,
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             ui_zoom: 1.0,
@@ -108,6 +111,10 @@ static BIOME_EVERYWHERE: AtomicBool = AtomicBool::new(false);
 static SPELL_CHECK: AtomicBool = AtomicBool::new(true);
 static ISLANDS: AtomicBool = AtomicBool::new(false);
 static TAB_LIMIT: AtomicU32 = AtomicU32::new(DEFAULT_TAB_LIMIT);
+static DB_PAGE_SIZE: AtomicU32 = AtomicU32::new(DEFAULT_DB_PAGE_SIZE);
+pub const DEFAULT_DB_PAGE_SIZE: u32 = 500;
+pub const MIN_DB_PAGE_SIZE: u32 = 10;
+pub const MAX_DB_PAGE_SIZE: u32 = 100_000;
 static TAB_ROWS: AtomicBool = AtomicBool::new(false);
 pub const DEFAULT_TAB_LIMIT: u32 = 10;
 static UI_FONT_SIZE: AtomicU32 = AtomicU32::new(0);
@@ -184,6 +191,9 @@ fn read(p: &Path) -> Settings {
             if let Some(t) = v.get("ui_style").and_then(|t| t.as_str()) {
                 s.islands = t == "islands";
             }
+            if let Some(n) = v.get("db_page_size").and_then(|t| t.as_u64()) {
+                s.db_page_size = (n as u32).clamp(MIN_DB_PAGE_SIZE, MAX_DB_PAGE_SIZE);
+            }
             if let Some(n) = v.get("tab_limit").and_then(|t| t.as_u64()) {
                 s.tab_limit = (n as u32).clamp(1, 100);
             }
@@ -241,6 +251,7 @@ pub fn apply(s: &Settings) {
     SPELL_CHECK.store(s.spell_check, Ordering::Relaxed);
     ISLANDS.store(s.islands, Ordering::Relaxed);
     TAB_LIMIT.store(s.tab_limit.clamp(1, 100), Ordering::Relaxed);
+    DB_PAGE_SIZE.store(s.db_page_size.clamp(MIN_DB_PAGE_SIZE, MAX_DB_PAGE_SIZE), Ordering::Relaxed);
     TAB_ROWS.store(s.tab_rows, Ordering::Relaxed);
     UI_FONT_SIZE.store(s.ui_font_size.clamp(MIN_UI_FONT_SIZE, MAX_UI_FONT_SIZE).to_bits(), Ordering::Relaxed);
     UI_ZOOM.store(s.ui_zoom.clamp(MIN_UI_ZOOM, MAX_UI_ZOOM).to_bits(), Ordering::Relaxed);
@@ -301,6 +312,7 @@ fn to_json(s: &Settings) -> serde_json::Value {
         "inlay_hints": s.inlay_hints,
         "ui_style": if s.islands { "islands" } else { "classic" },
         "tab_limit": s.tab_limit,
+        "db_page_size": s.db_page_size,
         "tab_rows": s.tab_rows,
         "ui_font_size": (s.ui_font_size as f64 * 10.0).round() / 10.0,
         "ui_zoom": (s.ui_zoom as f64 * 100.0).round() / 100.0,
@@ -387,6 +399,19 @@ pub fn zoom_ide(delta: Option<f32>) -> f32 {
     apply(&s);
     let _ = save(&s);
     s.ui_zoom
+}
+
+/// Rows per page in database result grids.
+pub fn db_page_size() -> usize {
+    DB_PAGE_SIZE.load(Ordering::Relaxed) as usize
+}
+
+/// Change the database page size and save it.
+pub fn set_db_page_size(n: u32) -> std::io::Result<()> {
+    let mut s = current();
+    s.db_page_size = n.clamp(MIN_DB_PAGE_SIZE, MAX_DB_PAGE_SIZE);
+    apply(&s);
+    save(&s)
 }
 
 pub fn tab_limit() -> usize {
@@ -513,6 +538,7 @@ mod tests {
             inlay_hints: false,
             islands: true,
             tab_limit: 25,
+            db_page_size: 1000,
             tab_rows: true,
             ui_font_size: 14.0,
             ui_zoom: 1.25,
@@ -563,6 +589,7 @@ mod tests {
             "inlay_hints": true,
             "ui_style": "classic",
             "tab_limit": 10,
+            "db_page_size": 500,
             "tab_rows": false,
             "ui_font_size": 13.0,
             "ui_zoom": 1.0,

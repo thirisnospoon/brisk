@@ -658,13 +658,15 @@ impl Editor {
     }
 
     /// What Ctrl+Enter in a SQL console runs: the selection, else the statement at the caret.
-    /// Returns `(text, byte offset of the caret)`; the caller picks the statement.
-    pub fn sql_to_run(&mut self) -> (Option<String>, String, usize) {
+    /// Returns the selection with its start, the text and the caret (byte offsets); the caller
+    /// picks the statement when nothing is selected.
+    pub fn sql_to_run(&mut self) -> (Option<(String, usize)>, String, usize) {
         let sel = self.buffer.selected_text();
         let text = self.text().to_string();
-        let head = self.buffer.primary().head;
-        let byte = self.buffer.rope().char_to_byte(head.min(self.buffer.rope().len_chars()));
-        ((!sel.trim().is_empty()).then_some(sel), text, byte)
+        let p = self.buffer.primary();
+        let byte = self.buffer.rope().char_to_byte(p.head.min(self.buffer.rope().len_chars()));
+        let start = self.buffer.rope().char_to_byte(p.anchor.min(p.head).min(self.buffer.rope().len_chars()));
+        ((!sel.trim().is_empty()).then_some((sel, start)), text, byte)
     }
 
     /// Append text at the end and put the caret there (used to seed a new console).
@@ -1842,8 +1844,9 @@ impl EntityInputHandler for Editor {
         self.marked = None;
     }
 
-    fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         crate::stall::key_handled();
+        crate::paint_now::request(window);
         let _s = crate::stall::span("editor.input");
         if self.read_error.is_some() {
             return;

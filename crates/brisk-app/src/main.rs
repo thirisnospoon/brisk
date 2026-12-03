@@ -16,6 +16,7 @@ mod icons;
 mod keymap_store;
 mod keys;
 mod merge_view;
+mod paint_now;
 mod scrollbar;
 mod smoke;
 mod stall;

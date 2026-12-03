@@ -123,6 +123,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - After an edit, the syntax tree is reparsed only around the change, so highlighting keeps up in a 50,000-line file.
 - In files over 20,000 lines, full reparses, usage highlighting and run marks are computed on a background thread. Until a reparse finishes, the previous highlighting is kept and shifted with the text. The first parse when opening such a file also runs in the background.
 - In files over 20,000 lines, inlay hints are off, the longest-line width updates at most once a second, and completion without ty takes words from the 2,000 lines around the caret. A notification says so when the file opens.
+- A key press is drawn right away instead of on the next display refresh tick, so typed text usually reaches the screen at the next refresh.
 - In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
 - In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
 - The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
@@ -263,7 +264,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - What it gives, the same way ty does for Python: type errors as you type (in the editor and the Problems tool window), completion by type after `.` and as you type a name, `Ctrl+B` / `Ctrl+Click` to the declaration (also into `node_modules` and `.d.ts` files), `Ctrl+Shift+B` to the type, `Ctrl+Q` and hover documentation, parameter info, Find Usages and `Shift+F6` Rename across files.
 - While it runs, `Ctrl+B` in JS and TS uses it; the text-based navigation below stays for HTML and CSS and for when it is not running. Path completion in imports stays Brisk's own.
 - Memory: about 60 MB for a small project; it grows with the project and its type definitions.
-- Not yet: Vue, Svelte and Angular files (their language tools need the older Node-based `tsserver`) and ESLint.
+- Vue files and ESLint get their own servers from the project's `node_modules` (Volar and ESLint, below). Not yet: Svelte and Angular files.
 
 ### Biome
 
@@ -595,7 +596,12 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
   - Files: changed files with `+`/`−` counts. The selected file's diff has review comments under the lines they are on; outdated ones come at the end.
   - Checks: failed first, then running, passed and skipped. A click opens the check's page.
 - New Pull Request (`+` in the header, or Git › Create Pull Request…) comes from the current branch. The title and description come from the last commit and the base is the default branch; Draft is optional. `Ctrl+Enter` creates the pull request and `Esc` cancels. If the branch is not pushed, has unpushed commits or is the base itself, the form says so and stays disabled.
-- Not yet: posting comments or reviews, and merging. Use Open on GitHub for these.
+- Writing, all through `gh`. Comment, Review and Merge sit at the right end of the tab row, and they open a bar at the bottom of the right side. Every write is first shown there as a question ("Post this comment on #7?", "Squash and merge #7 and delete its branch?") and goes to GitHub only after Send. `Ctrl+Enter` asks the question and then sends; `Esc` goes back one step. If gh fails, its error (with GitHub's reason, e.g. "Validation Failed (HTTP 422) · could not be resolved") stays in the bar in red.
+  - Comment: a comment in the conversation.
+  - Click a line in the Files diff to comment on it. Add single comment posts it now. Add to review keeps it as a pending comment, shown under the line in the warning colour, until the review is submitted.
+  - Click a review comment (in the diff, or a thread in Overview) to reply in its thread, or to resolve or unresolve it. Resolved threads are marked in Overview.
+  - Review: Comment, Approve or Request changes, with a summary. Submit sends the pending line comments with it; Discard pending drops them. Pending comments live only in this window until they are sent.
+  - Merge: the header shows the merge state ("Ready to merge", conflicts, failing checks, a required review, behind the base, blocked by protection rules), and the bar lists all of it. The bar offers only the methods the repository allows (merge commit, squash, rebase), plus Delete branch, which follows the repository's setting. Conflicts, a draft and protection rules disable Merge.
 
 ## Database
 
@@ -603,12 +609,21 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - PostgreSQL, MySQL / MariaDB and SQLite, with native Rust / C drivers.
 - Data Source dialog (`Alt+Insert` new, `Shift+Enter` or `Ctrl+Alt+Shift+S` properties): Name, Driver, Host, Port, User, Password, Database, SSL mode (disable / prefer / require), Save password Forever / Never, Test Connection (`Alt+T`). Pasting a URL such as `postgresql://user:pass@host:5432/db?sslmode=require` or `jdbc:…` into Host fills the form.
 - Data sources are stored in the project's `.brisk/dataSources.json`, without passwords. On first open they are imported from PyCharm's `.idea/dataSources.xml`.
+- A project without data sources gets one from its `.env`: the first of `DATABASE_URL`, `SQLALCHEMY_DATABASE_URI`, `POSTGRES_URL` or `DB_URL` in `.env`, `.env.local`, `.env.development`, `.env.dev` or `.flaskenv`. SQLAlchemy URLs work (`postgresql+psycopg2://…`, `sqlite:///app.db`). Its password goes to the password store, a toast says where the data source came from, and `Delete` twice removes it. URLs with `${…}` references are skipped.
 - Passwords are stored in `%APPDATA%\Brisk\credentials.json` (`data\credentials.json` next to the exe in the portable build), encrypted with DPAPI for the current Windows user. On Linux and macOS the file has mode 0600.
 - Tree: data source → schemas → tables and views → columns with types, PK and NOT NULL. Connects on expand. `Ctrl+F5` refreshes, `Ctrl+F2` disconnects, `Delete` twice removes a data source.
+- Under each table: keys (primary and unique, with their columns), foreign keys (`(customer_id) → customers(id)`), indexes (columns or expressions, unique) and triggers (`after insert`). They load the first time the table is expanded, and again after a refresh or DDL.
+- Jump to DDL (`Ctrl+B` on a table or view): its `CREATE` statement with its indexes and triggers in an editor tab. SQLite and MySQL give the server's own text; for PostgreSQL it is put together from the catalog. The file is regenerated each time and edits to it are not applied.
 - Console (`Ctrl+Shift+F10`): an SQL file with highlighting. `Ctrl+Enter` runs the selection or the statement at the caret. Results appear in Services (`Alt+8`): a table, `<null>` for nulls, "N rows retrieved … in X ms". Server errors are shown with their code. `Ctrl+F2` or Stop cancels the query. After DDL the tree refreshes itself.
-- Edit Data (`F4` or double click on a table): the table's data in a tab. Arrows, `PgUp` / `PgDn`, `Home` / `End` move between cells, `Ctrl+C` copies a value, `Ctrl+F5` reloads.
-- Results are limited to 500 rows (PyCharm's page size).
-- Differences from PyCharm: no JDBC and no JVM.
+- An error with a position (PostgreSQL, and SQLite syntax errors) says its line and column in the console file and puts the caret there, also for the second statement of a selection.
+- Edit Data (`F4` or double click on a table): the table's data in a tab. Arrows, `PgUp` / `PgDn`, `Home` / `End` move between cells, `Ctrl+F5` reloads.
+- Pages: results come a page at a time, 500 rows by default. ◀ ▶ in the grid's header move between pages ("501–1000"), and the size next to them steps through 100, 500, 1000, 5000 and 20000. The size is a setting (`db_page_size` in settings.json) for all grids.
+- Sort and filter, in Edit Data and in console results: a click on a column header sorts ascending, again descending, a third time not at all. The WHERE field above the grid filters the rows (`status = 'paid' and total < 10`), on `Enter` or when typing pauses. Both run on the server: a table as `SELECT * FROM t WHERE … ORDER BY …`, a console's result as `SELECT * FROM (statement) brisk_q WHERE … ORDER BY …`.
+- Editing, in Edit Data of a table with a primary key: `Enter`, `F2` or a double click edits a cell (`Enter` keeps the value, `Tab` moves to the next cell, `Esc` cancels), `Alt+Insert` adds a row (cells left alone get their default), `Ctrl+Y` deletes the selected rows (again: undeletes), `Ctrl+Alt+N` sets NULL. Changed cells, new rows and deleted rows are colored until you submit.
+- Submit (`Ctrl+Enter` or the Submit button) first shows the SQL it will run: UPDATEs and DELETEs by primary key, then INSERTs. `Ctrl+Enter` again runs them in one transaction. If any statement fails, or an UPDATE or DELETE finds no row (someone changed it meanwhile), everything is rolled back and the changes stay in the grid. Revert (`Ctrl+Alt+Z`) drops them. Values are sent as quoted literals, which the server converts to the column's type. Views, console results and tables without a primary key are read-only, and the grid says why.
+- Selection and copy: `Shift` with arrows or a click selects a range. `Ctrl+C` copies one value, or a range as tab-separated values that paste into a spreadsheet.
+- Export (⤓ in the grid's header): all rows of the result, not just the page, as CSV (with a header row), JSON (an array of objects; values are text or null) or SQL INSERTs into the table (`result` for a console's query). Copy page as TSV copies the loaded rows with a header row.
+- Differences from PyCharm: no JDBC and no JVM. Changing a page, sort or filter drops unsubmitted edits without asking. Editing needs a primary key (PyCharm also edits by all columns or by SQLite's rowid). Export always writes text values (no typed JSON numbers) and has no settings for quoting or separators.
 
 ## Terminal
 
