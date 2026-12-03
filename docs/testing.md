@@ -565,6 +565,23 @@ Checks Annotate with Git Blame, Conflicts and Merge after a conflicting `git mer
 
 Runs the SQL in the console of the first data source, prints the result and opens the data of the first table. Then folds and unfolds the first data source with real Windows mouse clicks on its arrow. `examples/demo_project` has a SQLite data source `shop.db` (see [building.md](building.md)).
 
+### `BRISK_SMOKE_DB_MORE=1` (with `BRISK_SMOKE_DB`)
+
+Folder: `examples/demo_project` with a fresh `data/shop.db` (`cargo run -p brisk-db --example make_demo`). Writes `ddl/…/main.orders.sql` in the config folder and changes rows of `orders` and `customers`.
+
+After the `BRISK_SMOKE_DB` steps: the keys, foreign keys, indexes and triggers of `orders` in the tree; Jump to DDL; the data tab's three pages (500, 500, 200 rows), a sort by `total` descending and a WHERE filter; an edit of a cell, a new row and a deleted row, the SQL preview and the submit, then a failing submit that changes nothing; and an error in the second statement of the console, with its line and column and the caret on it. Prints `smoke-db: ok …` or `smoke-db: FAIL …` per check. `=tree` and `=grid` stop after the tree or the grid, for screenshots.
+
+### Live servers
+
+`cargo test -p brisk-db -- --ignored` runs `postgres_live`, `postgres_live_tree_and_edits` and `mysql_live` against the servers in `BRISK_TEST_PG_URL` and `BRISK_TEST_MYSQL_URL` (they skip when unset). They create and drop their own schema or tables. For PostgreSQL in a container on dev-server, reached through an SSH tunnel (Git Bash):
+
+```sh
+ssh dev-server 'docker run -d --name brisk-pg-test --label brisk.test=1 -e POSTGRES_PASSWORD=brisk -p 127.0.0.1:55432:5432 postgres:16-alpine'
+ssh -N -L 55432:127.0.0.1:55432 dev-server &
+BRISK_TEST_PG_URL=postgresql://postgres:brisk@127.0.0.1:55432/postgres cargo test -p brisk-db -- --ignored postgres_live
+kill %1; ssh dev-server 'docker rm -f brisk-pg-test'
+```
+
 ## Settings, history and TODO
 
 ### `BRISK_SMOKE_SETTINGS=1`
