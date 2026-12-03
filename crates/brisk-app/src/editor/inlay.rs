@@ -107,7 +107,8 @@ impl Editor {
         // The typed-colon ghost joins them, in its place.
         let ghost = self.live_type_ghost().filter(|g| g.line == line && g.text == text);
         let tabs = text.contains('\t');
-        if ghost.is_none() && !tabs {
+        let previews = self.inline_previews(line);
+        if ghost.is_none() && !tabs && previews.is_none() {
             return std::borrow::Cow::Borrowed(hints);
         }
         let mut all = hints.to_vec();
@@ -117,6 +118,12 @@ impl Editor {
         };
         if let Some(g) = ghost {
             add(Hint { byte: g.byte, shown: g.insert.clone(), full: None, ghost: true });
+        }
+        // Replace's preview of each match, after it.
+        for (byte, shown) in previews.unwrap_or_default() {
+            if text.is_char_boundary(*byte) {
+                add(Hint { byte: *byte, shown: shown.clone(), full: None, ghost: false });
+            }
         }
         // The text system draws a tab with no width: spaces after it reach the next tab stop.
         for (byte, width) in tab_pads(text) {
