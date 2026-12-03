@@ -630,7 +630,7 @@ Opens Git › View Pull Requests and waits for the list and the first pull reque
 
 The live test `cargo test -p brisk-git -- --ignored live_writes` does send. It writes only to the repository named by `BRISK_PR_TEST_REPO` (`owner/name`, a scratch one), on its pull request `BRISK_PR_TEST_PR`: a comment, a line comment and a reply, resolve and unresolve, and a review. It never merges. Without `BRISK_PR_TEST_REPO` it sends nothing.
 
-### `BRISK_SMOKE_TEXTTOOLS=1|hold`
+### `BRISK_SMOKE_SEQCONV=1|hold`
 
 Writes `tools.txt` with three lines in the project and puts three carets in it. Insert Sequence: the default 1, 2, 3, then the live preview with start 8 and width 2, hex FE with step 10, a bad step (the preview is taken back and the Step field is flagged), `Esc`, `Enter`, and one undo that removes it all. Then Base64, URL, Python escape and an invalid JSON minify on two selections, Copy MD5 of both, the Alt+Enter list on a selection and a bad Base64 decode that changes nothing. Prints `ok` or `FAIL` for each. `=hold` leaves the Insert Sequence popup open, for screenshots.
 

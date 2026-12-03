@@ -53,7 +53,12 @@ pub fn expand_template(caps: &regex::Captures, with: &str, out: &mut String) {
                         None => (None, 0),
                     },
                     None => {
-                        let n = rest.bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'_').count();
+                        // `$12x` is group 12 then "x"; a name starts with a letter or `_`.
+                        let n = if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                            rest.bytes().take_while(u8::is_ascii_digit).count()
+                        } else {
+                            rest.bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'_').count()
+                        };
                         ((n > 0).then(|| &rest[..n]), n)
                     }
                 };

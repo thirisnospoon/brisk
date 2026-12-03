@@ -105,12 +105,7 @@ impl Workspace {
                 let after = ed.read_with(cx, |e, _| print_of(e)).unwrap_or_default();
                 let (stall, during) = crate::stall::worst();
                 let ms = ms.unwrap_or(f32::NAN);
-                eprintln!(
-                    "smoke-texttools: {:<34} {ms:>6.0} ms, {} -> {} lines, worst UI stall {stall} ms {during}",
-                    a.info().title,
-                    original.1,
-                    after.1
-                );
+                eprintln!("smoke-texttools: {:<34} {ms:>6.0} ms, {} -> {} lines, worst UI stall {stall} ms {during}", a.info().title, original.1, after.1);
                 check(ms <= LINE_OP_MS || report_only, format!("{} under {LINE_OP_MS} ms ({ms:.0} ms)", a.info().title));
                 check(after != original, format!("{} changed the text", a.info().title));
                 let _ = this.update_in(cx, |t, window, cx| t.dispatch(Action::Undo, window, cx));

@@ -48,9 +48,9 @@ mod ssh;
 mod stripe;
 mod test_runners;
 mod test_view;
+mod text_tools;
 mod tour;
 mod ts;
-mod text_tools;
 mod typing;
 mod vcs;
 mod w7;
@@ -93,7 +93,7 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     if std::env::var_os("BRISK_SMOKE_CSS").is_some() {
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.css_smoke(window, cx));
     }
-    if std::env::var_os("BRISK_SMOKE_TEXTTOOLS").is_some() {
+    if std::env::var_os("BRISK_SMOKE_SEQCONV").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.texttools_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_PULLS").is_some() {

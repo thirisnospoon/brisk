@@ -60,9 +60,12 @@ pub struct FindBar {
     preview: Option<(PreviewKey, Option<String>)>,
     /// What each match on the lines in view becomes, by line: (byte in the line after the
     /// match, chip text). Shown in the text while the Replace row is open.
-    inline: Option<(InlineKey, std::rc::Rc<std::collections::HashMap<usize, Vec<(usize, String)>>>)>,
+    inline: Option<(InlineKey, InlineChips)>,
     _subs: Vec<Subscription>,
 }
+
+/// Replace-preview chips by line: (byte in the line after the match, chip text).
+type InlineChips = std::rc::Rc<std::collections::HashMap<usize, Vec<(usize, String)>>>;
 
 fn field(text: &str, window: &mut Window, cx: &mut Context<Editor>) -> Entity<Editor> {
     let _ = window;
