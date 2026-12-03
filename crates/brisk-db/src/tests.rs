@@ -268,3 +268,303 @@ fn mysql_live() {
     assert!(t0.elapsed() < std::time::Duration::from_secs(5));
     run1(c, "drop table brisk_items");
 }
+
+fn memory() -> Box<dyn Connection> {
+    Box::new(crate::sqlite::connect(Path::new(":memory:")).unwrap())
+}
+
+#[test]
+fn sqlite_keys_and_indexes() {
+    let mut c = memory();
+    let c = c.as_mut();
+    let script = "create table users(id integer primary key, email text not null unique, name text);
+        create table orders(id integer, line integer, user_id integer references users(id), owner text references users,
+            note text, primary key (id, line));
+        create index orders_user on orders(user_id, line);
+        create unique index orders_note on orders(lower(note));";
+    assert!(execute(c, script, 10).1.is_none());
+    let d = table_details(c, "main", "orders").unwrap();
+    let keys: Vec<(&str, KeyKind, Vec<&str>)> = d.keys.iter().map(|k| (k.name.as_str(), k.kind, k.columns.iter().map(String::as_str).collect())).collect();
+    assert_eq!(keys[0], ("orders_pk", KeyKind::Primary, vec!["id", "line"]));
+    let fks: Vec<_> = d.keys.iter().filter(|k| k.kind == KeyKind::Foreign).collect();
+    assert_eq!(fks.len(), 2);
+    let by_user = fks.iter().find(|k| k.columns == ["user_id"]).unwrap();
+    assert_eq!(by_user.references, Some(("users".into(), vec!["id".into()])));
+    // `references users` without a column: the target's primary key, no column named.
+    let by_owner = fks.iter().find(|k| k.columns == ["owner"]).unwrap();
+    assert_eq!(by_owner.references, Some(("users".into(), vec![])));
+    let ix: Vec<(&str, bool, Vec<&str>)> = d.indexes.iter().map(|i| (i.name.as_str(), i.unique, i.columns.iter().map(String::as_str).collect())).collect();
+    assert!(ix.contains(&("orders_user", false, vec!["user_id", "line"])), "{ix:?}");
+    assert!(ix.contains(&("orders_note", true, vec!["<expression>"])), "{ix:?}");
+    let u = table_details(c, "main", "users").unwrap();
+    assert_eq!(u.keys.iter().map(|k| k.kind).collect::<Vec<_>>(), [KeyKind::Primary, KeyKind::Unique]);
+    assert_eq!(u.keys[1].columns, ["email"]);
+    // A name that needs quoting.
+    assert!(execute(c, r#"create table "odd ""name"""(x int primary key)"#, 10).1.is_none());
+    assert_eq!(table_details(c, "main", "odd \"name\"").unwrap().keys[0].columns, ["x"]);
+}
+
+#[test]
+fn table_view_sort_filter_and_pages() {
+    let mut c = memory();
+    let c = c.as_mut();
+    let script = "create table t(id integer primary key, name text, price real);
+        with recursive g(n) as (select 1 union all select n + 1 from g where n < 1234)
+        insert into t select n, 'item ' || n, n % 7 from g;";
+    assert!(execute(c, script, 10).1.is_none());
+    let mut v = TableView { schema: "main".into(), table: "t".into(), ..Default::default() };
+    assert_eq!(v.query(Driver::Sqlite), r#"SELECT * FROM "t""#);
+    v.filter = " where price > 5 ".into();
+    v.cycle_sort("id");
+    assert_eq!(v.query(Driver::Sqlite), r#"SELECT * FROM "t" WHERE price > 5 ORDER BY "id""#);
+    v.cycle_sort("id");
+    assert_eq!(v.sort, Some(("id".into(), false)));
+    v.cycle_sort("id");
+    assert_eq!(v.sort, None);
+    v.cycle_sort("name");
+    v.cycle_sort("id");
+    assert_eq!(v.sort, Some(("id".into(), true)));
+    v.sort = Some(("id".into(), false));
+    let o = run_page(c, &v.query(Driver::Sqlite), 0, DEFAULT_LIMIT).unwrap();
+    assert_eq!((o.rows.len(), o.truncated), (176, false));
+    assert_eq!(o.rows[0][0].as_deref(), Some("1231"));
+    // Pages of the whole table: 500, 500, 234.
+    v.filter.clear();
+    v.sort = None;
+    let q = v.query(Driver::Sqlite);
+    let p1 = run_page(c, &q, 0, DEFAULT_LIMIT).unwrap();
+    let p2 = run_page(c, &q, 500, DEFAULT_LIMIT).unwrap();
+    let p3 = run_page(c, &q, 1000, DEFAULT_LIMIT).unwrap();
+    assert_eq!((p1.rows.len(), p1.truncated, p2.rows.len(), p2.truncated, p3.rows.len(), p3.truncated), (500, true, 500, true, 234, false));
+    assert_eq!(p2.rows[0][0].as_deref(), Some("501"));
+    assert!(p3.summary().starts_with("234 rows retrieved starting from 1001 in "), "{}", p3.summary());
+    // Postgres and MySQL quoting.
+    let v = TableView { schema: "sales".into(), table: "Order".into(), filter: "total > 1".into(), sort: Some(("When".into(), false)), base: None };
+    assert_eq!(v.query(Driver::Postgres), r#"SELECT * FROM "sales"."Order" WHERE total > 1 ORDER BY "When" DESC"#);
+    assert_eq!(v.query(Driver::Mysql), "SELECT * FROM `sales`.`Order` WHERE total > 1 ORDER BY `When` DESC");
+}
+
+#[test]
+fn error_positions() {
+    let mut c = memory();
+    let c = c.as_mut();
+    let e = c.run("select * fromm t", 10).unwrap_err();
+    assert_eq!(error_position(&e), Some(10), "{e}");
+    // In a script the position counts from the script's start (the second statement here).
+    let script = "select 1;\nselect 'é', * fromm t;";
+    let (outs, e) = execute(c, script, 10);
+    let e = e.unwrap();
+    assert_eq!(outs.len(), 1);
+    let p = error_position(&e).unwrap();
+    assert_eq!(script.chars().skip(p - 1).take(5).collect::<String>(), "fromm", "{e}");
+    assert_eq!(line_col(script, p), (2, 15));
+    assert_eq!(line_col("abc", 1), (1, 1));
+    assert_eq!(error_position("no such table: t"), None);
+}
+
+#[test]
+fn database_url_from_env() {
+    assert_eq!(env_value("# x\nexport DATABASE_URL = \"postgres://a:b@h/db\" # c\n", "DATABASE_URL").as_deref(), Some("postgres://a:b@h/db"));
+    assert_eq!(env_value("DATABASE_URL=sqlite:///app.db # dev\nOTHER=1", "DATABASE_URL").as_deref(), Some("sqlite:///app.db"));
+    assert_eq!(env_value("DATABASE_URL='x#y'", "DATABASE_URL").as_deref(), Some("x#y"));
+    assert_eq!(env_value("NOT_DATABASE_URL=1", "DATABASE_URL"), None);
+    let root = std::env::temp_dir().join(format!("brisk-db-env-{}", new_id()));
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(find_env_source(&root).is_none());
+    std::fs::write(root.join(".env"), "DEBUG=1\nDATABASE_URL=${PG_URL}\n").unwrap();
+    assert!(find_env_source(&root).is_none(), "an unexpanded reference is skipped");
+    std::fs::write(root.join(".env.local"), "SQLALCHEMY_DATABASE_URI=postgresql+psycopg2://app:s%40cret@db.local:6543/shop?sslmode=require\n").unwrap();
+    let f = find_env_source(&root).unwrap();
+    assert_eq!((f.var.as_str(), f.file.file_name().unwrap().to_str().unwrap()), ("SQLALCHEMY_DATABASE_URI", ".env.local"));
+    let ds = &f.source;
+    assert_eq!(
+        (ds.driver, ds.host.as_str(), ds.port, ds.user.as_str(), ds.database.as_str(), ds.ssl),
+        (Driver::Postgres, "db.local", 6543, "app", "shop", Ssl::Require)
+    );
+    assert_eq!(f.password.as_deref(), Some("s@cret"));
+    assert_eq!(ds.name, "shop@db.local (SQLALCHEMY_DATABASE_URI)");
+    std::fs::write(root.join(".env"), "DATABASE_URL=sqlite:///data/app.db\n").unwrap();
+    let f = find_env_source(&root).unwrap();
+    assert_eq!((f.source.driver, f.source.file.as_str(), f.password), (Driver::Sqlite, "data/app.db", None));
+    let _ = std::fs::remove_dir_all(&root);
+    // SQLAlchemy's absolute form and JDBC's.
+    let mut ds = DataSource::new(Driver::Sqlite);
+    ds.apply_url("sqlite:////srv/app.db");
+    assert_eq!(ds.file, "/srv/app.db");
+    ds.apply_url("jdbc:sqlite:C:/x/app.db");
+    assert_eq!(ds.file, "C:/x/app.db");
+}
+
+#[test]
+fn triggers_and_ddl() {
+    let mut c = memory();
+    let c = c.as_mut();
+    let script = "create table t(id integer primary key, name text);
+        create table log(msg text);
+        create index t_name on t(name);
+        create trigger t_ins after insert on t begin insert into log values (new.name); end;
+        create trigger t_upd before update of name on t begin select 1; end;
+        create view v as select name from t;";
+    assert!(execute(c, script, 10).1.is_none());
+    let d = table_details(c, "main", "t").unwrap();
+    let tr: Vec<(&str, &str)> = d.triggers.iter().map(|t| (t.name.as_str(), t.when.as_str())).collect();
+    assert_eq!(tr, [("t_ins", "AFTER INSERT"), ("t_upd", "BEFORE UPDATE OF NAME")]);
+    let ddl = table_ddl(c, "main", "t").unwrap();
+    let parts: Vec<&str> = ddl.split(";\n").map(str::trim).filter(|x| !x.is_empty()).collect();
+    assert!(parts[0].starts_with("CREATE TABLE t(id integer primary key"), "{ddl}");
+    assert!(parts[1].starts_with("CREATE INDEX t_name") && parts[2].starts_with("CREATE TRIGGER t_ins") && parts[3].contains("t_upd"), "{ddl}");
+    assert!(table_ddl(c, "main", "v").unwrap().starts_with("CREATE VIEW v"));
+    assert!(table_ddl(c, "main", "nope").is_err());
+}
+
+#[test]
+fn export_formats() {
+    let o = QueryOutput {
+        columns: vec!["id".into(), "name".into(), "note".into()],
+        rows: vec![vec![Some("1".into()), Some("a,b".into()), None], vec![Some("2".into()), Some("say \"hi\"\nthere".into()), Some("it's\\".into())]],
+        ..Default::default()
+    };
+    assert_eq!(to_csv(&o), "id,name,note\r\n1,\"a,b\",\r\n2,\"say \"\"hi\"\"\nthere\",it's\\\r\n");
+    assert_eq!(to_tsv(&o), "1\ta,b\t\n2\t\"say \"\"hi\"\"\nthere\"\tit's\\");
+    let j: serde_json::Value = serde_json::from_str(&to_json(&o)).unwrap();
+    assert_eq!(j[0]["name"], "a,b");
+    assert!(j[0]["note"].is_null());
+    assert_eq!(j[1]["note"], "it's\\");
+    let t = table_name(Driver::Postgres, "public", "t");
+    assert_eq!(
+        to_inserts(Driver::Postgres, &t, &o),
+        "INSERT INTO \"public\".\"t\" (\"id\", \"name\", \"note\") VALUES ('1', 'a,b', NULL);\nINSERT INTO \"public\".\"t\" (\"id\", \"name\", \"note\") VALUES ('2', 'say \"hi\"\nthere', 'it''s\\');\n"
+    );
+    assert_eq!(sql_literal(Driver::Mysql, Some("it's\\")), "'it''s\\\\'");
+    // The INSERTs load back into a table.
+    let mut c = memory();
+    let c = c.as_mut();
+    assert!(execute(c, "create table t(id integer primary key, name text, note text)", 10).1.is_none());
+    let (_, e) = execute(c, &to_inserts(Driver::Sqlite, "t", &o), 10);
+    assert!(e.is_none(), "{e:?}");
+    let back = execute(c, "select * from t order by id", 10).0.pop().unwrap();
+    assert_eq!(back.rows, o.rows);
+}
+
+#[test]
+fn edits_in_one_transaction() {
+    let mut c = memory();
+    let c = c.as_mut();
+    assert!(execute(
+        c,
+        "create table t(id integer primary key, name text not null default 'x', n int); insert into t values (1, 'a', 10), (2, 'b', null), (3, 'c', 30);",
+        10
+    )
+    .1
+    .is_none());
+    let key = |id: &str| vec![("id".to_string(), Some(id.to_string()))];
+    let changes = [
+        RowChange::Update { key: key("1"), set: vec![("name".into(), Some("a'1".into())), ("n".into(), None)] },
+        RowChange::Delete { key: key("2") },
+        RowChange::Insert(vec![("id".into(), Some("9".into())), ("n".into(), Some("90".into()))]),
+        RowChange::Insert(vec![]),
+    ];
+    let sql: Vec<String> = changes.iter().map(|ch| change_sql(Driver::Sqlite, "\"t\"", ch)).collect();
+    assert_eq!(sql[0], r#"UPDATE "t" SET "name" = 'a''1', "n" = NULL WHERE "id" = '1'"#);
+    assert_eq!(sql[1], r#"DELETE FROM "t" WHERE "id" = '2'"#);
+    assert_eq!(sql[2], r#"INSERT INTO "t" ("id", "n") VALUES ('9', '90')"#);
+    assert_eq!(sql[3], r#"INSERT INTO "t" DEFAULT VALUES"#);
+    assert_eq!(apply_changes(c, &sql).unwrap(), 4);
+    let rows = |c: &mut dyn Connection| execute(c, "select id, name, n from t order by id", 100).0.pop().unwrap().rows;
+    let s = |v: &str| Some(v.to_string());
+    assert_eq!(rows(c), vec![vec![s("1"), s("a'1"), None], vec![s("3"), s("c"), s("30")], vec![s("9"), s("x"), s("90")], vec![s("10"), s("x"), None]]);
+    // A failing statement rolls back the ones before it.
+    let bad = vec![change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("3") }), r#"UPDATE "t" SET "name" = NULL WHERE "id" = '1'"#.to_string()];
+    assert!(apply_changes(c, &bad).unwrap_err().contains("NOT NULL"));
+    // A row that is gone: nothing matched, all rolled back.
+    let gone = vec![
+        change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("3") }),
+        change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("77") }),
+    ];
+    assert!(apply_changes(c, &gone).unwrap_err().starts_with("No row matched"));
+    assert_eq!(rows(c).len(), 4);
+    // Results of a console statement, filtered and sorted around it.
+    let v = TableView { base: Some("select * from t where n > 0;".into()), filter: "n < 50".into(), sort: Some(("n".into(), false)), ..Default::default() };
+    let q = v.query(Driver::Sqlite);
+    assert_eq!(q, "SELECT * FROM (\nselect * from t where n > 0\n) brisk_q WHERE n < 50 ORDER BY \"n\" DESC");
+    assert_eq!(run1(c, &q).rows.iter().map(|r| r[0].clone().unwrap()).collect::<Vec<_>>(), ["3"]);
+}
+
+#[test]
+fn trigger_bodies_stay_whole() {
+    let sql = "create trigger t after insert on a begin insert into b values (1); update c set x = case when 1 then 2 end; end;\nselect 1; create table d(x)";
+    let parts: Vec<&str> = split_statements(sql, Driver::Sqlite).into_iter().map(|r| &sql[r]).collect();
+    assert_eq!(parts.len(), 3, "{parts:?}");
+    assert!(parts[0].ends_with("end"));
+    assert_eq!(parts[1], "select 1");
+    // A plain BEGIN is a statement of its own.
+    assert_eq!(split_statements("begin; select 1; commit", Driver::Sqlite).len(), 3);
+}
+
+/// Keys, indexes, triggers, DDL, pages, edits and error positions on a live PostgreSQL.
+#[test]
+#[ignore]
+fn postgres_live_tree_and_edits() {
+    let Some((ds, pw)) = live("BRISK_TEST_PG_URL") else { return eprintln!("BRISK_TEST_PG_URL not set") };
+    let mut c = connect(&ds, &pw, &std::env::temp_dir()).unwrap();
+    let c = c.as_mut();
+    let _ = execute(c, "drop schema if exists brisk_e cascade", 10);
+    let script = "create schema brisk_e;
+        create table brisk_e.customers(id int primary key, email text unique);
+        create table brisk_e.orders(id serial primary key, customer_id int not null references brisk_e.customers(id), total numeric(10,2) not null, status text);
+        create index orders_status on brisk_e.orders(status, lower(status));
+        create function brisk_e.touch() returns trigger language plpgsql as $$ begin return new; end $$;
+        create trigger orders_touch before insert or update on brisk_e.orders for each row execute function brisk_e.touch();
+        insert into brisk_e.customers values (1, 'a@x'), (2, 'b@x');
+        insert into brisk_e.orders(customer_id, total, status) select 1 + g % 2, g, 'new' from generate_series(1, 1200) g;";
+    let (_, e) = execute(c, script, 10);
+    assert!(e.is_none(), "{e:?}");
+    let d = table_details(c, "brisk_e", "orders").unwrap();
+    let kinds: Vec<(KeyKind, String)> = d.keys.iter().map(|k| (k.kind, k.columns.join(","))).collect();
+    assert_eq!(kinds, [(KeyKind::Primary, "id".to_string()), (KeyKind::Foreign, "customer_id".to_string())]);
+    assert_eq!(d.keys[1].references, Some(("brisk_e.customers".into(), vec!["id".into()])));
+    let ix = d.indexes.iter().find(|i| i.name == "orders_status").unwrap();
+    assert_eq!((ix.unique, ix.columns.clone()), (false, vec!["status".to_string(), "lower(status)".to_string()]));
+    assert_eq!(d.triggers.len(), 1);
+    assert_eq!((d.triggers[0].name.as_str(), d.triggers[0].when.as_str()), ("orders_touch", "BEFORE INSERT OR UPDATE"));
+    assert_eq!(table_details(c, "brisk_e", "customers").unwrap().keys[1].kind, KeyKind::Unique);
+    let ddl = table_ddl(c, "brisk_e", "orders").unwrap();
+    assert!(ddl.starts_with("CREATE TABLE \"brisk_e\".\"orders\" (\n    id integer DEFAULT nextval("), "{ddl}");
+    assert!(ddl.contains("total numeric(10,2) NOT NULL") && ddl.contains("FOREIGN KEY (customer_id) REFERENCES brisk_e.customers(id)"), "{ddl}");
+    assert!(ddl.contains("CREATE INDEX orders_status ON brisk_e.orders") && ddl.contains("CREATE TRIGGER orders_touch BEFORE INSERT OR UPDATE"), "{ddl}");
+    // Pages, sort and filter on the server.
+    let v = TableView { schema: "brisk_e".into(), table: "orders".into(), filter: "customer_id = 2".into(), sort: Some(("total".into(), false)), base: None };
+    let p2 = run_page(c, &v.query(Driver::Postgres), 500, 500).unwrap();
+    assert_eq!((p2.rows.len(), p2.truncated, p2.offset), (100, false, 500));
+    assert_eq!(p2.rows[0][2].as_deref(), Some("199.00"));
+    // Edits in one transaction; a failure rolls back.
+    let t = table_name(Driver::Postgres, "brisk_e", "orders");
+    let key = |id: &str| vec![("id".to_string(), Some(id.to_string()))];
+    let ok = vec![
+        change_sql(Driver::Postgres, &t, &RowChange::Update { key: key("1"), set: vec![("total".into(), Some("9.99".into())), ("status".into(), None)] }),
+        change_sql(Driver::Postgres, &t, &RowChange::Delete { key: key("2") }),
+        change_sql(Driver::Postgres, &t, &RowChange::Insert(vec![("customer_id".into(), Some("2".into())), ("total".into(), Some("1".into()))])),
+    ];
+    assert_eq!(apply_changes(c, &ok).unwrap(), 3);
+    let o = run1(c, "select total, status from brisk_e.orders where id = 1");
+    assert_eq!(o.rows, vec![vec![Some("9.99".to_string()), None]]);
+    let bad = vec![
+        change_sql(Driver::Postgres, &t, &RowChange::Delete { key: key("3") }),
+        change_sql(Driver::Postgres, &t, &RowChange::Update { key: key("4"), set: vec![("customer_id".into(), Some("77".into()))] }),
+    ];
+    assert!(apply_changes(c, &bad).unwrap_err().contains("23503"));
+    assert_eq!(run1(c, "select count(*) from brisk_e.orders").rows[0][0].as_deref(), Some("1200"));
+    // An error's position counts from the script's start.
+    let script = "select 1;\nselect id from from brisk_e.orders";
+    let e = execute(c, script, 10).1.unwrap();
+    assert_eq!(error_position(&e), Some(script.rfind("from brisk_e").unwrap() + 1), "{e}");
+    // Console results, filtered around the statement.
+    let v = TableView {
+        base: Some("select id, status from brisk_e.orders where id < 10".into()),
+        filter: "id > 5".into(),
+        sort: Some(("id".into(), false)),
+        ..Default::default()
+    };
+    assert_eq!(run1(c, &v.query(Driver::Postgres)).rows.len(), 4);
+    run1(c, "drop schema brisk_e cascade");
+}

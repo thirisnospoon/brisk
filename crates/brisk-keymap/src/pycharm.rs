@@ -217,6 +217,12 @@ pub fn pycharm_keymap() -> Keymap {
     k.bind("ctrl-f5", A::RefreshDatabase, DB);
     k.bind("ctrl-f5", A::RefreshDatabase, GRID);
     k.bind("ctrl-f2", A::Disconnect, DB);
+    k.bind("ctrl-b", A::JumpToDdl, DB);
+    k.bind("alt-insert", A::GridAddRow, GRID);
+    k.bind("ctrl-y", A::GridDeleteRows, GRID);
+    k.bind("ctrl-alt-n", A::GridSetNull, GRID);
+    k.bind("ctrl-enter", A::GridSubmit, GRID);
+    k.bind("ctrl-alt-z", A::GridRevert, GRID);
 
     // --- Tool windows -------------------------------------------------------
     k.bind("alt-1", A::ToggleProjectWindow, None);

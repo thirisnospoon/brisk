@@ -277,6 +277,13 @@ actions! {
     EditTableData => "Edit Data", "Database";
     RefreshDatabase => "Refresh Database", "Database";
     Disconnect => "Disconnect", "Database";
+    JumpToDdl => "Jump to DDL", "Database";
+    GridAddRow => "Add Row", "Database";
+    GridDeleteRows => "Delete Rows", "Database";
+    GridSetNull => "Set NULL", "Database";
+    GridSubmit => "Submit Changes", "Database";
+    GridRevert => "Revert Changes", "Database";
+    GridExport => "Export Data…", "Database";
 
     // Python tools
     TogglePythonConsole => "Python Console", "Tools";

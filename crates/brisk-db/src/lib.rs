@@ -5,6 +5,9 @@
 //! MySQL/MariaDB. Results come back as text, which is what a grid shows anyway.
 
 mod config;
+mod data;
+mod env;
+mod meta;
 mod my;
 mod pg;
 mod split;
@@ -14,6 +17,9 @@ mod tests;
 
 pub use brisk_platform::secrets::{forget_password, load_password, store_password};
 pub use config::{config_dir, load as load_sources, save as save_sources, CONFIG_FILE};
+pub use data::{apply_changes, change_sql, sql_literal, table_name, to_csv, to_inserts, to_json, to_tsv, RowChange};
+pub use env::{env_value, find_env_source, EnvSource, ENV_FILES, URL_VARS};
+pub use meta::{error_position, line_col, run_page, table_ddl, table_details, Index, Key, KeyKind, TableDetails, TableView, Trigger};
 pub use split::{split_statements, statement_at};
 
 use serde::{Deserialize, Serialize};
@@ -185,6 +191,8 @@ impl DataSource {
         let u = url.trim();
         let u = u.strip_prefix("jdbc:").unwrap_or(u);
         let (scheme, rest) = u.split_once(':')?;
+        // SQLAlchemy names the driver after a `+`: `postgresql+psycopg2://`.
+        let scheme = scheme.split('+').next().unwrap_or(scheme);
         let driver = match scheme.to_ascii_lowercase().as_str() {
             "postgres" | "postgresql" => Driver::Postgres,
             "mysql" | "mariadb" => Driver::Mysql,
@@ -193,7 +201,10 @@ impl DataSource {
         };
         self.set_driver(driver);
         if driver == Driver::Sqlite {
-            let f = rest.trim_start_matches("//");
+            // `sqlite:///app.db` is relative, `sqlite:////srv/app.db` absolute (SQLAlchemy);
+            // `sqlite:app.db` and `sqlite://app.db` as JDBC and others write them.
+            let f = rest.strip_prefix("///").or_else(|| rest.strip_prefix("//")).unwrap_or(rest);
+            let f = f.split('?').next().unwrap_or(f);
             self.file = f.replace("$PROJECT_DIR$/", "").replace("$PROJECT_DIR$\\", "");
             return Some(None);
         }
@@ -285,6 +296,8 @@ pub struct QueryOutput {
     pub affected: Option<u64>,
     /// More rows exist beyond the limit.
     pub truncated: bool,
+    /// Rows skipped before the first one here: the page's start (see [`run_page`]).
+    pub offset: usize,
     pub elapsed: Duration,
 }
 
@@ -299,7 +312,7 @@ impl QueryOutput {
         if self.has_rows() {
             let n = self.rows.len();
             let more = if self.truncated { "+" } else { "" };
-            format!("{n}{more} row{} retrieved starting from 1 in {ms} ms", if n == 1 && !self.truncated { "" } else { "s" })
+            format!("{n}{more} row{} retrieved starting from {} in {ms} ms", if n == 1 && !self.truncated { "" } else { "s" }, self.offset + 1)
         } else {
             match self.affected {
                 Some(n) => format!("{n} row{} affected in {ms} ms", if n == 1 { "" } else { "s" }),
@@ -378,10 +391,15 @@ pub fn execute(conn: &mut dyn Connection, script: &str, limit: usize) -> (Vec<Qu
                 o.elapsed = t0.elapsed();
                 out.push(o);
             }
-            Err(e) => return (out, Some(e)),
+            // The position in the message counts from the script's start, not the statement's.
+            Err(e) => return (out, Some(meta::shift_position(&e, script[..stmt_start(script, stmt)].chars().count()))),
         }
     }
     (out, None)
+}
+
+fn stmt_start(script: &str, stmt: &str) -> usize {
+    stmt.as_ptr() as usize - script.as_ptr() as usize
 }
 
 /// Does running this statement change the schema (so the tree should be refreshed)?
@@ -417,12 +435,7 @@ pub fn quote_ident(driver: Driver, name: &str) -> String {
 
 /// The query behind "Edit Data" (F4 on a table).
 pub fn select_all(driver: Driver, schema: &str, table: &str) -> String {
-    let t = quote_ident(driver, table);
-    if schema.is_empty() || (driver == Driver::Sqlite && schema == "main") {
-        format!("SELECT * FROM {t}")
-    } else {
-        format!("SELECT * FROM {}.{t}", quote_ident(driver, schema))
-    }
+    format!("SELECT * FROM {}", table_name(driver, schema, table))
 }
 
 /// Read the schema tree: schemas, tables/views, columns.

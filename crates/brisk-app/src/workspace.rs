@@ -1313,7 +1313,7 @@ impl Workspace {
                     Some(&KeyContext::ProblemsView) => self.problems_key(&e.keystroke, window, cx),
                     Some(&KeyContext::DatabaseView) => self.db_tree_key(&e.keystroke, window, cx),
                     Some(&KeyContext::DataGrid) => match self.focused_grid(window, cx) {
-                        Some(g) => g.update(cx, |g, cx| g.key(&e.keystroke, cx)),
+                        Some(g) => g.update(cx, |g, cx| g.key(&e.keystroke, window, cx)),
                         None => false,
                     },
                     _ => false,
@@ -1528,6 +1528,13 @@ impl Workspace {
             | A::EditTableData
             | A::RefreshDatabase
             | A::Disconnect
+            | A::JumpToDdl
+            | A::GridAddRow
+            | A::GridDeleteRows
+            | A::GridSetNull
+            | A::GridSubmit
+            | A::GridRevert
+            | A::GridExport
             | A::ExecuteQuery => self.db_action(action, window, cx),
             A::Stop if self.db.running(cx).is_some() => {
                 if let Some(c) = self.db.running(cx) {
