@@ -4,10 +4,11 @@
 //! language server is ready, types a line of code as real key presses (WM_CHAR posted to the
 //! window, about 16 a second). Each key is timed from the moment it is posted to
 //! the paint of the first frame that shows it (`stall::key_sent`). Prints p50 / p95 / max per
-//! file, split into queue, wait for the frame and the frame itself. GPUI draws on the next
-//! vsync, so up to 16.7 ms of every key is waiting that the app does not control: the smoke
-//! exits with 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over
-//! 50 ms (`BRISK_SMOKE_TYPING=report` only prints).
+//! file, split into queue, wait for the frame, the frame itself and the wait for the next
+//! display refresh (DWM's timing), and at which refresh after the key it is on screen. Exits
+//! with 1 when the key-to-frame p95 is over 16 ms or a key or a frame took over 50 ms
+//! (`BRISK_SMOKE_TYPING=report` only prints). `BRISK_PAINT_ON_TICK=1` measures GPUI's own
+//! scheduling (a frame on the next vsync tick) for comparison.
 
 use crate::workspace::lsp_ui::TyState;
 use crate::workspace::Workspace;
@@ -136,6 +137,8 @@ impl Workspace {
                 crate::stall::take_keys();
                 crate::stall::reset();
                 crate::stall::take_spans();
+                crate::stall::take_slow();
+                crate::stall::take_key_parts();
                 let started = Instant::now();
                 for ch in text.chars() {
                     let v = this.update(cx, |t, cx| t.active_editor().map_or(0, |e| e.read(cx).buffer.version())).unwrap_or(0);
@@ -171,11 +174,25 @@ impl Workspace {
                     started.elapsed()
                 );
                 eprintln!("smoke-typing: {name} line now: {typed:?}");
-                let col = |k: usize| stats(parts.iter().map(|p| [p.0, p.1, p.2][k]).collect());
-                let (q, w, f) = (col(0), col(1), col(2));
+                let col = |k: usize| stats(parts.iter().map(|p| p[k]).collect());
+                let (q, w, f, v) = (col(0), col(1), col(2), col(3));
+                let period = parts.first().map_or(0.0, |p| p[4]);
+                let screen = stats(parts.iter().map(|p| p[0] + p[1] + p[2] + p[3]).collect());
+                // Refreshes from the key to the one that shows it (1 = the very next one).
+                let mut refreshes = [0usize; 4];
+                for p in &parts {
+                    if p[4] > 0.0 {
+                        let k = ((p[1] + p[2] + p[3]) / p[4]).ceil().clamp(1.0, 4.0) as usize;
+                        refreshes[k - 1] += 1;
+                    }
+                }
                 eprintln!(
-                    "smoke-typing: {name} parts p50/p95: posted->handled {:.1}/{:.1} ms, handled->frame start {:.1}/{:.1} ms, frame {:.1}/{:.1} ms",
-                    q.1, q.2, w.1, w.2, f.1, f.2
+                    "smoke-typing: {name} parts p50/p95: queue {:.1}/{:.1} ms, wait for the frame {:.1}/{:.1} ms, frame {:.1}/{:.1} ms, to the next vblank {:.1}/{:.1} ms (refresh {period:.1} ms)",
+                    q.1, q.2, w.1, w.2, f.1, f.2, v.1, v.2
+                );
+                eprintln!(
+                    "smoke-typing: {name} key to screen (next vblank after the paint) p50 {:.1} ms, p95 {:.1} ms, max {:.1} ms; shown at refresh 1/2/3/4+ after the key: {refreshes:?}",
+                    screen.1, screen.2, screen.3
                 );
                 for (ms, top) in &slow_frames {
                     eprintln!("smoke-typing: {name} slow frame {ms:.1} ms: {top}");
@@ -185,7 +202,7 @@ impl Workspace {
                     eprintln!("smoke-typing: {name} span {span}: {:.2} ms per frame, {calls} calls, max {max:.1} ms", total / frames_n);
                 }
                 eprintln!("smoke-typing: {name} keys {:?}", keys.iter().map(|k| k.round() as i32).collect::<Vec<_>>());
-                if n < text.chars().count() * 9 / 10 || fp95 > P95_MS || fmax > MAX_MS || max > MAX_MS {
+                if n < text.chars().count() * 9 / 10 || p95 > P95_MS || fmax > MAX_MS || max > MAX_MS {
                     failed = true;
                 }
                 // Close a popup the typing left open.

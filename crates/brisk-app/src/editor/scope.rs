@@ -45,7 +45,14 @@ impl Editor {
     /// edit moved by the lines it added or removed (exact again after [`Self::refresh_outline`]).
     pub fn outline_view(&mut self) -> Rc<[OutlineItem]> {
         let lines = self.buffer.len_lines();
-        let Some((cv, cl, o)) = self.scope_cache.outline.clone() else { return self.outline_cached() };
+        let Some((cv, cl, o)) = self.scope_cache.outline.clone() else {
+            // None yet: the first one is being computed in the background (a frame without
+            // sticky lines rather than a walk of the whole tree here).
+            if self.scope_cache.pending.is_some() {
+                return Rc::from([]);
+            }
+            return self.outline_cached();
+        };
         if cv == self.buffer.version() || cl == lines {
             return o;
         }
@@ -60,7 +67,7 @@ impl Editor {
         let v = self.buffer.version();
         let current = self.scope_cache.outline.as_ref().is_some_and(|o| o.0 == v);
         let stale_tree = self.syntax.as_ref().is_some_and(|s| s.is_stale());
-        if current || stale_tree || self.scope_cache.pending.is_some() || self.scope_cache.outline.is_none() || self.parsed_version != v {
+        if current || stale_tree || self.scope_cache.pending.is_some() || self.parsed_version != v {
             return;
         }
         let Some(job) = self.syntax.as_ref().and_then(|s| s.outline_job()) else { return };

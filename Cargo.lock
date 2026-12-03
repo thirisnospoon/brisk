@@ -715,6 +715,7 @@ dependencies = [
  "embed-resource",
  "futures",
  "gpui",
+ "raw-window-handle",
  "serde_json",
 ]
 

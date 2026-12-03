@@ -1842,8 +1842,9 @@ impl EntityInputHandler for Editor {
         self.marked = None;
     }
 
-    fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         crate::stall::key_handled();
+        crate::paint_now::request(window);
         let _s = crate::stall::span("editor.input");
         if self.read_error.is_some() {
             return;
