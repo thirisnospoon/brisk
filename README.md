@@ -174,7 +174,12 @@ The full list, including the places where Brisk deliberately differs from PyChar
 
 **Database**
 - Database window for PostgreSQL, MySQL / MariaDB and SQLite: data sources (imported
-  from PyCharm's `.idea`), schema tree, SQL console, Edit Data.
+  from PyCharm's `.idea`, or found as `DATABASE_URL` in `.env`), a schema tree with keys,
+  foreign keys, indexes and triggers, Jump to DDL, and an SQL console that puts the caret
+  on an error.
+- Results and Edit Data page through any number of rows, sort by a column header and
+  filter with a WHERE field. Edit cells, add and delete rows, check the SQL, then submit
+  it as one transaction or revert. Export as CSV, JSON or SQL INSERTs, copy as TSV.
 
 **Python environments and tools**
 - Interpreter selection, venv, uv and Poetry projects, Python Packages window, Python
@@ -366,7 +371,6 @@ far less mature.
   Endpoints window; SSH interpreters; Mark Directory as; a configurable keymap with
   PyCharm keymap import; animations and a round of interface polish.
 - **In progress:**
-  - Database window: paging, sorting and filters, editing data, keys and indexes, export.
   - Pull requests: review comments, approve and merge.
   - Text tools in the spirit of Notepad++, made fast:
     - line operations (sort, remove duplicates or empty lines, keep or delete matching
