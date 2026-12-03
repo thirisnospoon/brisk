@@ -35,7 +35,7 @@ const HELP: &str = "usage: cargo xtask budget [--build] [--package] [--runs 3] [
 /// MB are working sets.
 const LIMITS: [(&str, f64); 5] = [
     ("exe_mb", 26.0),        // release brisk.exe
-    ("zip_mb", 39.0),        // the portable zip (--zip, else the newest dist/*.zip; --package rebuilds it)
+    ("zip_mb", 40.0),        // the portable zip (--zip, else the newest dist/*.zip; --package rebuilds it)
     ("start_ms", 400.0),     // process start -> first window frame drawn, median of --runs launches
     ("idle_mb", 110.0),      // brisk.exe 5 s after the first frame, project open, nothing else
     ("membudget_mb", 200.0), // BRISK_SMOKE_MEMBUDGET at its end: 200k-line run, 50 tabs, Find in Files

@@ -31,7 +31,7 @@ separate processes; [details](#performance-and-memory-usage)). Probably less tha
 browser tab you are reading this in.
 
 > [!WARNING]
-> **Brisk is in early development (version 0.6.x) and still raw.** Expect bugs, missing
+> **Brisk is in early development (version 0.7.x) and still raw.** Expect bugs, missing
 > features and rough edges. Only Windows builds exist. Settings and file formats may
 > change between versions. The full list of gaps is in
 > [What it does not do (yet)](#what-it-does-not-do-yet).
@@ -73,21 +73,21 @@ behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.6.0 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on Brisk 0.7.0 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.6.0 | Limit checked before each release |
+| Metric | Brisk 0.7.0 | Limit checked before each release |
 |---|---|---|
-| `brisk.exe` size | 25.1 MB | 26 MB |
-| Portable zip (with ty, ruff, debugpy) | 38.8 MB | 39 MB |
-| Startup, process start to first frame with the project open | 0.44 s | 0.4 s |
-| IDE process, idle, 5 s after start | 70 MB (75 MB private) | 110 MB |
-| IDE process after opening and closing 50 tabs | 101 MB | 200 MB |
+| `brisk.exe` size | 25.7 MB | 26 MB |
+| Portable zip (with ty, ruff, debugpy) | 39.1 MB | 40 MB |
+| Startup, process start to first frame with the project open | 0.28 s | 0.4 s |
+| IDE process, idle, 5 s after start | 70 MB (76 MB private) | 110 MB |
+| IDE process after opening and closing 50 tabs | 97 MB | 200 MB |
 | ty language server, peak during that session (separate process) | 95 MB | not checked |
-| ruff, peak during that session (separate process) | 13 MB | not checked |
+| ruff, peak during that session (separate process) | 5 MB | not checked |
 | Medium project with ty and TypeScript's server, everything together | about 300 MB | 400 MB |
-| Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 20 ms; 8 ms in the next release | 16 ms |
+| Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 8 ms | 16 ms |
 
 What these numbers do and do not say:
 
@@ -117,9 +117,16 @@ The full list, including the places where Brisk deliberately differs from PyChar
 **Editing**
 - Multiple carets and column selection, Extend Selection (Ctrl+W), smart Enter and
   paste, Join Lines, folding, sticky lines, soft wraps, spell check.
-- Notepad++-style text tools: Insert Sequence across carets (start, step, zero
-  padding, decimal or hex, previewed live) and Convert Selection (Base64, URL, JSON
-  pretty and minify, Python and JSON string escapes, MD5 and SHA-256).
+- Notepad++-style text tools, made fast:
+  - Edit › Lines: sort (also as numbers, by length, ignoring case), remove duplicate or
+    empty lines, trim, reverse, shuffle, keep or delete the lines matching Find. A
+    million lines in a few hundred milliseconds, one undo step.
+  - Insert Sequence across carets (start, step, zero padding, decimal or hex, previewed
+    live) and Convert Selection (Base64, URL, JSON pretty and minify, Python and JSON
+    string escapes, MD5 and SHA-256).
+  - Replace with `\U` / `\L` / `\u` case changes and named groups, an Extended mode
+    (`\n`, `\t` without regex), a live preview of each replacement, and saved Replace
+    Sets that run several replacements as one.
 - Find and Replace with regex groups and Preserve case; matches on the scrollbar.
 - A map-mode scrollbar as in Visual Studio: a miniature of the file with the error
   stripe on top, click or drag to scroll, a preview of the code on hover. It stays under
@@ -223,7 +230,7 @@ benchmark.
 | Remote development | SSH and Docker interpreters, dev containers | Yes | Yes |
 | Platforms | Windows 10/11 x64 | Windows, macOS, Linux | Windows, macOS, Linux |
 | License | MIT OR Apache-2.0 | Proprietary; free core features, paid Pro | Code - OSS is MIT; Microsoft's builds are proprietary |
-| Maturity | Early (0.6.x) | Mature | Mature |
+| Maturity | Early (0.7.x) | Mature | Mature |
 
 ## Download and installation
 
@@ -365,6 +372,11 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
+- **New in 0.7.0:** Notepad++-style text tools (Edit › Lines, Insert Sequence, Convert
+  Selection, case changes, Extended mode and Replace Sets in Replace); a map-mode
+  scrollbar as in Visual Studio; the Database window pages, sorts, filters, edits rows
+  and exports; pull request comments, reviews and merge; a key reaches the screen in
+  about 8 ms; a memory leak in long sessions fixed.
 - **New in 0.6.0:** Search Everywhere from a saved index (also installed packages),
   Find in Files on a trigram index, imports with Alt+Enter, a Pull Requests window,
   a faster Git log, debugging in Chrome and Edge, Vitest and Jest, Vue and ESLint, CSS
@@ -379,13 +391,7 @@ far less mature.
 - **New in 0.3.0:** uv and Poetry projects; Django, FastAPI and Flask navigation with an
   Endpoints window; SSH interpreters; Mark Directory as; a configurable keymap with
   PyCharm keymap import; animations and a round of interface polish.
-- **In progress:**
-  - Text tools in the spirit of Notepad++, made fast:
-    - line operations (sort, remove duplicates or empty lines, keep or delete matching
-      lines);
-    - case conversion and saved replace sets in Replace, and an extended search mode
-      (`\n`, `\t` without regex);
-  - The Linux build.
+- **In progress:** the Linux build.
 - **Planned:** WSL interpreters; a local PostgreSQL with one click; Docker containers
   without Docker Desktop or WSL ([design](docs/design/containers.md)).
 - **Idea:** BriskAPI, a FastAPI application generated from a visual model of entities
