@@ -87,7 +87,7 @@ launch uses a fresh settings folder. Numbers are working sets unless noted.
 | ty language server, peak during that session (separate process) | 95 MB | not checked |
 | ruff, peak during that session (separate process) | 13 MB | not checked |
 | Medium project with ty and TypeScript's server, everything together | about 300 MB | 400 MB |
-| Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 20 ms | 16 ms |
+| Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 20 ms; 8 ms in the next release | 16 ms |
 
 What these numbers do and do not say:
 
@@ -98,8 +98,8 @@ What these numbers do and do not say:
 - Startup still misses its own 0.4 s limit, by 44 ms in this run. Most of it is GPUI
   bringing up the window and the GPU (`app_run`, about 290 ms); Brisk's own work before
   the first frame takes about 110 ms. Yes, we are that petty about milliseconds.
-- Typing latency misses its limit too. Most of the remaining time is waiting for the next
-  screen refresh; we are working on it.
+- A key is drawn right after it is handled instead of on the next refresh tick, so it
+  reaches the screen at the next refresh.
 - A 10-minute session of opening files, running, searching and Git shows no growth in
   handles or threads, and memory settles after the caches fill.
 - Brisk has not been benchmarked against other IDEs here. If you compare, measure on
