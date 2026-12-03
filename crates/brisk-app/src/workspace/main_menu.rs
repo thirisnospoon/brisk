@@ -55,7 +55,13 @@ impl Workspace {
         let sub = |label: &str, entries: Vec<Entry>| Entry::Submenu { label: label.into(), entries };
         vec![
             sub("File", file),
-            sub("Edit", group(&["Edit", "Find"], true)),
+            sub("Edit", {
+                let mut v = group(&["Edit"], true);
+                v.push(sub("Lines", group(&["Lines"], true)));
+                v.push(Entry::Separator);
+                v.extend(group(&["Find"], true));
+                v
+            }),
             sub("View", {
                 // View › Active Editor, as in PyCharm (Show Whitespaces, Soft-Wrap).
                 let mut v = group(&["View"], false);

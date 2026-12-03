@@ -146,6 +146,63 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The find bar's Sets menu: run a saved Replace Set, save the current pair as a new set
+    /// or add it to one, or open the file of sets.
+    pub(super) fn open_replace_sets_menu(&mut self, ed: Entity<Editor>, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        use crate::editor::replace_sets;
+        let sets = replace_sets::load();
+        let step = ed.read(cx).current_replace_step(cx);
+        let mut v: Vec<Entry> = Vec::new();
+        for set in &sets {
+            let (ed, set) = (ed.clone(), set.clone());
+            let n = set.steps.len();
+            v.push(Entry::Item {
+                label: format!("Run '{}' ({n} step{})", set.name, if n == 1 { "" } else { "s" }),
+                shortcut: String::new(),
+                enabled: n > 0,
+                run: Rc::new(move |_, _, cx| ed.update(cx, |e, cx| e.run_replace_set(set.clone(), cx))),
+            });
+        }
+        if sets.is_empty() {
+            v.push(Entry::Item { label: "No replace sets yet".into(), shortcut: String::new(), enabled: false, run: Rc::new(|_, _, _| {}) });
+        }
+        v.push(Entry::Separator);
+        let save = |into: Option<usize>, label: String, step: Option<replace_sets::Step>| Entry::Item {
+            label,
+            shortcut: String::new(),
+            enabled: step.is_some(),
+            run: Rc::new(move |this: &mut Workspace, _, cx| {
+                if let Some(s) = step.clone() {
+                    this.status = match replace_sets::add_step(s, into) {
+                        Ok(name) => format!("Saved to replace set '{name}'"),
+                        Err(e) => format!("Could not save the replace sets: {e}"),
+                    };
+                    cx.notify();
+                }
+            }),
+        };
+        v.push(save(None, "Save Pair as New Set".into(), step.clone()));
+        if !sets.is_empty() {
+            v.push(Entry::Submenu {
+                label: "Add Pair to Set".into(),
+                entries: sets.iter().enumerate().map(|(i, s)| save(Some(i), s.name.clone(), step.clone())).collect(),
+            });
+        }
+        v.push(Entry::Item {
+            label: "Edit Replace Sets…".into(),
+            shortcut: String::new(),
+            enabled: true,
+            run: Rc::new(|this, window, cx| {
+                let path = replace_sets::store_path();
+                if !path.exists() {
+                    let _ = replace_sets::save(&[]);
+                }
+                this.open_file(&path, window, cx);
+            }),
+        });
+        self.open_menu(pos, v, cx);
+    }
+
     /// Right click in the editor.
     pub(super) fn open_editor_menu(&mut self, ed: Entity<Editor>, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let (python, path) = {
@@ -167,6 +224,14 @@ impl Workspace {
             self.action_entry("Find…", Action::Find, true, true),
             self.action_entry("Replace…", Action::Replace, true, true),
             self.action_entry("Comment with Line Comment", Action::CommentLine, true, true),
+            Entry::Submenu {
+                label: "Lines".into(),
+                entries: brisk_keymap::ALL_ACTIONS
+                    .iter()
+                    .filter(|a| a.info().group == "Lines")
+                    .map(|a| self.action_entry(a.info().title, *a, true, true))
+                    .collect(),
+            },
             Entry::Separator,
         ];
         if python {

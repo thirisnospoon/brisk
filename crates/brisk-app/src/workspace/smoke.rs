@@ -49,6 +49,7 @@ mod test_runners;
 mod test_view;
 mod tour;
 mod ts;
+mod text_tools;
 mod typing;
 mod vcs;
 mod w7;
@@ -178,6 +179,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_STICKY").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.sticky_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_TEXTTOOLS").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.text_tools_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_WHITESPACE").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.whitespace_smoke(window, cx));

@@ -37,6 +37,7 @@ mod fold;
 mod guides;
 mod html_edit;
 mod inlay;
+mod lines;
 mod local_sig;
 mod lsp;
 mod marks;
@@ -46,6 +47,7 @@ mod middle_scroll;
 mod motion;
 mod postfix;
 mod quick_def;
+pub mod replace_sets;
 mod rounded;
 mod scroll;
 mod squiggle;
@@ -191,6 +193,7 @@ pub struct Editor {
     /// The last search, for F3 after the bar is closed and for reopening it.
     last_find: find::FindOpts,
     last_replace: String,
+    lines: lines::LinesState,
     /// A one-line input (search fields): no find bar of its own, Enter is handled by the owner.
     pub is_field: bool,
     /// The tab title of a pathless editor ("df (value)"), instead of "untitled".
@@ -307,6 +310,10 @@ pub enum EditorEvent {
     OpenLocation(std::path::PathBuf, usize),
     /// An accepted completion item whose import edits the server gives on resolve.
     ResolveCompletion(serde_json::Value),
+    /// A message for the status bar (the result of Edit › Lines).
+    Status(String),
+    /// The find bar's Sets button at this window position: the Replace Sets menu.
+    ReplaceSetsMenu(Point<Pixels>),
 }
 
 impl gpui::EventEmitter<EditorEvent> for Editor {}
@@ -439,6 +446,7 @@ impl Editor {
             find: None,
             last_find: find::FindOpts::default(),
             last_replace: String::new(),
+            lines: Default::default(),
             is_field: false,
             title_override: None,
             folds: Default::default(),
@@ -542,6 +550,7 @@ impl Editor {
             find: None,
             last_find: find::FindOpts::default(),
             last_replace: String::new(),
+            lines: Default::default(),
             is_field: false,
             title_override: None,
             folds: Default::default(),
@@ -1017,6 +1026,12 @@ impl Editor {
                 }
                 A::FindNext | A::FindPrevious => {
                     self.find_next(action == A::FindNext, window, cx);
+                    return true;
+                }
+                a if lines::line_op(a).is_some() => {
+                    if let Some(op) = lines::line_op(a) {
+                        self.run_line_op(op, cx);
+                    }
                     return true;
                 }
                 _ => {}
@@ -2087,6 +2102,11 @@ impl Element for EditorElement {
             {
                 let _s = crate::stall::span("ed.update_whitespace");
                 ed.update_whitespace(f32::from(bounds.size.height));
+            }
+            if ed.find.is_some() {
+                let first = ed.line_of_row((ed.scroll_y / line_height()).floor() as usize);
+                let rows = (f32::from(bounds.size.height) / line_height()).ceil() as usize + 1;
+                ed.refresh_inline_preview(first, ed.line_of_row(ed.row_of(first) + rows), cx);
             }
 
             if ed.show_gutter {

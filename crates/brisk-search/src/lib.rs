@@ -6,7 +6,10 @@
 //!
 //! [`todo`] finds the TODO / FIXME items of the TODO tool window.
 
+mod template;
 pub mod todo;
+
+pub use template::{expand_template, unescape_extended};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::{Regex, RegexBuilder};
@@ -143,7 +146,7 @@ impl Query {
     }
 
     /// The replacement for the match at `range` (found by [`Query::ranges`]): `$1`/`${name}`
-    /// expand in regex mode only.
+    /// and the case escapes of [`expand_template`] apply in regex mode only.
     pub fn expand(&self, text: &str, range: Range<usize>, with: &str) -> String {
         if !self.regex_mode {
             return with.to_string();
@@ -151,7 +154,7 @@ impl Query {
         match self.re.captures_at(text, range.start).filter(|c| c.get(0).is_some_and(|m| m.range() == range)) {
             Some(caps) => {
                 let mut out = String::new();
-                caps.expand(with, &mut out);
+                expand_template(&caps, with, &mut out);
                 out
             }
             None => with.to_string(),
@@ -164,7 +167,17 @@ impl Query {
         if n == 0 {
             return (text.to_string(), 0);
         }
-        let out = if self.regex_mode { self.re.replace_all(text, with).into_owned() } else { self.re.replace_all(text, regex::NoExpand(with)).into_owned() };
+        let out = if self.regex_mode {
+            self.re
+                .replace_all(text, |caps: &regex::Captures| {
+                    let mut out = String::new();
+                    expand_template(caps, with, &mut out);
+                    out
+                })
+                .into_owned()
+        } else {
+            self.re.replace_all(text, regex::NoExpand(with)).into_owned()
+        };
         (out, n)
     }
 }

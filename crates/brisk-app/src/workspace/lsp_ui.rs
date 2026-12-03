@@ -601,6 +601,11 @@ impl Workspace {
             E::CtrlClick(pos) => self.goto_declaration(ed, Some(pos), false, window, cx),
             E::OpenLocation(ref path, line) => self.open_symbol(path.clone(), line, 0, window, cx),
             E::ResolveCompletion(ref raw) => self.resolve_completion(ed, raw.clone(), cx),
+            E::Status(ref s) => {
+                self.status = s.clone();
+                cx.notify();
+            }
+            E::ReplaceSetsMenu(at) => self.open_replace_sets_menu(ed, at, cx),
             E::ShowProblems
             | E::ShowContextActions
             | E::ContextMenu(_)

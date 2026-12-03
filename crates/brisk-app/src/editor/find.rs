@@ -13,12 +13,19 @@ use std::ops::Range;
 /// More matches than this are not counted or highlighted ("10000+").
 const MAX_MATCHES: usize = 10_000;
 
+/// Replace All with more matches than this rewrites the span from the first match to the
+/// last as one edit: a million separate edits would each move the rope and the undo log.
+const BULK_REPLACE: usize = 2_000;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FindOpts {
     pub query: String,
     pub case_sensitive: bool,
     pub whole_words: bool,
     pub regex: bool,
+    /// Extended (without regex): `\n`, `\t`, `\r`, `\0`, `\xNN` in the query and the
+    /// replacement stand for those characters.
+    pub extended: bool,
     /// Replace keeps the found text's case: FOO → BAR, Foo → Bar, foo → bar.
     pub preserve_case: bool,
     /// Search only inside [`FindBar::scope`].
@@ -27,6 +34,12 @@ pub struct FindOpts {
 
 /// (buffer version, current match, replacement version, options) of a replace preview.
 type PreviewKey = (u64, usize, u64, FindOpts);
+
+/// (buffer version, replacement version, options, first line, last line) of the inline previews.
+type InlineKey = (u64, u64, FindOpts, usize, usize);
+
+/// Longest replacement shown in full inside the text.
+const INLINE_MAX: usize = 40;
 
 pub struct FindBar {
     pub query: Entity<Editor>,
@@ -45,6 +58,9 @@ pub struct FindBar {
     /// The replace preview for (buffer version, current match, replacement version, options):
     /// the find bar is drawn every frame, and the preview compiles the regex.
     preview: Option<(PreviewKey, Option<String>)>,
+    /// What each match on the lines in view becomes, by line: (byte in the line after the
+    /// match, chip text). Shown in the text while the Replace row is open.
+    inline: Option<(InlineKey, std::rc::Rc<std::collections::HashMap<usize, Vec<(usize, String)>>>)>,
     _subs: Vec<Subscription>,
 }
 
@@ -94,6 +110,7 @@ impl Editor {
                     origin,
                     scope,
                     preview: None,
+                    inline: None,
                     _subs: subs,
                 });
             }
@@ -182,14 +199,7 @@ impl Editor {
         let (matches, error) = if opts.query.is_empty() {
             (Vec::new(), None)
         } else {
-            let o = brisk_search::Options {
-                query: opts.query.clone(),
-                case_sensitive: opts.case_sensitive,
-                whole_words: opts.whole_words,
-                regex: opts.regex,
-                file_mask: String::new(),
-            };
-            match brisk_search::Query::new(&o) {
+            match brisk_search::Query::new(&search_options(&opts)) {
                 Ok(q) => {
                     let rope = self.buffer.rope();
                     let all = q.ranges_in(&text, byte_scope(rope, scope.as_ref()), MAX_MATCHES);
@@ -248,6 +258,7 @@ impl Editor {
                 origin: 0,
                 scope: None,
                 preview: None,
+                inline: None,
                 _subs: Vec::new(),
             });
             self.refresh_find(false, cx);
@@ -324,28 +335,41 @@ impl Editor {
         let with = f.replace.as_ref().map(|r| r.read(cx).buffer.text()).unwrap_or_default();
         let opts = f.opts.clone();
         let scope = f.scope.as_ref().filter(|_| opts.in_selection).map(|(_, r)| r.clone());
-        let o = brisk_search::Options {
-            query: opts.query.clone(),
-            case_sensitive: opts.case_sensitive,
-            whole_words: opts.whole_words,
-            regex: opts.regex,
-            file_mask: String::new(),
-        };
-        let Ok(q) = brisk_search::Query::new(&o) else { return 0 };
-        let text = self.text().to_string();
+        let Ok(q) = brisk_search::Query::new(&search_options(&opts)) else { return 0 };
+        let with = replacement_text(&opts, with);
+        self.text();
+        let text = self.text_cache.1.clone();
         let rope = self.buffer.rope();
-        let edits: Vec<(Range<usize>, String)> = q
-            .ranges_in(&text, byte_scope(rope, scope.as_ref()), usize::MAX)
-            .into_iter()
-            .map(|r| {
-                let w = q.expand(&text, r.clone(), &with);
-                let w = if opts.preserve_case { preserve_case(&text[r.clone()], &w) } else { w };
-                (rope.byte_to_char(r.start)..rope.byte_to_char(r.end), w)
-            })
-            .collect();
-        let n = edits.len();
-        if !edits.is_empty() {
+        let ranges = q.ranges_in(&text, byte_scope(rope, scope.as_ref()), usize::MAX);
+        let replaced = |r: &Range<usize>| {
+            let w = q.expand(&text, r.clone(), &with);
+            if opts.preserve_case {
+                preserve_case(&text[r.clone()], &w)
+            } else {
+                w
+            }
+        };
+        let n = ranges.len();
+        let edits: Vec<(Range<usize>, String)> = if n > BULK_REPLACE {
+            let (lo, hi) = (ranges[0].start, ranges[n - 1].end);
+            let mut out = String::with_capacity(hi - lo);
+            let mut at = lo;
+            for r in &ranges {
+                out.push_str(&text[at..r.start]);
+                out.push_str(&replaced(r));
+                at = r.end;
+            }
+            out.push_str(&text[at..hi]);
+            vec![(rope.byte_to_char(lo)..rope.byte_to_char(hi), out)]
+        } else {
+            ranges.iter().map(|r| (rope.byte_to_char(r.start)..rope.byte_to_char(r.end), replaced(r))).collect()
+        };
+        if n > 0 {
+            let caret = self.buffer.primary().head;
             self.buffer.replace_ranges(edits);
+            if n > BULK_REPLACE {
+                self.buffer.set_caret(caret.min(self.buffer.len_chars()), false);
+            }
             self.refresh_find(false, cx);
         }
         cx.notify();
@@ -359,17 +383,11 @@ impl Editor {
         let m = f.matches[i].clone();
         let found = self.buffer.slice(m.clone());
         let keep_case = |w: String| if opts.preserve_case { preserve_case(&found, &w) } else { w };
+        let with = replacement_text(&opts, with);
         if !opts.regex {
             return keep_case(with);
         }
-        let o = brisk_search::Options {
-            query: opts.query.clone(),
-            case_sensitive: opts.case_sensitive,
-            whole_words: opts.whole_words,
-            regex: true,
-            file_mask: String::new(),
-        };
-        let Ok(q) = brisk_search::Query::new(&o) else { return keep_case(with) };
+        let Ok(q) = brisk_search::Query::new(&search_options(&opts)) else { return keep_case(with) };
         self.text();
         let rope = self.buffer.rope();
         keep_case(q.expand(&self.text_cache.1, rope.char_to_byte(m.start)..rope.char_to_byte(m.end), &with))
@@ -379,7 +397,7 @@ impl Editor {
     /// when that differs from the typed replacement: shown next to the field, like PyCharm.
     fn replace_preview(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let f = self.find.as_ref()?;
-        if !(f.opts.regex || f.opts.preserve_case) {
+        if !(f.opts.regex || f.opts.preserve_case || f.opts.extended) {
             return None;
         }
         let i = f.current?;
@@ -404,6 +422,7 @@ impl Editor {
             'c' => f.opts.case_sensitive = !f.opts.case_sensitive,
             'w' => f.opts.whole_words = !f.opts.whole_words,
             'x' => f.opts.regex = !f.opts.regex,
+            'n' => f.opts.extended = !f.opts.extended,
             'p' => f.opts.preserve_case = !f.opts.preserve_case,
             'e' => {
                 f.opts.in_selection = !f.opts.in_selection;
@@ -449,7 +468,7 @@ impl Editor {
             }
             ("f", true, false, false) => self.open_find(false, window, cx),
             ("r", true, false, false) => self.open_find(true, window, cx),
-            ("c" | "w" | "x" | "p" | "e", false, false, true) => self.toggle_find_opt(k.key.chars().next().unwrap(), cx),
+            ("c" | "w" | "x" | "n" | "p" | "e", false, false, true) => self.toggle_find_opt(k.key.chars().next().unwrap(), cx),
             _ => return false,
         }
         cx.notify();
@@ -518,6 +537,7 @@ impl Editor {
             .child(toggle("find-case", "Cc", f.opts.case_sensitive, 'c', cx))
             .child(toggle("find-words", "W", f.opts.whole_words, 'w', cx))
             .child(toggle("find-regex", ".*", f.opts.regex, 'x', cx))
+            .when(!f.opts.regex, |d| d.child(toggle("find-extended", "\\n", f.opts.extended, 'n', cx)))
             .child(toggle("find-in-sel", "In selection", f.opts.in_selection, 'e', cx))
             .child(
                 div()
@@ -535,6 +555,13 @@ impl Editor {
         let has_replace = f.replace.is_some();
         let preview = if has_replace { self.replace_preview(cx) } else { None };
         let f = self.find.as_ref()?;
+        // How many Replace All would change.
+        let all_count = match f.matches.len() {
+            0 => String::new(),
+            n if n >= MAX_MATCHES => format!("{n}+ matches"),
+            1 => "1 match".to_string(),
+            n => format!("{n} matches"),
+        };
         let row2 = f.replace.clone().map(|r| {
             div()
                 .flex()
@@ -548,9 +575,28 @@ impl Editor {
                         .map(|p| div().max_w(px(220.)).overflow_hidden().one_line().text_size(px(12.)).text_color(Theme::text_muted()).child(format!("→ {p}"))),
                 )
                 .child(button("find-replace", "Replace", cx, |e, _, cx| e.replace_current(cx)))
+                .child(
+                    div()
+                        .id("find-replace-sets")
+                        .px(px(8.))
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(Theme::text())
+                        .hover(|s| s.bg(Theme::hover_row()))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| cx.emit(super::EditorEvent::ReplaceSetsMenu(e.position))),
+                        )
+                        .child("Sets ▾"),
+                )
                 .child(button("find-replace-all", "Replace All", cx, |e, _, cx| {
                     e.replace_all(cx);
                 }))
+                .when(!all_count.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(Theme::text_muted()).child(all_count)))
         });
         Some(
             div()
@@ -572,6 +618,79 @@ impl Editor {
         )
     }
 
+    /// Computes what the matches on lines `first..=last` become (see [`FindBar::inline`]):
+    /// only the lines in view, so it costs the same for 10 matches or a million.
+    pub(super) fn refresh_inline_preview(&mut self, first: usize, last: usize, cx: &mut Context<Self>) {
+        let Some(f) = self.find.as_ref() else { return };
+        let Some(r) = f.replace.as_ref() else {
+            if let Some(f) = self.find.as_mut() {
+                f.inline = None;
+            }
+            return;
+        };
+        if f.matches.is_empty() {
+            if let Some(f) = self.find.as_mut() {
+                f.inline = None;
+            }
+            return;
+        }
+        let key = (self.buffer.version(), r.read(cx).buffer.version(), f.opts.clone(), first, last);
+        if f.inline.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        let with = r.read(cx).buffer.text();
+        let opts = f.opts.clone();
+        let b = &self.buffer;
+        let n = b.len_lines();
+        let lo = b.line_start(first.min(n.saturating_sub(1)));
+        let hi = if last + 1 < n { b.line_start(last + 1) } else { b.len_chars() };
+        let visible = self.visible_matches(lo, hi);
+        let with = replacement_text(&opts, with);
+        let q = if opts.regex { brisk_search::Query::new(&search_options(&opts)).ok() } else { None };
+        self.text();
+        let text = self.text_cache.1.clone();
+        let rope = self.buffer.rope();
+        let mut by_line: std::collections::HashMap<usize, Vec<(usize, String)>> = Default::default();
+        for (m, _) in visible {
+            let br = rope.char_to_byte(m.start)..rope.char_to_byte(m.end);
+            let w = match &q {
+                Some(q) => q.expand(&text, br.clone(), &with),
+                None => with.clone(),
+            };
+            let w = if opts.preserve_case { preserve_case(&text[br.clone()], &w) } else { w };
+            let line = rope.byte_to_line(br.end);
+            let mut shown: String = w
+                .chars()
+                .take(INLINE_MAX)
+                .map(|c| {
+                    if c == '\n' {
+                        '⏎'
+                    } else if c == '\t' {
+                        '⇥'
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            if w.chars().count() > INLINE_MAX {
+                shown.push('…');
+            }
+            if shown.is_empty() {
+                shown.push('∅');
+            }
+            by_line.entry(line).or_default().push((br.end - rope.line_to_byte(line), format!(" → {shown} ")));
+        }
+        if let Some(f) = self.find.as_mut() {
+            f.inline = Some((key, std::rc::Rc::new(by_line)));
+        }
+    }
+
+    /// The inline replace previews on `line` (byte in the line, chip text).
+    pub(super) fn inline_previews(&self, line: usize) -> Option<&[(usize, String)]> {
+        let (_, m) = self.find.as_ref()?.inline.as_ref()?;
+        m.get(&line).map(|v| v.as_slice())
+    }
+
     /// Matches on lines `first..last` for painting: (char range, is current).
     pub(super) fn visible_matches(&self, lo: usize, hi: usize) -> Vec<(Range<usize>, bool)> {
         let Some(f) = &self.find else { return Vec::new() };
@@ -580,14 +699,30 @@ impl Editor {
     }
 }
 
-/// `with` in the case of `found` (Replace with "Preserve case"): all upper, capitalized or all
-/// lower; mixed case leaves the replacement as typed.
+/// The search for these options: Extended turns `\n` and the like into characters (a regex
+/// reads them itself).
+pub(super) fn search_options(opts: &FindOpts) -> brisk_search::Options {
+    let query = if opts.extended && !opts.regex { brisk_search::unescape_extended(&opts.query) } else { opts.query.clone() };
+    brisk_search::Options { query, case_sensitive: opts.case_sensitive, whole_words: opts.whole_words, regex: opts.regex, file_mask: String::new() }
+}
+
+/// The replacement as typed, with Extended's escapes turned into characters.
+fn replacement_text(opts: &FindOpts, with: String) -> String {
+    if opts.extended && !opts.regex {
+        brisk_search::unescape_extended(&with)
+    } else {
+        with
+    }
+}
+
 /// The char range `scope` as bytes of the rope's text; the whole text without one.
 fn byte_scope(rope: &brisk_text::TextRope, scope: Option<&Range<usize>>) -> Range<usize> {
     let len = rope.len_chars();
     scope.map_or(0..rope.len_bytes(), |s| rope.char_to_byte(s.start.min(len))..rope.char_to_byte(s.end.min(len)))
 }
 
+/// `with` in the case of `found` (Replace with "Preserve case"): all upper, capitalized or all
+/// lower; mixed case leaves the replacement as typed.
 pub fn preserve_case(found: &str, with: &str) -> String {
     let letters: Vec<char> = found.chars().filter(|c| c.is_alphabetic()).collect();
     if letters.is_empty() {
@@ -612,6 +747,33 @@ pub fn preserve_case(found: &str, with: &str) -> String {
 }
 
 impl Editor {
+    /// Smokes: opens the bar (with the replace row when `replace` is given) on this query.
+    #[cfg(feature = "smoke")]
+    pub fn smoke_set_find(&mut self, query: &str, replace: Option<&str>, regex: bool, extended: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_find(replace.is_some(), window, cx);
+        let Some(f) = self.find.as_mut() else { return };
+        f.opts.regex = regex;
+        f.opts.extended = extended;
+        f.opts.case_sensitive = true;
+        let fields = [(Some(f.query.clone()), query), (f.replace.clone(), replace.unwrap_or_default())];
+        for (e, text) in fields {
+            if let Some(e) = e {
+                e.update(cx, |e, cx| {
+                    e.buffer.set_text(text);
+                    cx.notify();
+                });
+            }
+        }
+        self.refresh_find(true, cx);
+    }
+
+    /// Smokes: the inline replace previews on `line` (chip texts).
+    #[cfg(feature = "smoke")]
+    pub fn smoke_previews(&mut self, line: usize, cx: &mut Context<Self>) -> Vec<String> {
+        self.refresh_inline_preview(line, line, cx);
+        self.inline_previews(line).map(|v| v.iter().map(|p| p.1.trim().to_string()).collect()).unwrap_or_default()
+    }
+
     /// Smoke checks: (match count, current index, query, bar open).
     #[cfg(feature = "smoke")]
     pub fn find_state(&self) -> (usize, Option<usize>, String, bool) {
