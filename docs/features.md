@@ -596,7 +596,12 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
   - Files: changed files with `+`/`−` counts. The selected file's diff has review comments under the lines they are on; outdated ones come at the end.
   - Checks: failed first, then running, passed and skipped. A click opens the check's page.
 - New Pull Request (`+` in the header, or Git › Create Pull Request…) comes from the current branch. The title and description come from the last commit and the base is the default branch; Draft is optional. `Ctrl+Enter` creates the pull request and `Esc` cancels. If the branch is not pushed, has unpushed commits or is the base itself, the form says so and stays disabled.
-- Not yet: posting comments or reviews, and merging. Use Open on GitHub for these.
+- Writing, all through `gh`. Comment, Review and Merge sit at the right end of the tab row, and they open a bar at the bottom of the right side. Every write is first shown there as a question ("Post this comment on #7?", "Squash and merge #7 and delete its branch?") and goes to GitHub only after Send. `Ctrl+Enter` asks the question and then sends; `Esc` goes back one step. If gh fails, its error (with GitHub's reason, e.g. "Validation Failed (HTTP 422) · could not be resolved") stays in the bar in red.
+  - Comment: a comment in the conversation.
+  - Click a line in the Files diff to comment on it. Add single comment posts it now. Add to review keeps it as a pending comment, shown under the line in the warning colour, until the review is submitted.
+  - Click a review comment (in the diff, or a thread in Overview) to reply in its thread, or to resolve or unresolve it. Resolved threads are marked in Overview.
+  - Review: Comment, Approve or Request changes, with a summary. Submit sends the pending line comments with it; Discard pending drops them. Pending comments live only in this window until they are sent.
+  - Merge: the header shows the merge state ("Ready to merge", conflicts, failing checks, a required review, behind the base, blocked by protection rules), and the bar lists all of it. The bar offers only the methods the repository allows (merge commit, squash, rebase), plus Delete branch, which follows the repository's setting. Conflicts, a draft and protection rules disable Merge.
 
 ## Database
 

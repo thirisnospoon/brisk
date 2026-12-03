@@ -603,7 +603,9 @@ A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` set
 
 Folder: a Git repository whose `origin` is a GitHub repository with open pull requests, for example `git init` plus `git remote add origin https://github.com/cli/cli.git` (no commits needed), on a branch that is not pushed. `gh` has to be signed in; with a fresh `APPDATA`, set `GH_CONFIG_DIR` to the real `%APPDATA%\GitHub CLI`.
 
-Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots.
+Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots. `BRISK_SMOKE_PULLS_WRITE=comment,line,review,merge` then opens the write bar for each step and takes it up to its question, never sending: a comment, a pending comment on the first added line, a Request changes review that carries it, and the merge bar (the last one stays open with `=hold`).
+
+The live test `cargo test -p brisk-git -- --ignored live_writes` does send. It writes only to the repository named by `BRISK_PR_TEST_REPO` (`owner/name`, a scratch one), on its pull request `BRISK_PR_TEST_PR`: a comment, a line comment and a reply, resolve and unresolve, and a review. It never merges. Without `BRISK_PR_TEST_REPO` it sends nothing.
 
 ### `BRISK_SMOKE_TYPING=1|report`
 

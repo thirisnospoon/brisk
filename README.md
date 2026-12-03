@@ -170,7 +170,10 @@ The full list, including the places where Brisk deliberately differs from PyChar
   Git runs through your own `git`, so credentials, hooks and LFS work as usual. The log
   stays fast on repositories with hundreds of thousands of commits.
 - Pull Requests window through the GitHub CLI: list, conversation, files with review
-  comments, checks, checkout, and new pull requests.
+  comments, checks, checkout, and new pull requests. Comment, review a diff line by line
+  (single comments or a pending review), reply, resolve threads, approve or request
+  changes, and merge (merge, squash or rebase) with the conflicts, failing checks and
+  missing reviews shown first. Every write asks before it is sent.
 
 **Database**
 - Database window for PostgreSQL, MySQL / MariaDB and SQLite: data sources (imported
@@ -367,7 +370,6 @@ far less mature.
   PyCharm keymap import; animations and a round of interface polish.
 - **In progress:**
   - Database window: paging, sorting and filters, editing data, keys and indexes, export.
-  - Pull requests: review comments, approve and merge.
   - Text tools in the spirit of Notepad++, made fast:
     - line operations (sort, remove duplicates or empty lines, keep or delete matching
       lines);
