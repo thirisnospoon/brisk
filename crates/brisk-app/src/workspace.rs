@@ -1154,6 +1154,7 @@ impl Workspace {
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        crate::paint_now::request(window);
         self.sync_keymap();
         if self.key_capture.is_some() {
             self.key_capture_key(e, window, cx);

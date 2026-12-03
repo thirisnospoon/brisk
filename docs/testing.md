@@ -626,7 +626,7 @@ Opens Git › View Pull Requests and waits for the list and the first pull reque
 
 Folder: empty. Set `BRISK_TSC` for the TypeScript part.
 
-Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it. It prints p50 / p95 / max, the split into queue, wait for the frame and the frame itself, frames over 30 ms with their slowest parts, and the slowest parts per frame. GPUI draws on the next vsync, so up to 16.7 ms of each key is spent waiting for it. Exits with code 1 when the frames' p95 is over 16 ms, a frame took over 50 ms or a key over 50 ms; `=report` only prints.
+Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find in Files (its results stay in the Find window). In each file, once its language server has checked it, it types a line of code as real key presses, about 16 a second. Each key is timed from the moment it is posted to the paint of the first frame that shows it, split into the input queue, the wait for the frame, the frame itself and the wait for the next display refresh (from DWM's timing). It also prints at which refresh after the key the change is on screen, frames over 30 ms with their slowest parts, and the slowest parts per frame. Exits with code 1 when the key-to-frame p95 is over 16 ms or a key or a frame took over 50 ms; `=report` only prints. `BRISK_PAINT_ON_TICK=1` turns off painting right after a key, to compare with GPUI's own scheduling.
 
 ### `BRISK_SMOKE_PROJMEM=<file>;<file>`
 

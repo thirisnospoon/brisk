@@ -123,6 +123,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - After an edit, the syntax tree is reparsed only around the change, so highlighting keeps up in a 50,000-line file.
 - In files over 20,000 lines, full reparses, usage highlighting and run marks are computed on a background thread. Until a reparse finishes, the previous highlighting is kept and shifted with the text. The first parse when opening such a file also runs in the background.
 - In files over 20,000 lines, inlay hints are off, the longest-line width updates at most once a second, and completion without ty takes words from the 2,000 lines around the caret. A notification says so when the file opens.
+- A key press is drawn right away instead of on the next display refresh tick, so typed text usually reaches the screen at the next refresh.
 - In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
 - In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
 - The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
@@ -263,7 +264,7 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 - What it gives, the same way ty does for Python: type errors as you type (in the editor and the Problems tool window), completion by type after `.` and as you type a name, `Ctrl+B` / `Ctrl+Click` to the declaration (also into `node_modules` and `.d.ts` files), `Ctrl+Shift+B` to the type, `Ctrl+Q` and hover documentation, parameter info, Find Usages and `Shift+F6` Rename across files.
 - While it runs, `Ctrl+B` in JS and TS uses it; the text-based navigation below stays for HTML and CSS and for when it is not running. Path completion in imports stays Brisk's own.
 - Memory: about 60 MB for a small project; it grows with the project and its type definitions.
-- Not yet: Vue, Svelte and Angular files (their language tools need the older Node-based `tsserver`) and ESLint.
+- Vue files and ESLint get their own servers from the project's `node_modules` (Volar and ESLint, below). Not yet: Svelte and Angular files.
 
 ### Biome
 

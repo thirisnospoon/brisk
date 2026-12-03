@@ -25,20 +25,21 @@
 Brisk IDE is a free, open-source Python IDE. It keeps PyCharm's window layout, default
 keymap and action names, so your habits carry over, and it is written from scratch
 in Rust on [GPUI](https://www.gpui.rs/), the GPU-rendered UI framework behind the Zed
-editor. The IDE is a single 26 MB executable, starts in under half a second, and the IDE
-process itself uses about 65 MB of memory while idle (the ty and ruff helpers run as
+editor. The IDE is a single 25 MB executable, opens a project in under half a second,
+and the IDE process itself uses about 70 MB of memory while idle (the language servers run as
 separate processes; [details](#performance-and-memory-usage)). Probably less than the
 browser tab you are reading this in.
 
 > [!WARNING]
-> **Brisk is in early development (version 0.3.x) and still raw.** Expect bugs, missing
+> **Brisk is in early development (version 0.6.x) and still raw.** Expect bugs, missing
 > features and rough edges. Only Windows builds exist. Settings and file formats may
 > change between versions. The full list of gaps is in
 > [What it does not do (yet)](#what-it-does-not-do-yet).
 > Bug reports are very welcome: [open an issue](https://github.com/thirisnospoon/brisk/issues).
-> It is raw. Not "rare steak" raw, more "the oven was just turned on" raw.
+> It is raw. Not "rare steak" raw anymore, more "medium rare, ask the chef" raw.
 
-Raw, but already useful: you can write, run, test and debug real Python in it. The best
+Raw, but already useful: you can write, run, test and debug real Python in it, and the
+JavaScript and TypeScript next to it. The best
 time to try it is now, while your bug report still changes the plan instead of landing in
 a backlog of 4,000 issues. Star the repository so you do not lose it, or click **Watch →
 Custom → Releases** to hear when a new version is out.
@@ -54,52 +55,59 @@ an evening assembling twelve extensions and learning new shortcuts.
 
 Brisk aims at the middle:
 
-- **Native and small.** Compiled Rust, no JVM, no Electron, no installer. One
-  executable plus the Python tools it drives.
+- **Native and small.** Compiled Rust, no JVM, no Electron. One executable plus the
+  Python tools it drives; an installer if you want Start menu entries, a portable zip
+  if you do not.
 - **Familiar.** PyCharm's layout, keymap (Ctrl+B, Shift+F6, Alt+Enter, double Shift
   and the rest), run configurations and tool windows. It can import your existing
-  `.idea` run configurations.
+  `.idea` run configurations and data sources.
 - **Python first.** Completion, navigation, inspections, refactoring, the debugger,
-  test runners and the package manager are built in and work out of the box.
-- **Measured.** Size, startup time and memory are checked against fixed limits on
-  every merge (see below). If the IDE gets fatter, CI notices before you do.
+  test runners and the package manager are built in and work out of the box. The web
+  side of a Python project (JS, TS, Vue, HTML, CSS) gets real code insight too.
+- **Measured.** Size, startup time and memory are checked against fixed limits before
+  every release (see below), and leaks with a long-session soak test. If the IDE gets
+  fatter, we notice before you do.
 
 Brisk is an independent project and is not a copy of PyCharm's code. It reproduces
 behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.4.0 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on Brisk 0.6.0 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.4.0 | Limit checked on every merge |
+| Metric | Brisk 0.6.0 | Limit checked before each release |
 |---|---|---|
-| `brisk.exe` size | 22.0 MB | 26 MB |
-| Portable zip (with ty, ruff, debugpy) | 37.4 MB | 39 MB |
-| Startup, process start to first frame with the project open (median of 9) | 0.46 s | 0.4 s |
-| IDE process, idle, 5 s after start | 67 MB (87 MB private) | 110 MB |
-| IDE process after a heavy session: 200k lines of run output, 50 tabs, Find in Files | 85 MB | 200 MB |
+| `brisk.exe` size | 25.1 MB | 26 MB |
+| Portable zip (with ty, ruff, debugpy) | 38.8 MB | 39 MB |
+| Startup, process start to first frame with the project open | 0.44 s | 0.4 s |
+| IDE process, idle, 5 s after start | 70 MB (75 MB private) | 110 MB |
+| IDE process after opening and closing 50 tabs | 101 MB | 200 MB |
 | ty language server, peak during that session (separate process) | 95 MB | not checked |
-| ruff, peak during that session (separate process) | 16 MB | not checked |
-| Frame time while scrolling large lists (20k files, 10k variables, 2k commits) | under 10 ms | p95 16 ms |
+| ruff, peak during that session (separate process) | 13 MB | not checked |
+| Medium project with ty and TypeScript's server, everything together | about 300 MB | 400 MB |
+| Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 20 ms; 8 ms in the next release | 16 ms |
 
 What these numbers do and do not say:
 
 - The IDE process and its helpers are reported separately. ty (types, completion,
-  navigation) and ruff (inspections, formatting) run as child processes. Their memory
-  grows with the size of your project; the figures above are for a small project.
-- Startup still misses its own 0.4 s limit, by 63 ms in this run; most of the time goes
-  into loading fonts. 0.3.0 measured 458 ms on the same machine. Yes, we are that petty
-  about milliseconds.
-- The heavy session went down from 152 MB in 0.3.0 to 85 MB, mostly because the Run
-  console now keeps pipe output as plain text instead of a terminal grid.
+  navigation), ruff (inspections, formatting) and TypeScript's server run as child
+  processes. Their memory grows with the size of your project; most figures above are
+  for a small project. Language servers stop when idle and start again when needed.
+- Startup still misses its own 0.4 s limit, by 44 ms in this run. Most of it is GPUI
+  bringing up the window and the GPU (`app_run`, about 290 ms); Brisk's own work before
+  the first frame takes about 110 ms. Yes, we are that petty about milliseconds.
+- A key is drawn right after it is handled instead of on the next refresh tick, so it
+  reaches the screen at the next refresh.
+- A 10-minute session of opening files, running, searching and Git shows no growth in
+  handles or threads, and memory settles after the caches fill.
 - Brisk has not been benchmarked against other IDEs here. If you compare, measure on
   your own machine and project.
 
 We wanted a splash screen like PyCharm's: a nice logo, a progress bar, time to make tea.
-Sadly, Brisk opens a project in about 0.46 s (463 ms, median of 9 runs), and the splash
-would not get its first frame on screen. We are not slowing the IDE down to show it.
+Sadly, Brisk opens a project in under half a second, and the splash would not get its
+first frame on screen. We are not slowing the IDE down to show it.
 
 ## Features
 
@@ -108,17 +116,33 @@ The full list, including the places where Brisk deliberately differs from PyChar
 
 **Editing**
 - Multiple carets and column selection, Extend Selection (Ctrl+W), smart Enter and
-  paste, Join Lines, folding, sticky lines, soft wraps.
+  paste, Join Lines, folding, sticky lines, soft wraps, spell check.
+- Find and Replace with regex groups and Preserve case; matches on the scrollbar.
 - Live templates and postfix completion, Local History, scratch files.
+- Typing stays smooth in big files while language servers are busy: outline, reparse
+  and folding of large files run in the background.
 
 **Code insight** (through [ty](https://github.com/astral-sh/ty) and [ruff](https://github.com/astral-sh/ruff))
 - Completion with auto-import, Go to Declaration (Ctrl+B), Go to Type Declaration,
   Find Usages, Quick Documentation, Parameter Info, inlay type hints.
 - Inspections with Alt+Enter quick fixes, Optimize Imports, Reformat Code (also on save).
+- Alt+Enter on an unresolved name imports it from the project or an installed package,
+  into its isort group.
+
+**JavaScript, TypeScript and the web**
+- JS and TS through TypeScript's own language server: completion, navigation, Find
+  Usages, Rename, problems as you type. Biome and ESLint for linting, Volar for Vue,
+  when the project has them.
+- CSS classes, ids and variables across markup and styles, Tailwind class completion
+  and hover.
+- Vitest and Jest in the test tree; npm scripts in the gutter; debugging of pages in
+  Chrome or Edge and of Node through the DevTools protocol, with source maps.
 
 **Navigation and refactoring**
-- Search Everywhere (double Shift), Go to File / Class / Symbol, File Structure,
-  Recent Files and Locations, bookmarks.
+- Search Everywhere (double Shift) from an index saved on disk, so it answers as the
+  project opens, including the classes and functions of installed packages. Go to
+  File / Class / Symbol, File Structure, Recent Files and Locations, bookmarks.
+- Find in Files narrowed by a trigram index, so large projects search fast.
 - Rename (in place, or project-wide with a preview), Extract Variable / Constant /
   Method, Inline, Generate (`__init__`, `__repr__`, `__eq__`, properties),
   Override / Implement Methods, Move Statement, Surround With.
@@ -130,27 +154,39 @@ The full list, including the places where Brisk deliberately differs from PyChar
   stepping, Smart Step Into, Evaluate, Watches, inline values, Attach to Process,
   View as DataFrame.
 
+**Remote and containers**
+- SSH interpreters and Docker interpreters: runs, tests, debugging, coverage, the
+  Python Console and Packages happen on the host or in the container.
+- Dev containers (`devcontainer.json`, also Compose-based) with Features, forwarded
+  ports and lifecycle commands. Docker in Services: containers, images, logs, Compose,
+  local engines and engines over SSH, without Docker Desktop's CLI.
+
 **Testing**
 - Test tree with rerun of failed tests and test history, coverage, the cProfile profiler.
 
-**Git**
+**Git and GitHub**
 - Commit with partial commits by hunk, diff, three-way merge, annotate (blame), log
   with graph and filters, branches, stash, push and pull, cherry-pick, reset, revert.
-  Git runs through your own `git`, so credentials, hooks and LFS work as usual.
+  Git runs through your own `git`, so credentials, hooks and LFS work as usual. The log
+  stays fast on repositories with hundreds of thousands of commits.
+- Pull Requests window through the GitHub CLI: list, conversation, files with review
+  comments, checks, checkout, and new pull requests.
+
+**Database**
+- Database window for PostgreSQL, MySQL / MariaDB and SQLite: data sources (imported
+  from PyCharm's `.idea`), schema tree, SQL console, Edit Data.
 
 **Python environments and tools**
-- Interpreter selection and venv creation, Python Packages window, Python Console,
-  terminal, Find in Files, TODO, Problems, a database console for SQLite, PostgreSQL
-  and MySQL.
+- Interpreter selection, venv, uv and Poetry projects, Python Packages window, Python
+  Console, terminal, TODO, Problems, Endpoints for Django, FastAPI and Flask.
 
 ### What it does not do (yet)
 
-- Only Python gets full language support. JSON, TOML, YAML, JavaScript, TypeScript,
-  HTML and CSS are highlighted, without code insight.
-- No plugins, no WSL or Docker interpreters, no Jupyter notebook editor. SSH
-  interpreters (on `main`) run code on the host, but debugging, coverage, profiling,
-  the Python console and code insight stay local.
-- Windows only. GPUI runs on macOS and Linux, but Brisk has not been ported.
+- Full code insight covers Python, JavaScript, TypeScript and Vue. JSON, TOML, YAML,
+  HTML and CSS get highlighting and some navigation, other languages highlighting only.
+- No plugins, no WSL interpreters, no Jupyter notebook editor.
+- Windows only. GPUI runs on macOS and Linux, and Brisk's OS-specific code sits behind
+  one interface per concern, but the Linux build is not released yet.
 - Far fewer features than PyCharm overall. It covers everyday editing, running,
   debugging, testing and Git for a Python project, not everything a full IDE does.
 
@@ -165,30 +201,36 @@ benchmark.
 | | Brisk | PyCharm | VS Code |
 |---|---|---|---|
 | Built with | Rust, native GPU-rendered UI (GPUI) | Java / Kotlin on the IntelliJ Platform (JVM) | TypeScript on Electron (Chromium, Node.js) |
-| Python support | Built in, Python only | Built in | Through extensions (Python, Pylance, debugger) |
+| Python support | Built in; JS, TS and Vue through their own servers | Built in | Through extensions (Python, Pylance, debugger) |
 | Keymap | PyCharm's default keymap | PyCharm | Its own; keymap extensions exist |
 | Debugger, refactoring, Git, test runners | Yes, basic to solid | Yes, extensive | Yes, through extensions |
+| Database, Docker, pull requests | Yes, basic | Yes (Professional) | Through extensions |
 | Plugins | No | Large marketplace | Large marketplace |
-| Remote development | SSH interpreters for runs (on `main`) | Yes | Yes |
+| Remote development | SSH and Docker interpreters, dev containers | Yes | Yes |
 | Platforms | Windows 10/11 x64 | Windows, macOS, Linux | Windows, macOS, Linux |
 | License | MIT OR Apache-2.0 | Proprietary; free core features, paid Pro | Code - OSS is MIT; Microsoft's builds are proprietary |
-| Maturity | Early (0.3.x) | Mature | Mature |
+| Maturity | Early (0.6.x) | Mature | Mature |
 
 ## Download and installation
 
 **Requirements:** Windows 10 or 11, 64-bit. A Python interpreter on the machine to run
 and debug code (Brisk does not bundle Python itself).
 
-1. Download `Brisk-<version>-windows-x64.zip` from the
-   [latest release](https://github.com/thirisnospoon/brisk/releases/latest).
-2. Unpack it anywhere, for example to `C:\Tools\Brisk`.
-3. Run `brisk.exe` and open a project folder.
+The [latest release](https://github.com/thirisnospoon/brisk/releases/latest) has two
+downloads, the same Brisk in both:
 
-There is no installer and no administrator rights are needed. Settings are stored next
-to the executable (portable mode), so the folder can be moved or carried on a USB stick.
-The zip already contains [ty](https://github.com/astral-sh/ty),
+- **`Brisk-<version>-setup.exe`** installs Brisk for your account, with no
+  administrator rights: Start menu, "Open Folder in Brisk" in Explorer, "Open with" for
+  code files and the `brisk` command in terminals, each of which you can turn off.
+  Settings go to `%APPDATA%\Brisk`.
+- **`Brisk-<version>-windows-x64.zip`** is the portable version: unpack it anywhere and
+  run `brisk.exe`. Settings stay in a `data` folder next to the executable, so the
+  folder can be moved or carried on a USB stick.
+
+Both contain [ty](https://github.com/astral-sh/ty),
 [ruff](https://github.com/astral-sh/ruff) and
-[debugpy](https://github.com/microsoft/debugpy).
+[debugpy](https://github.com/microsoft/debugpy). Brisk updates itself from GitHub
+Releases (Help › Check for Updates).
 
 Windows SmartScreen will warn you about an unsigned executable from the internet. It is
 right to be suspicious; we are just not paying for a code-signing certificate yet. Choose
@@ -206,7 +248,8 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch-debugpy.ps1   # debugpy f
 cargo run --release -p brisk-app -- examples\demo_project
 ```
 
-`scripts\package-portable.ps1` builds the release zip. See
+`scripts\package-portable.ps1` builds the release zip, and `cargo xtask package-setup`
+builds both the zip and the installer. See
 [docs/building.md](docs/building.md) for details and [docs/testing.md](docs/testing.md)
 for the unit and UI smoke tests.
 
@@ -218,38 +261,44 @@ for the unit and UI smoke tests.
 - Developers who prefer native desktop applications to Electron or JVM ones.
 - Anyone who wants a free, open-source, portable Python IDE they can unpack and run.
 
-If you need Jupyter, plugins, macOS or Linux, it is not there yet.
+If you need Jupyter, plugins, macOS or Linux, it is not there yet (Linux is next).
 
 ## Architecture and technology
 
 The UI is one GPUI crate; everything else is a plain Rust library that can be tested
 without a window. Language intelligence comes from proven external tools rather than
-being re-implemented: [ty](https://github.com/astral-sh/ty) over the Language Server
-Protocol, [ruff](https://github.com/astral-sh/ruff) for linting and formatting,
-[debugpy](https://github.com/microsoft/debugpy) over the Debug Adapter Protocol, and
-[tree-sitter](https://tree-sitter.github.io/) for highlighting and structure. Child
-processes live in one Windows Job Object, so nothing outlives the IDE.
+being re-implemented: [ty](https://github.com/astral-sh/ty) and TypeScript's server
+over the Language Server Protocol, [ruff](https://github.com/astral-sh/ruff) for
+linting and formatting, [debugpy](https://github.com/microsoft/debugpy) over the Debug
+Adapter Protocol, and [tree-sitter](https://tree-sitter.github.io/) for highlighting and
+structure. Language servers start when a file needs them and stop when idle or above a
+memory cap. Child processes live in one Windows Job Object, so nothing outlives the IDE.
 
 | Crate | Purpose |
 |---|---|
 | `brisk-app` | Window, editor, tool windows, dialogs |
 | `brisk-text` | Rope buffer, undo, encodings, smart editing |
 | `brisk-syntax` | tree-sitter parsing, highlighting, folding, outline, intentions |
-| `brisk-lsp` | ty client (LSP) |
+| `brisk-lsp` | Language server client and manager: ty, TypeScript, Biome, Volar, ESLint |
 | `brisk-lint` | ruff integration |
-| `brisk-dap` | Debug Adapter Protocol client for debugpy |
+| `brisk-format` | Reformat Code for files without a formatter in the project |
+| `brisk-dap` | Debug Adapter Protocol client for debugpy, and a DevTools protocol adapter for browsers and Node |
 | `brisk-settings` | User settings and `settings.json` |
-| `brisk-run` | Run configurations (including `.idea` import), test runners, output parsing |
-| `brisk-git` | Git through the `git` CLI |
+| `brisk-run` | Run configurations (including `.idea` import), test runners, SSH and Docker interpreters, dev containers |
+| `brisk-git` | Git through the `git` CLI, the commit-graph reader, GitHub pull requests through `gh` |
 | `brisk-project` | Project tree and the fuzzy file index behind Go to File |
-| `brisk-search` | Find in Files |
+| `brisk-index` | Persistent indexes: symbols of the project and of installed packages, trigrams for Find in Files |
+| `brisk-search` | Find / Replace in Files |
+| `brisk-web` | Django, FastAPI and Flask routes; CSS and Tailwind awareness |
 | `brisk-terminal` | ConPTY plus `alacritty_terminal` for VT emulation |
-| `brisk-db` | Database console (SQLite, PostgreSQL, MySQL) |
+| `brisk-docker` | Docker Engine API client for Services and container interpreters |
+| `brisk-db` | Database access (SQLite, PostgreSQL, MySQL) |
 | `brisk-history` | Local History: file revisions and labels |
 | `brisk-keymap` | Actions and the PyCharm keymap |
-| `brisk-platform` | The OS-specific parts: child processes without console windows, in one Job Object |
-| `brisk-vm` | Groundwork for running containers without Docker Desktop (experimental) |
+| `brisk-platform` | The OS-specific parts behind one API per concern: processes, Job Object, trash, secrets, thread priority |
 | `brisk-update` | Updates from GitHub Releases: check, download, swap in the new files |
+| `brisk-setup` | The Windows installer |
+| `brisk-vm` | Groundwork for a Linux VM that runs containers without Docker Desktop (experimental, not used yet) |
 
 Design notes are in [docs/architecture.md](docs/architecture.md).
 
@@ -264,10 +313,10 @@ Yes. It is free and licensed under MIT OR Apache-2.0. It is an alternative for
 everyday Python work, not a full replacement for PyCharm (see the next answers).
 
 **Is Brisk lighter than PyCharm? How much RAM does it use?**
-The IDE process uses about 60 MB while idle and stayed under 160 MB in a heavy test
-session; the ty and ruff helper processes add to that depending on project size (about
-110 MB at peak on a small project). We have not published side-by-side measurements
-with other IDEs; see [Performance and memory usage](#performance-and-memory-usage).
+The IDE process uses about 70 MB while idle. With a medium project open and both ty and
+TypeScript's server running, Brisk and all its helpers together use about 300 MB. We
+have not published side-by-side measurements with other IDEs; see
+[Performance and memory usage](#performance-and-memory-usage).
 
 **Is Brisk written in Rust? Does it use Electron?**
 It is written in Rust on GPUI and draws its UI on the GPU. There is no Electron,
@@ -287,7 +336,7 @@ been tested on modern hardware so far. Reports from older machines are welcome; 
 promise to read them faster than the old machine boots.
 
 **Which operating systems does Brisk support?**
-Windows 10 and 11, 64-bit. macOS and Linux are not supported yet.
+Windows 10 and 11, 64-bit. A Linux build is in the works; macOS is not started.
 
 **Can Brisk replace PyCharm for everyday Python development?**
 For everyday editing, running, debugging, testing and Git on a Python project, it is
@@ -302,6 +351,12 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
+- **New in 0.6.0:** Search Everywhere from a saved index (also installed packages),
+  Find in Files on a trigram index, imports with Alt+Enter, a Pull Requests window,
+  a faster Git log, debugging in Chrome and Edge, Vitest and Jest, Vue and ESLint, CSS
+  and Tailwind, smooth typing in big files, and fixes for two leaks in long sessions.
+- **New in 0.5.x:** Docker in Services, Docker interpreters and dev containers with
+  Features; JavaScript and TypeScript code insight; Biome; the installer.
 - **New in 0.4.1:** updates from inside the app: a balloon when a new version is out, its
   release notes, and Update and Restart (Help › Check for Updates).
 - **New in 0.4.0:** Brisk's own folder picker for Open and New Project; darker consoles;
@@ -310,15 +365,24 @@ far less mature.
 - **New in 0.3.0:** uv and Poetry projects; Django, FastAPI and Flask navigation with an
   Endpoints window; SSH interpreters; Mark Directory as; a configurable keymap with
   PyCharm keymap import; animations and a round of interface polish.
-- **In progress:** remote debugging and tests over SSH; completion of template and URL
-  names.
-- **Planned:** WSL and Docker interpreters; Compose services in the Services window and a
-  local PostgreSQL with one click; Docker containers without Docker Desktop or WSL
-  ([design](docs/design/containers.md)).
+- **In progress:**
+  - Database window: paging, sorting and filters, editing data, keys and indexes, export.
+  - Pull requests: review comments, approve and merge.
+  - Text tools in the spirit of Notepad++, made fast:
+    - line operations (sort, remove duplicates or empty lines, keep or delete matching
+      lines);
+    - case conversion and saved replace sets in Replace, and an extended search mode
+      (`\n`, `\t` without regex);
+    - number sequences across carets;
+    - conversions of the selection (Base64, URL, JSON, hashes);
+    - a map-mode scrollbar as in Visual Studio.
+  - The Linux build.
+- **Planned:** WSL interpreters; a local PostgreSQL with one click; Docker containers
+  without Docker Desktop or WSL ([design](docs/design/containers.md)).
 - **Idea:** BriskAPI, a FastAPI application generated from a visual model of entities
   and relations, which stays editable visually and by hand: an API in two clicks, three
   if you read the dialog ([design](docs/design/briskapi.md)).
-- **Not started:** macOS and Linux builds, plugins.
+- **Not started:** a macOS build, plugins.
 
 ## Contributing
 
