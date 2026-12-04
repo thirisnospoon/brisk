@@ -194,7 +194,7 @@ impl Editor {
     /// The line under `p` in the line numbers, where a click sets a breakpoint.
     pub(super) fn breakpoint_zone_line(&self, p: gpui::Point<gpui::Pixels>) -> Option<usize> {
         let l = self.layout.as_ref()?;
-        if !self.show_gutter || self.is_field || !self.can_debug() {
+        if !self.gutter_shown() || self.is_field || !self.can_debug() {
             return None;
         }
         let numbers_right = l.text_left - gpui::px(8. + 25.) - self.run_slot();
@@ -245,7 +245,7 @@ impl Editor {
             gpui::CursorStyle::ResizeUpDown
         } else if self.bar_hover.is_some() || self.drag.is_some() || self.sticky.hover.is_some() {
             gpui::CursorStyle::Arrow
-        } else if self.breakpoints.hand {
+        } else if self.breakpoints.hand || self.vision.hover.is_some() {
             gpui::CursorStyle::PointingHand
         } else if self.gutter_hover {
             gpui::CursorStyle::Arrow
@@ -345,7 +345,7 @@ impl Editor {
     /// A press on the execution arrow starts dragging it (Set Next Statement).
     pub(super) fn exec_arrow_down(&mut self, p: gpui::Point<gpui::Pixels>) -> bool {
         let (Some(l), Some(exec)) = (self.layout.as_ref(), self.exec_line) else { return false };
-        if !self.show_gutter || p.x < l.bounds.left() || p.x >= l.bounds.left() + gpui::px(18.) {
+        if !self.gutter_shown() || p.x < l.bounds.left() || p.x >= l.bounds.left() + gpui::px(18.) {
             return false;
         }
         let y = f32::from(p.y - l.bounds.top()) + self.scroll_y;
@@ -383,7 +383,7 @@ impl Editor {
     /// Right click: the line of a breakpoint under the point in the line numbers, if any.
     pub(super) fn breakpoint_at_point(&self, p: gpui::Point<gpui::Pixels>) -> Option<usize> {
         let l = self.layout.as_ref()?;
-        if !self.show_gutter
+        if !self.gutter_shown()
             || p.x < l.bounds.left() + gpui::px(18.) + self.annotation_width(l.char_w)
             || p.x > l.text_left - gpui::px(8. + 25.) - self.run_slot()
         {

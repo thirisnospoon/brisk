@@ -646,7 +646,8 @@ impl Editor {
         let k = self.map_k(vh);
         let count = ((rows as f32 * k).ceil() as usize).clamp(1, rows.max(1));
         let folds = self.folds.hidden.iter().fold(self.folds.hidden.len() as u64, |h, &(a, z)| h.wrapping_mul(31).wrapping_add((a * 7 + z) as u64));
-        BucketKey { lines: self.map.ink.len(), rows, count, folds, wrap: self.wrap_active(), palette: self.map.palette }
+        // Code Vision labels take rows too: buckets are summed row by row as with soft wraps.
+        BucketKey { lines: self.map.ink.len(), rows, count, folds, wrap: self.wrap_active() || self.vision_active(), palette: self.map.palette }
     }
 
     fn update_buckets(&mut self, vh: f32, cx: &mut Context<Self>) {
@@ -702,7 +703,7 @@ impl Editor {
 
     /// The display row of each shown line, in order, via `f(line, row)`.
     fn for_each_row(&self, lines: std::ops::Range<usize>, mut f: impl FnMut(usize, usize)) {
-        if self.wrap_active() {
+        if self.wrap_active() || self.vision_active() {
             for l in lines {
                 if !self.is_hidden_line(l) {
                     f(l, self.row_of(l));

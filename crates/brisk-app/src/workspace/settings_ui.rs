@@ -43,6 +43,7 @@ pub(super) enum SetCtl {
     Size(i8),
     Spacing(i8),
     Inlay,
+    CodeVision,
     Animations,
     Updates,
     Whitespace,
@@ -73,7 +74,7 @@ impl SettingsDialog {
         }
         v.extend([Blink, Slide, Sticky]);
         v.extend((0..self.fonts.len()).map(Font));
-        v.extend([Size(-1), Size(1), Spacing(-1), Spacing(1), Inlay, Whitespace, Spell, TabRows(false), TabRows(true), TabLimit(-1), TabLimit(1)]);
+        v.extend([Size(-1), Size(1), Spacing(-1), Spacing(1), Inlay, CodeVision, Whitespace, Spell, TabRows(false), TabRows(true), TabLimit(-1), TabLimit(1)]);
         v.extend([WrapFiles, WrapIndent, WrapExtra(-1), WrapExtra(1), CommentCol, CommentSpace]);
         v.extend([Biome, Plots, Reformat, Imports, Cancel, Ok]);
         v
@@ -235,6 +236,7 @@ impl Workspace {
             SetCtl::Whitespace => self.settings_edit(|s| s.show_whitespaces = !s.show_whitespaces, window),
             SetCtl::Spell => self.settings_edit(|s| s.spell_check = !s.spell_check, window),
             SetCtl::Inlay => self.settings_edit(|s| s.inlay_hints = !s.inlay_hints, window),
+            SetCtl::CodeVision => self.settings_edit(|s| s.code_vision_usages = !s.code_vision_usages, window),
             SetCtl::Animations => self.settings_edit(|s| s.animations = !s.animations, window),
             SetCtl::Updates => self.settings_edit(|s| s.check_updates = !s.check_updates, window),
             SetCtl::Biome => self.settings_edit(|s| s.biome_everywhere = !s.biome_everywhere, window),
@@ -402,6 +404,7 @@ impl Workspace {
                 .into_any_element()
         };
         let inlay = checkbox("set-inlay", s.inlay_hints, "Show inlay hints", "(inferred types, parameter names)", SetCtl::Inlay, cx);
+        let vision = checkbox("set-vision", s.code_vision_usages, "Show usages", "(\u{201c}N usages\u{201d} above Python definitions)", SetCtl::CodeVision, cx);
         let biome =
             checkbox("set-biome", s.biome_everywhere, "Use Biome without biome.json", "(its recommended rules for JS, TS, CSS, JSON)", SetCtl::Biome, cx);
         let reformat =
@@ -531,6 +534,7 @@ impl Workspace {
                                 .child(preview)
                                 .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("EDITOR › APPEARANCE"))
                                 .child(row("Inlay hints", inlay))
+                                .child(row("Code Vision", vision))
                                 .child(row("Whitespaces", whitespace))
                                 .child(div().text_size(ui_px(11.)).text_color(Theme::text_dim()).pt(px(8.)).pb(px(2.)).child("EDITOR › NATURAL LANGUAGES"))
                                 .child(row("Spelling", spell))

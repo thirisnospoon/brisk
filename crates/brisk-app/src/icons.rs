@@ -27,6 +27,7 @@ icons![
     "tw-packages",
     "tw-pause",
     "tw-pin",
+    "tw-auto-test",
     "tw-plots",
     "tw-problems",
     "tw-profiler",

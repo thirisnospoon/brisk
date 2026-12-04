@@ -227,6 +227,10 @@ actions! {
     ZoomOutIde => "Zoom Out IDE", "View";
     ResetIdeZoom => "Reset IDE Zoom", "View";
     QuickSwitchTheme => "Switch Light / Dark Theme", "View";
+    ToggleDistractionFreeMode => "Toggle Distraction Free Mode", "Appearance";
+    ToggleZenMode => "Toggle Zen Mode", "Appearance";
+    ExportSettings => "Export Settings...", "File";
+    ImportSettings => "Import Settings...", "File";
     ShowWhitespaces => "Show Whitespaces", "Active Editor";
     ToggleSoftWrap => "Soft-Wrap", "Active Editor";
     ProjectStructure => "Project Structure", "File";

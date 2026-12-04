@@ -669,3 +669,19 @@ Writes a 5,000-line Python file and a 3,000-line TypeScript file and runs Find i
 Folder: a copy of a real, medium-sized project. Set `BRISK_TSC` when a file is TS / JS.
 
 Opens the files (paths relative to the project), so their language servers start: ty for Python, TypeScript for TS / JS. It waits until the servers are ready, gives them 15 s to check the project, then samples the working set of Brisk and every process it started for 30 s. It prints the peak and each server's memory. Exits with code 1 above the budget: 400 MB by default (the target in [goals.md](goals.md)); `BRISK_SMOKE_PROJMEM_MB` sets another.
+
+### `BRISK_SMOKE_VISION=1|hold`
+
+Folder: a copy of `examples/demo_project`. Opens `app/models.py` and checks the Code Vision lines ("10 usages", "1 usage", "no usages" …) above its classes, functions and methods (at the top, then at the end of the file, since only the definitions on screen are counted), the rows they take (one each, the label's row maps to the line under it, the caret stays at 1:1), a click on the label of `save` (the caret on the name, then Find Usages), a new use of `save` saved in `app/main.py` (the count goes up), a use typed into the file itself plus a new function (counted at once), a folded class (its methods' labels hidden), Soft-Wrap turned on (the same rows) and the setting turned off (no labels, no extra rows). Exits with code 1 on a failure. `=hold` leaves the labels on screen, for screenshots.
+
+### `BRISK_SMOKE_AUTOTEST=1|hold`
+
+Folder: empty, with a Python interpreter. Writes `test_auto.py`, runs it as a unittest configuration, turns Toggle Auto-test on for its tab and saves a change that breaks the test: no run starts before the delay, then a run starts by itself and fails. With Auto-test off again a save starts nothing. Exits with code 1 on a failure. `=hold` stays open with Auto-test on, for screenshots.
+
+### `BRISK_SMOKE_SETTINGSZIP=1|export|import`
+
+Folder: empty; set `APPDATA` to an empty temporary folder. Writes settings, a keymap, a file template and a dictionary, opens Export Settings… (checks the parts offered) and writes the zip. Then changes the settings, deletes the keymap and the templates, imports the zip and checks that everything is back, that the replaced `settings.json` was kept as `settings.json.bak` and that the dialog asks for a restart for the dictionary. Exits with code 1 on a failure. `=export` / `=import` leave that dialog open, for screenshots.
+
+### `BRISK_SMOKE_ZEN=1|df|zen`
+
+Folder: empty. Opens a file with the Project and Problems windows open, enters Distraction Free Mode, then Zen Mode, then leaves it, checking each time what is hidden and that the text is centered (equal space on both sides of the right-margin-wide text). After leaving, the layout and the text position are as before. Exits with code 1 on a failure. `=df` / `=zen` stay in that mode, for screenshots. The smoke does not make the window full screen.

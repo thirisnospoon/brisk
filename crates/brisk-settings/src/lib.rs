@@ -2,6 +2,8 @@
 //! inlay hints, smooth scrolling, the caret and sticky lines.
 //! Stored in `<config dir>/settings.json`; read by painting code through cheap globals.
 
+pub mod transfer;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::RwLock;
@@ -69,6 +71,8 @@ pub struct Settings {
     pub spell_check: bool,
     /// Tools › Python Plots: matplotlib figures of runs go to the Plots tool window.
     pub python_plots: bool,
+    /// Editor › Inlay Hints › Code Vision: "N usages" above Python definitions.
+    pub code_vision_usages: bool,
 }
 
 /// How wide the scrollbar's map is.
@@ -141,6 +145,7 @@ impl Default for Settings {
             biome_everywhere: false,
             spell_check: true,
             python_plots: true,
+            code_vision_usages: true,
         }
     }
 }
@@ -149,6 +154,7 @@ static LIGHT: AtomicBool = AtomicBool::new(false);
 static INLAY_HINTS: AtomicBool = AtomicBool::new(true);
 static BIOME_EVERYWHERE: AtomicBool = AtomicBool::new(false);
 static SPELL_CHECK: AtomicBool = AtomicBool::new(true);
+static CODE_VISION_USAGES: AtomicBool = AtomicBool::new(true);
 static ISLANDS: AtomicBool = AtomicBool::new(false);
 static TAB_LIMIT: AtomicU32 = AtomicU32::new(DEFAULT_TAB_LIMIT);
 static DB_PAGE_SIZE: AtomicU32 = AtomicU32::new(DEFAULT_DB_PAGE_SIZE);
@@ -265,6 +271,7 @@ fn read(p: &Path) -> Settings {
             s.biome_everywhere = flag("biome_everywhere").unwrap_or(s.biome_everywhere);
             s.spell_check = flag("spell_check").unwrap_or(s.spell_check);
             s.python_plots = flag("python_plots").unwrap_or(s.python_plots);
+            s.code_vision_usages = flag("code_vision_usages").unwrap_or(s.code_vision_usages);
             if let Some(t) = v.get("scrollbar").and_then(|t| t.as_str()) {
                 s.scrollbar_map = t == "map";
             }
@@ -297,6 +304,7 @@ pub fn apply(s: &Settings) {
     INLAY_HINTS.store(s.inlay_hints, Ordering::Relaxed);
     BIOME_EVERYWHERE.store(s.biome_everywhere, Ordering::Relaxed);
     SPELL_CHECK.store(s.spell_check, Ordering::Relaxed);
+    CODE_VISION_USAGES.store(s.code_vision_usages, Ordering::Relaxed);
     ISLANDS.store(s.islands, Ordering::Relaxed);
     TAB_LIMIT.store(s.tab_limit.clamp(1, 100), Ordering::Relaxed);
     DB_PAGE_SIZE.store(s.db_page_size.clamp(MIN_DB_PAGE_SIZE, MAX_DB_PAGE_SIZE), Ordering::Relaxed);
@@ -379,6 +387,7 @@ fn to_json(s: &Settings) -> serde_json::Value {
         "biome_everywhere": s.biome_everywhere,
         "spell_check": s.spell_check,
         "python_plots": s.python_plots,
+        "code_vision_usages": s.code_vision_usages,
         "soft_wrap_files": s.soft_wrap_files,
         "soft_wrap_indent": s.soft_wrap_indent,
         "soft_wrap_extra_indent": s.soft_wrap_extra_indent,
@@ -511,6 +520,11 @@ pub fn biome_everywhere() -> bool {
 /// Underline misspelled words in comments and strings.
 pub fn spell_check() -> bool {
     SPELL_CHECK.load(Ordering::Relaxed)
+}
+
+/// Code Vision: "N usages" above Python definitions.
+pub fn code_vision_usages() -> bool {
+    CODE_VISION_USAGES.load(Ordering::Relaxed)
 }
 
 pub fn inlay_hints() -> bool {

@@ -285,8 +285,8 @@ impl Workspace {
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| this.focus_pane(second, window, cx)))
-            .when(!tabs.is_empty(), |d| d.child(self.render_tabs(tabs, active, focused, second, cx)))
-            .when(crate::theme::islands(), |d| d.children(self.render_crumbs(tabs, active, cx)))
+            .when(!tabs.is_empty() && !self.zen_on(), |d| d.child(self.render_tabs(tabs, active, focused, second, cx)))
+            .when(crate::theme::islands() && !self.zen_on(), |d| d.children(self.render_crumbs(tabs, active, cx)))
             .child(div().flex_1().min_h_0().font_family(mono_font()).child(self.pane_content(tabs, active, cx)))
             .into_any_element()
     }
