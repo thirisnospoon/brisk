@@ -412,6 +412,67 @@ fn partial_commit_by_hunks() {
 }
 
 #[test]
+fn partial_commit_by_lines_new_deleted_binary_amend() {
+    use std::collections::HashSet;
+    let (d, repo) = temp_repo("partial-lines");
+    fs::write(d.join("m.py"), "a\nb\nc\n").unwrap();
+    fs::write(d.join("gone.py"), "g1\ng2\n").unwrap();
+    fs::write(d.join("img.bin"), b"\x89PNG\0\x01").unwrap();
+    let all = vec!["m.py".to_string(), "gone.py".to_string(), "img.bin".to_string()];
+    repo.commit("first", &all, false, &all).unwrap();
+    // m.py: b -> B plus an added X; only B goes in.
+    fs::write(d.join("m.py"), "a\nB\nX\nc\n").unwrap();
+    let mk = hunk_key(&(1..2), ["B", "X"]);
+    let m_ex = HashSet::from([line_key(&mk, false, 1)]);
+    // new.py (untracked): only its first line goes in.
+    fs::write(d.join("new.py"), "n1\nn2\n").unwrap();
+    let nk = hunk_key(&(0..0), ["n1", "n2"]);
+    let n_ex = HashSet::from([line_key(&nk, false, 1)]);
+    // gone.py deleted, but its second line is kept.
+    fs::remove_file(d.join("gone.py")).unwrap();
+    let gk = hunk_key(&(0..2), std::iter::empty::<&str>());
+    let g_ex = HashSet::from([line_key(&gk, true, 1)]);
+    // img.bin: binary, a stale key is ignored and it goes whole.
+    fs::write(d.join("img.bin"), b"\x89PNG\0\x02").unwrap();
+    let partial = vec![
+        ("m.py".to_string(), m_ex),
+        ("new.py".to_string(), n_ex),
+        ("gone.py".to_string(), g_ex),
+        ("img.bin".to_string(), HashSet::from(["0:1:0".to_string()])),
+    ];
+    repo.commit_partial("second", &[], &partial, false).unwrap();
+    assert_eq!(repo.file_at("HEAD", "m.py").unwrap().as_deref(), Some("a\nB\nc\n"));
+    assert_eq!(repo.file_at("HEAD", "new.py").unwrap().as_deref(), Some("n1\n"));
+    assert_eq!(repo.file_at("HEAD", "gone.py").unwrap().as_deref(), Some("g2\n"));
+    let img = git_cmd().arg("-C").arg(&d).args(["show", "HEAD:img.bin"]).output().unwrap().stdout;
+    assert_eq!(img, b"\x89PNG\0\x02");
+    // The working tree is untouched; what was left out is still a local change.
+    assert_eq!(fs::read_to_string(d.join("m.py")).unwrap(), "a\nB\nX\nc\n");
+    assert_eq!(fs::read_to_string(d.join("new.py")).unwrap(), "n1\nn2\n");
+    let st = repo.status().unwrap();
+    let mut got: Vec<(String, FileStatus)> = st.changes.iter().map(|c| (c.path.clone(), c.status)).collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(got, vec![("gone.py".into(), FileStatus::Deleted), ("m.py".into(), FileStatus::Modified), ("new.py".into(), FileStatus::Modified)]);
+
+    // Amend with a line subset: X goes into the amended commit, which keeps its parent.
+    let parent = repo.git(&["rev-parse", "HEAD^"]).unwrap();
+    let mk = hunk_key(&(2..2), ["X"]);
+    assert!(valid_keys("a\nB\nc\n", "a\nB\nX\nc\n").contains(&mk));
+    repo.commit_partial("second, amended", &["new.py".to_string()], &[("m.py".to_string(), HashSet::new())], true).unwrap();
+    assert_eq!(repo.git(&["rev-parse", "HEAD^"]).unwrap(), parent);
+    assert_eq!(repo.file_at("HEAD", "m.py").unwrap().as_deref(), Some("a\nB\nX\nc\n"));
+    assert_eq!(repo.file_at("HEAD", "new.py").unwrap().as_deref(), Some("n1\nn2\n"));
+    assert_eq!(repo.commit_message("HEAD").unwrap().trim(), "second, amended");
+
+    // A key that no longer names a change refuses the commit instead of committing all of it.
+    fs::write(d.join("m.py"), "a\nB\nX\nc\nY\n").unwrap();
+    let err = repo.commit_partial("third", &[], &[("m.py".to_string(), HashSet::from([mk]))], false).unwrap_err();
+    assert!(err.0.contains("changed after"), "{err:?}");
+    assert!(!d.join(".git").join("brisk-partial-index").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn log_actions() {
     let (d, repo) = temp_repo("logops");
     fs::write(d.join("f.py"), "a\n").unwrap();

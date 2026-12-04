@@ -249,7 +249,7 @@ impl Workspace {
     /// The ruff to run. The lookup stats a few files per known interpreter and every `PATH`
     /// entry, and lint asks for it on each pause in typing, so the answer is kept for a few
     /// seconds per set of interpreters (a `pip install ruff` is still picked up soon).
-    fn ruff(&self, cx: &gpui::App) -> Option<PathBuf> {
+    pub(super) fn ruff(&self, cx: &gpui::App) -> Option<PathBuf> {
         type Key = (PathBuf, Option<PathBuf>, usize, Option<usize>);
         thread_local! {
             static CACHE: std::cell::RefCell<Option<(Key, std::time::Instant, Option<PathBuf>)>> = const { std::cell::RefCell::new(None) };
@@ -1366,30 +1366,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let changed = task.await;
             let _ = this.update(cx, |this, cx| {
-                let mut on_disk = Vec::new();
-                let mut n = 0;
-                for (f, before, out, open) in changed {
-                    let ed = this.editors().find(|e| e.read(cx).path.as_deref() == Some(f.as_path())).cloned();
-                    // Skip a file that changed meanwhile.
-                    let now = match &ed {
-                        Some(e) if open => e.read(cx).text_string(),
-                        None if !open => std::fs::read_to_string(&f).unwrap_or_default(),
-                        _ => continue,
-                    };
-                    if now != before {
-                        continue;
-                    }
-                    brisk_history::record(&f, &before.replace("\r\n", "\n"), brisk_history::Label::BeforeReformat);
-                    match ed {
-                        Some(e) => e.update(cx, |e, cx| e.replace_all_text(&out, cx)),
-                        None if std::fs::write(&f, &out).is_ok() => on_disk.push(f),
-                        None => continue,
-                    }
-                    n += 1;
-                }
-                if let (Some(ty), false) = (this.lsp.ty(), on_disk.is_empty()) {
-                    ty.files_changed(&on_disk);
-                }
+                let n = this.apply_ruff_outputs(changed, cx);
                 let msg = match (reformat, n) {
                     (_, 0) if reformat => format!("No changes: {total} file(s) already formatted"),
                     (_, 0) => format!("Imports are already optimized in {total} file(s)"),
@@ -1404,6 +1381,37 @@ impl Workspace {
         })
         .detach();
         true
+    }
+
+    /// ruff's outputs as (file, text it read, its output, the text came from an open editor)
+    /// into the files: open ones in their editors (one undo step each), the rest on disk. A
+    /// file that changed since ruff read it is skipped. Returns how many files changed.
+    pub(super) fn apply_ruff_outputs(&mut self, changed: Vec<(PathBuf, String, String, bool)>, cx: &mut Context<Self>) -> usize {
+        let mut on_disk = Vec::new();
+        let mut n = 0;
+        for (f, before, out, open) in changed {
+            let ed = self.editors().find(|e| e.read(cx).path.as_deref() == Some(f.as_path())).cloned();
+            // Skip a file that changed meanwhile.
+            let now = match &ed {
+                Some(e) if open => e.read(cx).text_string(),
+                None if !open => std::fs::read_to_string(&f).unwrap_or_default(),
+                _ => continue,
+            };
+            if now != before {
+                continue;
+            }
+            brisk_history::record(&f, &before.replace("\r\n", "\n"), brisk_history::Label::BeforeReformat);
+            match ed {
+                Some(e) => e.update(cx, |e, cx| e.replace_all_text(&out, cx)),
+                None if crate::editor::write_atomic(&f, out.as_bytes()).is_ok() => on_disk.push(f),
+                None => continue,
+            }
+            n += 1;
+        }
+        if let (Some(ty), false) = (self.lsp.ty(), on_disk.is_empty()) {
+            ty.files_changed(&on_disk);
+        }
+        n
     }
 
     pub(super) fn format_action(&mut self, action: brisk_keymap::Action, window: &mut Window, cx: &mut Context<Self>) {

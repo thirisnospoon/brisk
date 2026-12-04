@@ -248,18 +248,32 @@ struct Live {
     _sub: Subscription,
 }
 
-/// The "include into commit" checkbox of a change block (the Commit window's look).
-fn hunk_checkbox(on: bool) -> gpui::Div {
+/// The "include into commit" checkbox of a change block or of one of its lines (the Commit
+/// window's look): `Some(true)` checked, `Some(false)` unchecked, `None` partly.
+fn hunk_checkbox(on: Option<bool>, size: f32) -> gpui::Div {
+    let filled = on != Some(false);
     div()
-        .size(ui_px(14.))
+        .size(ui_px(size))
         .rounded(px(3.))
         .border_1()
-        .border_color(if on { Theme::accent() } else { Theme::text_dim() })
-        .bg(if on { Theme::accent() } else { Theme::editor_bg() })
+        .border_color(if filled { Theme::accent() } else { Theme::text_dim() })
+        .bg(if filled { Theme::accent() } else { Theme::editor_bg() })
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.child(crate::icons::ui_icon("check-bold", 10., gpui::white())))
+        .when(on == Some(true), |d| d.child(crate::icons::ui_icon("check-bold", size - 4., gpui::white())))
+        .when(on.is_none(), |d| d.child(crate::icons::ui_icon("minus", size - 4., gpui::white())))
+}
+
+/// Sizes in the strip between the panes when it has commit checkboxes: a line's box, a
+/// block's box, and the strip's width (line boxes left and right, the block's in the middle).
+fn strip_sizes(checks: bool) -> (f32, f32, f32) {
+    let (line, block) = (12., 14.);
+    if !checks {
+        return (line, block, 28.);
+    }
+    let s = ui_scale();
+    (line, block, 8. + (2. * line + block) * s)
 }
 
 /// A change block's "include into commit" checkbox was clicked.
@@ -285,6 +299,8 @@ pub struct DiffView {
     /// Hunks left out of the commit (shared with the Commit window): a live diff of a
     /// modified file has a checkbox on each change block.
     hunks: Option<Rc<RefCell<HashSet<String>>>>,
+    /// The pointer is over the strip between the panes: every line of a block shows its box.
+    strip_hover: bool,
     /// Folds the user opened (their first base row).
     expanded: HashSet<usize>,
     disp: Vec<Disp>,
@@ -338,6 +354,7 @@ impl DiffView {
             lang,
             live: None,
             hunks: None,
+            strip_hover: false,
             expanded: HashSet::new(),
             disp: Vec::new(),
             blocks: Vec::new(),
@@ -388,31 +405,70 @@ impl DiffView {
         v
     }
 
-    pub fn set_hunks(&mut self, hunks: Rc<RefCell<HashSet<String>>>) {
+    pub fn set_hunks(&mut self, hunks: Rc<RefCell<HashSet<String>>>, cx: &mut Context<Self>) {
         self.hunks = Some(hunks);
+        self.prune_hunks(cx);
     }
 
-    /// The commit key of each change block of a live diff (`brisk_git::hunk_key`).
-    pub fn hunk_keys(&self, cx: &App) -> Vec<String> {
+    /// Each change block of a live diff: its commit key (`brisk_git::hunk_key`) and its base
+    /// and current line counts.
+    pub fn hunk_infos(&self, cx: &App) -> Vec<(String, usize, usize)> {
         let Some(live) = self.live.as_ref() else { return Vec::new() };
         let e = live.editor.read(cx);
         live.blocks
             .iter()
-            .map(|b| brisk_git::hunk_key(&(b.l0..b.l1), (b.r0..b.r1).map(|r| e.buffer.line(r)).collect::<Vec<_>>().iter().map(String::as_str)))
+            .map(|b| {
+                let lines: Vec<String> = (b.r0..b.r1).map(|r| e.buffer.line(r)).collect();
+                (brisk_git::hunk_key(&(b.l0..b.l1), lines.iter().map(String::as_str)), b.l1 - b.l0, b.r1 - b.r0)
+            })
             .collect()
     }
 
-    /// Include block `i` into the commit, or leave it out.
+    /// The commit key of each change block of a live diff.
+    pub fn hunk_keys(&self, cx: &App) -> Vec<String> {
+        self.hunk_infos(cx).into_iter().map(|h| h.0).collect()
+    }
+
+    /// Include block `i` into the commit, or leave it out (a partly included block becomes
+    /// whole, as the Commit window's file checkbox does).
     pub fn toggle_hunk(&mut self, i: usize, cx: &mut Context<Self>) {
-        let (Some(h), Some(key)) = (self.hunks.clone(), self.hunk_keys(cx).into_iter().nth(i)) else { return };
+        let (Some(h), Some((key, o, n))) = (self.hunks.clone(), self.hunk_infos(cx).into_iter().nth(i)) else { return };
         {
             let mut h = h.borrow_mut();
-            if !h.remove(&key) {
-                h.insert(key);
-            }
+            let on = brisk_git::hunk_state(&h, &key, o, n) == Some(true);
+            brisk_git::set_hunk(&mut h, &key, o, n, !on);
         }
         cx.emit(HunksChanged);
         cx.notify();
+    }
+
+    /// Include line `j` of block `i` into the commit, or leave it out: a base line (`old`, its
+    /// removal) or a current one (its addition).
+    pub fn toggle_line(&mut self, i: usize, old: bool, j: usize, cx: &mut Context<Self>) {
+        let (Some(h), Some((key, o, n))) = (self.hunks.clone(), self.hunk_infos(cx).into_iter().nth(i)) else { return };
+        brisk_git::toggle_line(&mut h.borrow_mut(), &key, o, n, old, j);
+        cx.emit(HunksChanged);
+        cx.notify();
+    }
+
+    /// Forget choices whose change is gone (edited, or rolled back): a key of a block that no
+    /// longer exists would otherwise keep the file partial.
+    fn prune_hunks(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = self.hunks.clone() else { return };
+        if h.borrow().is_empty() {
+            return;
+        }
+        let mut valid = HashSet::new();
+        for (key, o, n) in self.hunk_infos(cx) {
+            valid.extend((0..o).map(|j| brisk_git::line_key(&key, true, j)));
+            valid.extend((0..n).map(|j| brisk_git::line_key(&key, false, j)));
+            valid.insert(key);
+        }
+        let before = h.borrow().len();
+        h.borrow_mut().retain(|k| valid.contains(k));
+        if h.borrow().len() != before {
+            cx.emit(HunksChanged);
+        }
     }
 
     /// The right side's editor in a live diff (keyboard actions go to it).
@@ -439,6 +495,7 @@ impl DiffView {
             self.right = Side::new(&text, if self.prefs.unified { self.lang } else { None });
             self.index_live();
             self.rebuild();
+            self.prune_hunks(cx);
         }
         cx.notify();
     }
@@ -683,39 +740,71 @@ impl DiffView {
         live.left_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(-left_y)));
         let blocks = live.blocks.clone();
         let left_scroll = live.left_scroll.clone();
-        // Per block: left out of the commit (None: the diff has no checkboxes).
-        let keys = if self.hunks.is_some() { self.hunk_keys(cx) } else { Vec::new() };
-        let out: Vec<Option<bool>> = match &self.hunks {
-            Some(h) => keys.iter().map(|k| Some(h.borrow().contains(k))).collect(),
-            None => vec![None; blocks.len()],
-        };
-        // Only the blocks near the screen get an element (a long file can have thousands).
+        // Per block: its commit key and line counts (empty: the diff has no checkboxes).
+        let infos = if self.hunks.is_some() { self.hunk_infos(cx) } else { Vec::new() };
+        let excluded = self.hunks.as_ref().map(|h| h.borrow().clone()).unwrap_or_default();
+        // Per block: wholly left out of the commit (the connector is paler then).
+        let out: Vec<bool> = infos.iter().map(|(k, o, n)| brisk_git::hunk_state(&excluded, k, *o, *n) == Some(false)).collect();
+        let (line_box, block_box, strip_w) = strip_sizes(!infos.is_empty());
+        let s = ui_scale();
+        // Only the blocks near the screen get elements (a long file can have thousands).
         let strip_h = 4000.;
-        let checks: Vec<gpui::AnyElement> = blocks
-            .iter()
-            .enumerate()
-            .filter_map(|(i, b)| {
-                let excluded = out.get(i).copied().flatten()?;
-                let y = b.r0 as f32 * lh - right_y + if b.r0 == b.r1 { -lh / 2. } else { 0. };
-                (y > -lh && y < strip_h).then(|| {
+        let mut checks: Vec<gpui::AnyElement> = Vec::new();
+        for (i, (b, (key, o, n))) in blocks.iter().zip(&infos).enumerate() {
+            let y = b.r0 as f32 * lh - right_y + if b.r0 == b.r1 { -lh / 2. } else { 0. };
+            let ly = b.l0 as f32 * lh - left_y;
+            if y.max(ly) + (b.l1 - b.l0).max(b.r1 - b.r0) as f32 * lh < -lh || y.min(ly) > strip_h {
+                continue;
+            }
+            let state = brisk_git::hunk_state(&excluded, key, *o, *n);
+            checks.push(
+                div()
+                    .id(("hunk-chk", i))
+                    .absolute()
+                    .left(px((strip_w - block_box * s) / 2.))
+                    .top(px(y + (lh - block_box * s) / 2.))
+                    .cursor_pointer()
+                    .child(hunk_checkbox(state, block_box))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_hunk(i, cx);
+                        }),
+                    )
+                    .into_any_element(),
+            );
+            // A line's own box: shown while the pointer is over the strip, or always once the
+            // block is partly chosen. A one-line change has just the block's box.
+            if o + n < 2 || !(self.strip_hover || state.is_none()) {
+                continue;
+            }
+            let lines = (0..*o).map(|j| (true, j, (b.l0 + j) as f32 * lh - left_y)).chain((0..*n).map(|j| (false, j, (b.r0 + j) as f32 * lh - right_y)));
+            for (old, j, ly) in lines {
+                if ly < -lh || ly > strip_h {
+                    continue;
+                }
+                let on = !brisk_git::line_excluded(&excluded, key, old, j);
+                let x = if old { 2. } else { strip_w - 2. - line_box * s };
+                checks.push(
                     div()
-                        .id(("hunk-chk", i))
+                        .id((if old { "line-chk-old" } else { "line-chk-new" }, i * 100_000 + j))
                         .absolute()
-                        .left(px((28. - 14. * ui_scale()) / 2.))
-                        .top(px(y + (lh - 14. * ui_scale()) / 2.))
+                        .left(px(x))
+                        .top(px(ly + (lh - line_box * s) / 2.))
                         .cursor_pointer()
-                        .child(hunk_checkbox(!excluded))
+                        .child(hunk_checkbox(Some(on), line_box))
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.toggle_hunk(i, cx);
+                                this.toggle_line(i, old, j, cx);
                             }),
                         )
-                        .into_any_element()
-                })
-            })
-            .collect();
+                        .into_any_element(),
+                );
+            }
+        }
         // The changed words of the right lines on screen (and a screen's worth around them).
         let top = (right_y / lh) as usize;
         let rows: Vec<usize> = live.right_row.iter().copied().skip(top.saturating_sub(50)).take(250).collect();
@@ -761,11 +850,18 @@ impl DiffView {
             )
             .child(
                 div()
+                    .id("diff-strip")
                     .relative()
-                    .w(px(28.))
+                    .w(px(strip_w))
                     .h_full()
                     .flex_shrink_0()
                     .overflow_hidden()
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if this.strip_hover != *hovered {
+                            this.strip_hover = *hovered;
+                            cx.notify();
+                        }
+                    }))
                     .child(
                         canvas(
                             |_, _, _| (),
@@ -790,7 +886,7 @@ impl DiffView {
                                         Theme::diff_modified_bg()
                                     };
                                     // A block left out of the commit: a paler connector.
-                                    let color = if out.get(n).copied().flatten() == Some(true) { color.opacity(0.4) } else { color };
+                                    let color = if out.get(n).copied() == Some(true) { color.opacity(0.4) } else { color };
                                     // An empty side gets a 2 px band, so a pure insertion still shows.
                                     let (ly1, ry1) = (ly1.max(ly0 + 2.), ry1.max(ry0 + 2.));
                                     let mut pb = gpui::PathBuilder::fill();
