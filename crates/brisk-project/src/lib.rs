@@ -5,10 +5,12 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::path::{Path, PathBuf};
 
+mod commit_checks;
 pub mod editorconfig;
 pub mod folders;
 pub mod jsmod;
 mod structure;
+pub use commit_checks::CommitChecks;
 pub use structure::{rel_path, Mark, Structure};
 
 /// Names hidden from the tree (PyCharm's default "Ignored files and folders", plus the IDE

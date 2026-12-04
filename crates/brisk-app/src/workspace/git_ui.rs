@@ -35,6 +35,16 @@ pub enum Pending {
     Reset(String, brisk_git::ResetMode),
 }
 
+/// A commit as the Commit window asked for it: the message, the checked files, the partial
+/// ones with what they leave out, Amend, and whether Push follows.
+pub struct CommitRequest {
+    pub msg: String,
+    pub files: Vec<FileChange>,
+    pub partial: Vec<(String, HashSet<String>)>,
+    pub amend: bool,
+    pub push: bool,
+}
+
 pub struct Details {
     hash: String,
     message: String,
@@ -79,6 +89,8 @@ pub struct Git {
     /// the file's live diff, where each change block has its checkbox.
     pub(super) hunks: HashMap<String, Rc<RefCell<HashSet<String>>>>,
     commit_sel: Option<usize>,
+    /// Before Commit checks: the options and a commit waiting for them.
+    pub(super) checks: super::commit_checks_ui::Checks,
     /// Indices into `status.changes`: tracked changes first, then unversioned files (the
     /// Commit window order), and how many are tracked. Built once per status, not per frame.
     order: Vec<usize>,
@@ -136,6 +148,7 @@ impl Git {
             included_untracked: HashSet::new(),
             hunks: HashMap::new(),
             commit_sel: None,
+            checks: Default::default(),
             order: Vec::new(),
             n_tracked: 0,
             commit_scroll: UniformListScrollHandle::new(),
@@ -253,6 +266,11 @@ impl Git {
     }
 }
 
+/// Files whose changes can be committed in part: their diff is live (the file is on disk).
+fn partial_kind(s: FileStatus) -> bool {
+    matches!(s, FileStatus::Modified | FileStatus::Added | FileStatus::Untracked)
+}
+
 pub fn status_color(s: FileStatus) -> Hsla {
     match s {
         FileStatus::Modified | FileStatus::Renamed => Theme::file_modified(),
@@ -298,7 +316,7 @@ pub(crate) fn fmt_time(t: i64) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}", secs / 3600, secs % 3600 / 60)
 }
 
-fn checkbox(on: Option<bool>) -> gpui::Div {
+pub(super) fn checkbox(on: Option<bool>) -> gpui::Div {
     // Some(true) checked, Some(false) unchecked, None partial.
     let filled = on != Some(false);
     div()
@@ -882,8 +900,9 @@ impl Workspace {
         if c.status == FileStatus::Conflict {
             return self.merge_file(c.path.clone(), window, cx);
         }
-        // A modified file's change blocks get "include into commit" checkboxes.
-        let hunks = self.git_mut(cx).filter(|_| c.status == FileStatus::Modified).map(|mut g| g.hunks.entry(c.path.clone()).or_default().clone());
+        // The change blocks (and their lines) of a modified or new file get "include into
+        // commit" checkboxes.
+        let hunks = self.git_mut(cx).filter(|_| partial_kind(c.status)).map(|mut g| g.hunks.entry(c.path.clone()).or_default().clone());
         let Some(g) = self.git(cx) else { return };
         let abs = g.repo.abs(&c.path);
         let base_path = c.old_path.clone().unwrap_or_else(|| c.path.clone());
@@ -920,7 +939,7 @@ impl Workspace {
                     Some((e, owned)) => {
                         let v = cx.new(|cx| DiffView::new_live(title, Some(abs), left_label, left, "Your version".into(), e, owned, cx));
                         if let Some(h) = hunks {
-                            v.update(cx, |v, _| v.set_hunks(h));
+                            v.update(cx, |v, cx| v.set_hunks(h, cx));
                             // A checkbox click: the Commit window shows the file as partial.
                             cx.subscribe(&v, |_, _, _: &crate::diff_view::HunksChanged, cx| cx.notify()).detach();
                         }
@@ -992,13 +1011,16 @@ impl Workspace {
     }
 
     pub(super) fn do_commit(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.commit_checks_running(cx) {
+            return self.show_toast("Before Commit checks are running: wait for them or cancel them".into(), true, cx);
+        }
         let Some(g) = self.git(cx) else { return };
         let msg = g.message.read(cx).text_string();
         let files: Vec<FileChange> = g.rows().into_iter().filter(|c| g.included(c)).collect();
         let amend = g.amend;
-        // Files with hunks left out: committed as HEAD plus their included hunks.
+        // Files with changes left out: committed as HEAD plus their included changes.
         let partial: Vec<(String, HashSet<String>)> =
-            files.iter().filter(|c| c.status == FileStatus::Modified && g.partial(c)).map(|c| (c.path.clone(), g.hunks[&c.path].borrow().clone())).collect();
+            files.iter().filter(|c| partial_kind(c.status) && g.partial(c)).map(|c| (c.path.clone(), g.hunks[&c.path].borrow().clone())).collect();
         if files.is_empty() && !amend {
             return self.show_toast("No changes selected for commit".into(), true, cx);
         }
@@ -1007,7 +1029,27 @@ impl Workspace {
             window.focus(&f);
             return self.show_toast("Commit message is empty".into(), true, cx);
         }
+        let repo = g.repo.clone();
         self.save_all(cx);
+        // The commit reads the files from disk: one that could not be saved would go in
+        // without its unsaved edits.
+        let unsaved = self.editors().find_map(|e| {
+            let e = e.read(cx);
+            let rel = e.path.as_deref().and_then(|p| repo.rel(p))?;
+            (e.buffer.is_dirty() && files.iter().any(|c| c.path == rel)).then(|| e.title())
+        });
+        if let Some(title) = unsaved {
+            return self.show_toast(format!("{title} could not be saved, so nothing was committed"), true, cx);
+        }
+        let req = CommitRequest { msg, files, partial, amend, push };
+        if let Some(req) = self.start_commit_checks(req, window, cx) {
+            self.commit_now(req, cx);
+        }
+    }
+
+    /// Commit what `do_commit` collected (after the Before Commit checks, if any).
+    pub(super) fn commit_now(&mut self, req: CommitRequest, cx: &mut Context<Self>) {
+        let CommitRequest { msg, files, partial, amend, push } = req;
         let paths: Vec<String> = files.iter().flat_map(|c| std::iter::once(c.path.clone()).chain(c.old_path.clone())).collect();
         let untracked: Vec<String> = files.iter().filter(|c| c.status == FileStatus::Untracked).map(|c| c.path.clone()).collect();
         let whole: Vec<String> = paths.iter().filter(|p| !partial.iter().any(|x| &x.0 == *p)).cloned().collect();
@@ -1500,6 +1542,10 @@ impl Workspace {
                 Theme::text_muted(),
             ))
         };
+        let options_button = self.commit_options_button(cx);
+        let options = self.render_commit_options(cx);
+        let checks_bar = self.render_commit_checks_bar(cx);
+        let checks_status = self.commit_checks_status(cx);
         let shortcut = |a: Action| self.resolver.keymap().shortcut_label(a).unwrap_or_default();
         let header = crate::ui_kit::tool_header()
             .child(crate::ui_kit::tool_title("Commit"))
@@ -1565,13 +1611,20 @@ impl Workspace {
                                     .child("Amend")
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_amend(cx))),
                             )
+                            .child(options_button)
                             .child(div().flex_1())
-                            .child(div().min_w_0().overflow_hidden().one_line().text_size(ui_px(11.)).text_color(Theme::text_dim()).child(match busy {
-                                Some(b) => format!("{b}…"),
-                                None => format!("Ctrl+Enter · {}", shortcut(Action::Commit)),
-                            })),
+                            .child(div().min_w_0().overflow_hidden().one_line().text_size(ui_px(11.)).text_color(Theme::text_dim()).child(
+                                match (busy, checks_status) {
+                                    (Some(b), _) => format!("{b}…"),
+                                    (None, Some(s)) => format!("Before commit: {s}"),
+                                    (None, None) => format!("Ctrl+Enter · {}", shortcut(Action::Commit)),
+                                },
+                            )),
                     )
-                    .child(
+                    .children(options)
+                    // While the Before Commit checks run, their progress or question takes
+                    // the message box's place (the message was read when Commit was pressed).
+                    .child(checks_bar.unwrap_or_else(|| {
                         div()
                             .h(ui_px(110.))
                             .rounded(px(5.))
@@ -1580,8 +1633,9 @@ impl Workspace {
                             .bg(Theme::editor_bg())
                             .overflow_hidden()
                             .font_family(mono_font())
-                            .child(message),
-                    )
+                            .child(message)
+                            .into_any_element()
+                    }))
                     .child(
                         div()
                             .flex()

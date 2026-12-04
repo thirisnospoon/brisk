@@ -555,6 +555,16 @@ Checks the diff viewer (side by side and unified, live while the file changes) a
 
 It prints a `smoke-vcs: …` line per check, `smoke-vcs: FAIL …` for a failed one and `smoke-vcs: done` at the end, then quits (with a hold the window stays open). On a folder that is already a repository it prints why and quits without changing anything.
 
+### `BRISK_SMOKE_COMMIT=1`
+
+Folder: empty only. Creates a repository in it and commits.
+
+Checks partial commit and the Before Commit checks. A file with three changes gets its third change and one added line of its second change left out in its diff; another changed file has more, unsaved edits. With Reformat code and Analyze code on, the analysis finds the unused import and asks, and Commit Anyway commits. `git show HEAD` must hold only the chosen changes, the working tree all of them, and the unsaved file must be committed reformatted. Then Run tests with a configuration that exits with code 1 must ask before committing, and Cancel must leave `HEAD` as it was. Without ruff in the project interpreter, the analysis and reformat steps are skipped and the line says so.
+
+`BRISK_SMOKE_COMMIT_HOLD=diff` stops with the partly chosen diff and the commit options shown; `ask` stops at the analysis' question in the Commit window (needs ruff).
+
+It prints a `smoke-commit: …` line per check, `smoke-commit: FAIL …` for a failed one and `smoke-commit: done` at the end, then quits. On a folder that is already a repository it prints why and quits without changing anything.
+
 ### `BRISK_SMOKE_GITX=1`
 
 Folder: empty only. Creates a repository in it and commits.

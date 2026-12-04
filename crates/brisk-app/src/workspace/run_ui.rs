@@ -132,6 +132,7 @@ impl Workspace {
                     (None, None) => format!("'{name}' terminated"),
                 };
                 this.before_finished(name, *code, window, cx);
+                this.commit_checks_run_finished(name, *code, tests.as_ref().map(|t| (t.failed, t.summary.clone())), cx);
                 // PyCharm shows a balloon for failed tests when the Run window is hidden.
                 if let Some(t) = tests.as_ref().filter(|t| t.failed && this.bottom != Some(BottomTool::Run)) {
                     this.show_toast(t.summary.clone(), true, cx);
