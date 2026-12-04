@@ -153,6 +153,7 @@ impl Workspace {
             RunEvent::RerunRequested => this.rerun_active(window, cx),
             RunEvent::RunTests(cfg) => this.launch_context((**cfg).clone(), false, window, cx),
             RunEvent::OpenInTerminal(cmd) => this.open_in_terminal(cmd, window, cx),
+            RunEvent::AutoTestToggled(on, name) => this.auto_test_toggled(*on, name, window, cx),
         })
         .detach();
         self.runs.panel = Some(p.clone());
@@ -373,6 +374,8 @@ impl Workspace {
     pub(super) fn rerun_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((cfg, cmd, tab)) = self.runs.panel.as_ref().and_then(|p| p.read(cx).active_run()) else { return };
         self.save_all(cx);
+        // This run is the one an Auto-test timer from that save would start.
+        self.auto_test_cancel();
         if self.before_launch(&cfg, before_launch_ui::Then::Rerun(cmd.clone(), tab), window, cx) {
             return;
         }

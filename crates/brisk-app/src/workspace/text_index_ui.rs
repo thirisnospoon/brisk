@@ -146,14 +146,20 @@ impl Workspace {
 }
 
 impl Narrow {
-    /// [`brisk_search::search`] over the files of `files` that can match: the same results.
-    /// None when the query does not narrow the search.
-    pub fn search(&self, files: &FileList, opts: &Options, q: &Query, limit: usize, cancel: &AtomicBool) -> Option<Results> {
+    /// The positions in `files.files` of the files that can match `opts`; None when the
+    /// query does not narrow the search.
+    pub fn candidates(&self, files: &FileList, opts: &Options) -> Option<Vec<usize>> {
         let plan = brisk_index::plan(opts);
         let idx = &self.idx;
         let cand = idx.candidates(&plan, |f| self.dirty.contains(idx.path(f)))?;
         let cand: HashSet<&str> = cand.into_iter().map(|f| idx.path(f)).collect();
-        let pos: Vec<usize> = (0..files.files.len()).filter(|&i| cand.contains(files.files[i].as_str())).collect();
+        Some((0..files.files.len()).filter(|&i| cand.contains(files.files[i].as_str())).collect())
+    }
+
+    /// [`brisk_search::search`] over the files of `files` that can match: the same results.
+    /// None when the query does not narrow the search.
+    pub fn search(&self, files: &FileList, opts: &Options, q: &Query, limit: usize, cancel: &AtomicBool) -> Option<Results> {
+        let pos = self.candidates(files, opts)?;
         let sub: Vec<String> = pos.iter().map(|&i| files.files[i].clone()).collect();
         let mut r = brisk_search::search(&files.root, &sub, q, limit, cancel);
         for m in &mut r.matches {

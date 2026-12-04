@@ -60,6 +60,18 @@ pub fn effective() -> Keymap {
     user().apply(&pycharm_keymap())
 }
 
+/// `keymap.json` was replaced (Import Settings): read it again, and every window rebuilds
+/// its key resolver.
+pub fn reload() {
+    if let Ok(mut w) = USER.write() {
+        *w = None;
+    }
+    if let Ok(mut w) = LOAD_ERROR.write() {
+        *w = None;
+    }
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::SeqCst)
 }

@@ -15,7 +15,7 @@ impl Editor {
     /// The change whose gutter marker is under `p`.
     pub(super) fn vcs_marker_at(&self, p: Point<Pixels>) -> Option<usize> {
         let l = self.layout.as_ref()?;
-        if !self.show_gutter || self.vcs_base.is_none() || p.y < l.bounds.top() {
+        if !self.gutter_shown() || self.vcs_base.is_none() || p.y < l.bounds.top() {
             return None;
         }
         // The marker bar: 31 px left of the text (see the gutter paint).

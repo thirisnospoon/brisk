@@ -118,7 +118,7 @@ pub fn scope_key(scope: &[String]) -> String {
 
 impl Editor {
     pub fn run_slot(&self) -> Pixels {
-        if self.show_gutter
+        if self.gutter_shown()
             && !self.is_field
             && self.path.is_some()
             && (self.is_python()

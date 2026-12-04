@@ -11,6 +11,7 @@
 //! - [`env`]: the classes and functions of an environment's packages, one index per
 //!   site-packages folder shared by the projects that use it, rebuilt when what is installed
 //!   changes.
+//! - [`usages`]: approximate usage counts of Python definitions, for the editor's "N usages".
 //! - [`imports`]: the modules of the project and of the packages an unresolved name can be
 //!   imported from, ranked for Alt+Enter.
 //!
@@ -22,6 +23,7 @@ pub mod imports;
 mod store;
 mod symbols;
 mod trigram;
+pub mod usages;
 
 pub use symbols::{Stamp, Sym, SymKind, SymbolIndex};
 pub use trigram::{plan, Plan, TrigramIndex};

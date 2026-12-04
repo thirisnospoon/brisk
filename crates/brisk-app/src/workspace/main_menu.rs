@@ -27,6 +27,10 @@ impl Workspace {
             Entry::Separator,
             a("Settings…", A::Settings),
             a("Keymap…", A::Keymap),
+            Entry::Submenu {
+                label: "Manage IDE Settings".into(),
+                entries: vec![a("Export Settings…", A::ExportSettings), a("Import Settings…", A::ImportSettings)],
+            },
             Entry::Separator,
             a("Save All", A::SaveAll),
             a("Reload All from Disk", A::ReloadFromDisk),
@@ -67,6 +71,14 @@ impl Workspace {
                 // View › Active Editor, as in PyCharm (Show Whitespaces, Soft-Wrap).
                 let mut v = group(&["View"], false);
                 v.push(sub("Active Editor", group(&["Active Editor"], true)));
+                // Appearance: the labels say whether the mode is on (Enter / Exit).
+                v.push(sub(
+                    "Appearance",
+                    vec![
+                        a(&self.zen_label(super::zen_ui::Mode::DistractionFree), A::ToggleDistractionFreeMode),
+                        a(&self.zen_label(super::zen_ui::Mode::Zen), A::ToggleZenMode),
+                    ],
+                ));
                 v.push(Entry::Separator);
                 v.extend(group(&["Tool Windows"], false));
                 v

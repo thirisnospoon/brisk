@@ -615,7 +615,9 @@ impl Workspace {
             | E::ShowCommit(_)
             | E::ShowVcsDiff
             | E::RunMark(..)
-            | E::SetNextStatement(_) => {}
+            | E::SetNextStatement(_)
+            | E::UsagesWanted
+            | E::ShowUsagesAtCaret => {}
         }
     }
 

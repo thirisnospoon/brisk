@@ -52,6 +52,8 @@ struct RunTab {
     ended: Option<std::time::Instant>,
     /// Pin Tab: a new run of the configuration opens its own tab instead of replacing this one.
     pinned: bool,
+    /// Toggle Auto-test: a save in the project runs it again (workspace/auto_test_ui.rs).
+    auto_test: bool,
     /// The user stopped it (■ / Ctrl+F2 / Services): on Windows a killed process exits with
     /// code 1, so the exit code alone cannot tell.
     stopped: bool,
@@ -90,6 +92,8 @@ pub enum RunEvent {
         code: Option<i32>,
         tests: Option<TestsOutcome>,
     },
+    /// Toggle Auto-test was clicked: (on now, the tab's name).
+    AutoTestToggled(bool, String),
     /// The Rerun button: the workspace saves files first, then calls [`TerminalPanel::rerun`].
     RerunRequested,
     /// "Open in Terminal": run this command in the project terminal.
@@ -453,6 +457,7 @@ sys.exit(r)";
                 started: std::time::Instant::now(),
                 ended: None,
                 pinned: false,
+                auto_test: false,
                 stopped: false,
                 follower,
             }),
@@ -463,10 +468,11 @@ sys.exit(r)";
         if let Some(i) = reuse {
             // PyCharm reuses the configuration's tab (stopping a run still in progress).
             self.tabs[i].session.kill();
-            let pinned = self.tabs[i].run.as_ref().is_some_and(|r| r.pinned);
+            let (pinned, auto_test) = self.tabs[i].run.as_ref().map_or((false, false), |r| (r.pinned, r.auto_test));
             self.tabs[i] = tab;
             if let Some(r) = self.tabs[i].run.as_mut() {
                 r.pinned = pinned;
+                r.auto_test = auto_test;
             }
             self.active = i;
         } else {
@@ -552,6 +558,26 @@ sys.exit(r)";
             }
             None => false,
         }
+    }
+
+    /// Toggle Auto-test on the active Run tab: (on now, the tab's name).
+    pub fn toggle_auto_test(&mut self) -> (bool, String) {
+        match self.tabs.get_mut(self.active).and_then(|t| t.run.as_mut()) {
+            Some(r) => {
+                r.auto_test = !r.auto_test;
+                (r.auto_test, r.name.clone())
+            }
+            None => (false, String::new()),
+        }
+    }
+
+    /// The Run tabs with Auto-test on, as (configuration, command, tab id) for a rerun.
+    pub fn auto_test_runs(&self) -> Vec<(brisk_run::RunConfig, brisk_run::Command, u64)> {
+        self.tabs.iter().filter_map(|t| t.run.as_ref().filter(|r| r.auto_test).map(|r| (r.cfg.clone(), r.cmd.clone(), t.id))).collect()
+    }
+
+    fn active_auto_test(&self) -> Option<bool> {
+        self.tabs.get(self.active).and_then(|t| t.run.as_ref()).filter(|r| r.cfg.kind.is_tests()).map(|r| r.auto_test)
     }
 
     fn active_pinned(&self) -> bool {
@@ -1211,6 +1237,15 @@ impl TerminalPanel {
                         .tooltip(tip("Rerun Failed Tests"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(RunEvent::RerunFailedRequested))),
                 )
+            })
+            .when_some(self.active_auto_test(), |d, on| {
+                d.child(toggle("run-auto-test", "auto-test", on).tooltip(tip("Toggle Auto-test: saving a file runs the tests again")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        let (on, name) = this.toggle_auto_test();
+                        cx.emit(RunEvent::AutoTestToggled(on, name));
+                        cx.notify();
+                    },
+                )))
             })
             .child(button("run-stop", "stop", if running { Theme::error() } else { Theme::text_dim().opacity(0.5) }).tooltip(tip("Stop  Ctrl+F2")).on_click(
                 cx.listener(|this, _, _, cx| {

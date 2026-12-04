@@ -117,6 +117,8 @@ impl Editor {
             self.folds.hidden.iter().fold(self.folds.hidden.len() as u64, |h, &(a, z)| h.wrapping_mul(31).wrapping_add((a as u64) << 20 ^ z as u64));
         let indent_on = brisk_settings::soft_wrap_indent();
         let extra = brisk_settings::soft_wrap_extra_indent();
+        // Code Vision labels take a row above their lines.
+        let folds = folds ^ self.vision_key().rotate_left(17);
         let key = (self.buffer.version(), self.wrap.cols, folds, indent_on, extra);
         if self.wrap.key == Some(key) {
             return;
@@ -140,7 +142,12 @@ impl Editor {
         let mut first_row = Vec::with_capacity(n + 1);
         let mut row = 0usize;
         let mut hidden = self.folds.hidden.iter().peekable();
+        let vision: Vec<usize> = self.vision_shown().to_vec();
+        let mut labels = vision.iter().peekable();
         for (l, line) in text.split('\n').enumerate() {
+            if labels.next_if(|&&v| v == l).is_some() {
+                row += 1;
+            }
             first_row.push(row);
             while hidden.peek().is_some_and(|&&(_, z)| z < l) {
                 hidden.next();
@@ -207,6 +214,10 @@ impl Editor {
     pub(super) fn wrap_line_of_row(&self, row: usize) -> usize {
         let n = self.buffer.len_lines();
         let i = self.wrap.first_row[..n].partition_point(|&r| r <= row);
+        // A Code Vision label's row belongs to the line under it.
+        if i < n && self.wrap.first_row[i] == row + 1 && self.has_vision_row(i) {
+            return i;
+        }
         i.saturating_sub(1).min(n.saturating_sub(1))
     }
 

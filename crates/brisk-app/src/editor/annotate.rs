@@ -88,7 +88,7 @@ impl Editor {
 
     /// Width the annotation column adds to the gutter.
     pub(super) fn annotation_width(&self, char_w: Pixels) -> Pixels {
-        if self.annotation.is_some() && self.show_gutter {
+        if self.annotation.is_some() && self.gutter_shown() {
             char_w * LABEL_CHARS as f32 + px(12.)
         } else {
             px(0.)
