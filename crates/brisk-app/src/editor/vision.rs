@@ -45,6 +45,9 @@ pub struct VisionRequest {
     pub path: std::path::PathBuf,
 }
 
+/// Where each label was painted: (line, bounds), for clicks.
+pub(super) type Painted = Rc<RefCell<Vec<(usize, Bounds<Pixels>)>>>;
+
 #[derive(Default)]
 pub(super) struct Vision {
     /// The outline `defs` was built from.
@@ -71,7 +74,7 @@ pub(super) struct Vision {
     /// The label under the mouse (its line).
     pub(super) hover: Option<usize>,
     /// Where each label was painted: (line, bounds), for clicks.
-    pub(super) painted: Rc<RefCell<Vec<(usize, Bounds<Pixels>)>>>,
+    pub(super) painted: Painted,
 }
 
 /// The labelled definitions of an outline: module-level classes and functions and the methods
@@ -104,6 +107,11 @@ fn defs_of(outline: &[OutlineItem], line_text: impl Fn(usize) -> String, n_lines
             let trimmed = t.trim_start();
             let ind = t.len() - trimmed.len();
             if trimmed.starts_with('@') {
+                // A decorator of this definition sits at its indent; one deeper or
+                // shallower belongs to something else.
+                if ind != indent {
+                    break;
+                }
                 line = l;
             } else if trimmed.is_empty() || trimmed.starts_with('#') || ind <= indent && !trimmed.starts_with(')') {
                 break;

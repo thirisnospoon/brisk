@@ -632,6 +632,7 @@ mod tests {
             biome_everywhere: true,
             spell_check: false,
             python_plots: false,
+            code_vision_usages: false,
         }
     }
 
@@ -680,6 +681,7 @@ mod tests {
             "biome_everywhere": false,
             "spell_check": true,
             "python_plots": true,
+            "code_vision_usages": true,
             "soft_wrap_files": "*.md; *.txt; *.rst; *.adoc",
             "soft_wrap_indent": true,
             "soft_wrap_extra_indent": 0,

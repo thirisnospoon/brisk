@@ -44,8 +44,14 @@ impl Workspace {
         let root = self.root.clone();
         let readme = root.join("README.md");
         // A long last paragraph, so the preview can scroll a heading to its top.
-        let _ = std::fs::write(&readme, format!("{README}{}
-", "Usage notes go on for a while here. ".repeat(400)));
+        let _ = std::fs::write(
+            &readme,
+            format!(
+                "{README}{}
+",
+                "Usage notes go on for a while here. ".repeat(400)
+            ),
+        );
         let _ = std::fs::write(root.join("notes.md"), "# Notes\n");
         self.open_file(&readme, window, cx);
         cx.spawn_in(window, async move |this, cx| {
