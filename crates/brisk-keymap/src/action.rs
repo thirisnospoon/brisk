@@ -197,6 +197,7 @@ actions! {
     OpenFile => "Open File...", "File";
     MainMenu => "Main Menu", "View";
     NewProject => "New Project...", "File";
+    GetFromVcs => "Get from Version Control…", "File";
     RecentProjects => "Recent Projects", "File";
     NewElement => "New...", "File";
     CopyElement => "Copy...", "File";
@@ -282,6 +283,9 @@ actions! {
     PutLabel => "Local History: Put Label…", "Git";
     ViewPullRequests => "View Pull Requests", "Git";
     CreatePullRequest => "Create Pull Request…", "Git";
+    ContinueRebase => "Continue Rebase", "Git";
+    AbortRebase => "Abort Rebase", "Git";
+    SkipRebaseCommit => "Skip Commit", "Git";
     NewScratchFile => "Scratch File", "File";
 
     // Database

@@ -324,6 +324,11 @@ fn checkbox(on: Option<bool>) -> gpui::Div {
 impl Workspace {
     pub(super) fn branch_label(&self, cx: &App) -> String {
         match self.git(cx) {
+            Some(g) if g.status.rebase.is_some() => {
+                let r = g.status.rebase.as_ref().expect("checked");
+                let step = if r.total > 0 { format!(" {}/{}", r.step, r.total) } else { String::new() };
+                format!("Rebasing {}{step}", r.branch.as_deref().unwrap_or("HEAD"))
+            }
             Some(g) => match (&g.status.branch, &g.status.head) {
                 (Some(b), _) => b.clone(),
                 (None, Some(h)) => format!("{} (detached)", &h[..h.len().min(8)]),
@@ -772,7 +777,10 @@ impl Workspace {
                 self.save_all(cx);
                 self.git_op("Update Project", |r| r.update_project(), |_, _| {}, cx);
             }
-            A::VcsQuickList => self.open_popup(PopupKind::VcsOperations),
+            A::VcsQuickList => {
+                self.open_popup(PopupKind::VcsOperations);
+                self.refresh_popup_in(cx);
+            }
             A::Branches => {
                 self.refresh_git(cx);
                 self.open_popup(PopupKind::Branches);
@@ -1129,36 +1137,38 @@ impl Workspace {
             }
             PopupKind::VcsOperations => {
                 use Action as A;
-                [
-                    A::Commit,
-                    A::Push,
-                    A::UpdateProject,
-                    A::Fetch,
-                    A::Branches,
-                    A::ShowDiff,
-                    A::RollbackChanges,
-                    A::Annotate,
-                    A::ShowFileHistory,
-                    A::CompareWithBranch,
-                    A::ResolveConflicts,
-                    A::StashChanges,
-                    A::UnstashChanges,
-                    A::ToggleGitWindow,
-                    A::ToggleCommitWindow,
-                ]
-                .into_iter()
-                .filter(|a| a.info().title.to_lowercase().contains(&ql))
-                .map(|a| PopupItem {
-                    label: match a {
-                        A::ToggleGitWindow => "Show Git Log".into(),
-                        A::ToggleCommitWindow => "Commit Tool Window".into(),
-                        _ => a.info().title.to_string(),
-                    },
-                    detail: String::new(),
-                    hint: self.resolver.keymap().shortcut_label(a).unwrap_or_default(),
-                    target: Target::Action(a),
-                })
-                .collect()
+                let rebasing = cx.map(|cx| self.rebase_popup_actions(cx)).unwrap_or_default();
+                rebasing
+                    .into_iter()
+                    .chain([
+                        A::Commit,
+                        A::Push,
+                        A::UpdateProject,
+                        A::Fetch,
+                        A::Branches,
+                        A::ShowDiff,
+                        A::RollbackChanges,
+                        A::Annotate,
+                        A::ShowFileHistory,
+                        A::CompareWithBranch,
+                        A::ResolveConflicts,
+                        A::StashChanges,
+                        A::UnstashChanges,
+                        A::ToggleGitWindow,
+                        A::ToggleCommitWindow,
+                    ])
+                    .filter(|a| a.info().title.to_lowercase().contains(&ql))
+                    .map(|a| PopupItem {
+                        label: match a {
+                            A::ToggleGitWindow => "Show Git Log".into(),
+                            A::ToggleCommitWindow => "Commit Tool Window".into(),
+                            _ => a.info().title.to_string(),
+                        },
+                        detail: String::new(),
+                        hint: self.resolver.keymap().shortcut_label(a).unwrap_or_default(),
+                        target: Target::Action(a),
+                    })
+                    .collect()
             }
             PopupKind::Confirm => self.popup.as_ref().map(|p| p.items.clone()).unwrap_or_default(),
             _ => Vec::new(),

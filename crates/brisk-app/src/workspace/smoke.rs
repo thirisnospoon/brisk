@@ -53,6 +53,7 @@ mod tour;
 mod ts;
 mod typing;
 mod vcs;
+mod vcs_dialogs;
 mod w7;
 mod w7_2;
 mod web;
@@ -325,6 +326,12 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.typing_smoke(window, cx));
     } else if crate::stall::frames_enabled() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.list_scroll_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_REBASE").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.rebase_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_CLONE").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.clone_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_GITX").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.gitx_smoke(window, cx));

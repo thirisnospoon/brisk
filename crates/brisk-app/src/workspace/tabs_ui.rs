@@ -265,14 +265,14 @@ impl Workspace {
         self.open_menu(pos, v, cx);
     }
 
-    fn pane_content(&self, tabs: &[Tab], active: Option<usize>) -> gpui::AnyElement {
+    fn pane_content(&self, tabs: &[Tab], active: Option<usize>, cx: &mut Context<Self>) -> gpui::AnyElement {
         match active.and_then(|i| tabs.get(i)) {
             Some(Tab::Editor(e)) => e.clone().into_any_element(),
             Some(Tab::Diff(d)) => d.clone().into_any_element(),
             Some(Tab::Grid(g)) => g.clone().into_any_element(),
             Some(Tab::Data(v)) => v.clone().into_any_element(),
             Some(Tab::Merge(m)) => m.clone().into_any_element(),
-            None => self.render_welcome().into_any_element(),
+            None => self.render_welcome(cx).into_any_element(),
         }
     }
 
@@ -287,7 +287,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| this.focus_pane(second, window, cx)))
             .when(!tabs.is_empty(), |d| d.child(self.render_tabs(tabs, active, focused, second, cx)))
             .when(crate::theme::islands(), |d| d.children(self.render_crumbs(tabs, active, cx)))
-            .child(div().flex_1().min_h_0().font_family(mono_font()).child(self.pane_content(tabs, active)))
+            .child(div().flex_1().min_h_0().font_family(mono_font()).child(self.pane_content(tabs, active, cx)))
             .into_any_element()
     }
 

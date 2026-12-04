@@ -3,6 +3,7 @@
 
 mod bookmarks_ui;
 pub(crate) mod budget_probe;
+mod clone_ui;
 mod console_ui;
 mod css_ui;
 mod db_ui;
@@ -20,6 +21,7 @@ mod git_log_filter;
 mod git_log_menu;
 mod git_merge_ui;
 mod git_push_ui;
+mod git_rebase_ui;
 mod git_stash_ui;
 mod git_ui;
 mod js_ui;
@@ -436,6 +438,10 @@ pub struct Workspace {
     /// The folder waiting for the This Window / New Window choice.
     project_pending: Option<PathBuf>,
     folder_picker: Option<folder_picker_ui::FolderPicker>,
+    /// Git log › Interactively Rebase from Here… while open.
+    rebase_dialog: Option<git_rebase_ui::RebaseDialog>,
+    /// File › Get from Version Control… while open.
+    clone_dialog: Option<clone_ui::CloneDialog>,
     /// Edit › Insert Sequence… while open.
     seq: Option<text_tools_ui::SeqDialog>,
     tree: ProjectTree,
@@ -708,6 +714,8 @@ impl Workspace {
             file_op: None,
             project_pending: None,
             folder_picker: None,
+            rebase_dialog: None,
+            clone_dialog: None,
             seq: None,
             tree,
             tree_selected: Some(0),
@@ -1225,6 +1233,10 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        if self.rebase_key(e, window, cx) || self.clone_key(e, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.update.dialog_open() {
             self.update_dialog_key(e, window, cx);
             cx.stop_propagation();
@@ -1426,6 +1438,10 @@ impl Workspace {
             return;
         }
         if self.refactor_action(action, window, cx) {
+            cx.notify();
+            return;
+        }
+        if self.vcs_dialog_action(action, window, cx) {
             cx.notify();
             return;
         }
@@ -2857,7 +2873,7 @@ impl Workspace {
             })
     }
 
-    fn render_welcome(&self) -> impl IntoElement {
+    fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // A two-column grid: labels right-aligned, shortcuts left-aligned, equal rows.
         let km = self.resolver.keymap();
         let items = [
@@ -2874,10 +2890,12 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
+            .flex_col()
+            .gap(px(14.))
             .bg(Theme::editor_bg())
             .font_family(ui_font())
             .text_size(ui_px(13.))
-            .when(crate::theme::islands(), |d| d.flex_col().gap(px(20.)).child(crate::icons::ui_icon("file-text", 40., Theme::text_dim().opacity(0.6))))
+            .when(crate::theme::islands(), |d| d.gap(px(20.)).child(crate::icons::ui_icon("file-text", 40., Theme::text_dim().opacity(0.6))))
             .child(
                 div()
                     .flex()
@@ -2897,6 +2915,20 @@ impl Workspace {
                                 .child(km.shortcut_label(*a).unwrap_or_default()),
                         )
                     }))),
+            )
+            .child(
+                div()
+                    .id("welcome-clone")
+                    .px(px(8.))
+                    .h(ui_px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .text_color(Theme::accent())
+                    .hover(|s| s.bg(Theme::hover_row()))
+                    .child("Get from Version Control…")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_clone_dialog(window, cx))),
             )
     }
 
@@ -3555,6 +3587,8 @@ impl Render for Workspace {
             .children(self.render_chooser(cx))
             .children(self.render_run_dialog(cx).map(|e| fade_in("run-dialog-in", e, Enter::Dialog)))
             .children(self.render_git_dialog(cx).map(|e| fade_in("git-dialog-in", e, Enter::Dialog)))
+            .children(self.render_rebase_dialog(cx).map(|e| fade_in("rebase-dialog-in", e, Enter::Dialog)))
+            .children(self.render_clone_dialog(window, cx).map(|e| fade_in("clone-dialog-in", e, Enter::Dialog)))
             .children(self.render_menu(viewport, cx).map(|e| fade_in("menu-in", e, Enter::Menu)))
             .children(crate::stall::frame_probe())
     }

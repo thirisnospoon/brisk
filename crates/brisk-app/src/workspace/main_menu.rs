@@ -18,6 +18,7 @@ impl Workspace {
             a("Scratch File", A::NewScratchFile),
             Entry::Separator,
             a("Open…", A::OpenProject),
+            a("Get from Version Control…", A::GetFromVcs),
             a("Open File…", A::OpenFile),
             a("Recent Projects", A::RecentProjects),
             Entry::Separator,

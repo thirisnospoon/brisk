@@ -23,6 +23,8 @@ pub(super) enum Purpose {
     Open,
     /// Create a folder for a new project and open it.
     New,
+    /// Choose the folder a clone goes into (Get from Version Control).
+    CloneDir,
 }
 
 /// Where typing goes.
@@ -214,6 +216,10 @@ impl Workspace {
                 self.picker_close(window, cx);
                 self.ask_open_where(target, cx);
             }
+            Purpose::CloneDir => {
+                self.picker_close(window, cx);
+                self.clone_dir_chosen(target, window, cx);
+            }
             Purpose::New => {
                 let name = b.name.trim().to_string();
                 if name.is_empty() {
@@ -354,7 +360,11 @@ impl Workspace {
     pub(super) fn render_folder_picker(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let b = self.folder_picker.as_ref()?;
         let new = b.purpose == Purpose::New;
-        let title = if new { "New Project" } else { "Open Folder or Project" };
+        let title = match b.purpose {
+            Purpose::New => "New Project",
+            Purpose::Open => "Open Folder or Project",
+            Purpose::CloneDir => "Directory to Clone Into",
+        };
         let visible = b.visible();
         let field = |id: &'static str, f: Field, text: &str, placeholder: &'static str, cx: &mut Context<Self>| {
             let focused = b.field == f;
@@ -480,7 +490,11 @@ impl Workspace {
             }
             (None, false) => format!("Opens {}", tail(&target.to_string_lossy(), 90)).into(),
         };
-        let ok = if new { "Create" } else { "Open" };
+        let ok = match b.purpose {
+            Purpose::New => "Create",
+            Purpose::Open => "Open",
+            Purpose::CloneDir => "Select",
+        };
         let can_up = b.dir.parent().is_some();
 
         Some(

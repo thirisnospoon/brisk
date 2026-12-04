@@ -813,6 +813,36 @@ pub struct NewPr {
     pub draft: bool,
 }
 
+/// A repository of the signed-in user, for Get from Version Control.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GhRepo {
+    /// `owner/name`.
+    pub full_name: String,
+    pub url: String,
+    pub description: String,
+}
+
+pub const REPO_LIST_FIELDS: &str = "name,owner,url,description";
+
+/// `gh repo list --json name,owner,url,description`.
+pub fn parse_repo_list(text: &str) -> Result<Vec<GhRepo>, String> {
+    let v = json(text)?;
+    let list = v.as_array().ok_or("gh returned no list")?;
+    Ok(list
+        .iter()
+        .filter_map(|r| {
+            let url = s(r, "url");
+            let name = s(r, "name");
+            if url.is_empty() || name.is_empty() {
+                return None;
+            }
+            let owner = r.get("owner").map(|o| s(o, "login")).unwrap_or_default();
+            let full_name = if owner.is_empty() { name } else { format!("{owner}/{name}") };
+            Some(GhRepo { full_name, url, description: s(r, "description") })
+        })
+        .collect())
+}
+
 /// `gh` in a repository folder.
 #[derive(Clone, Debug)]
 pub struct Gh {
@@ -934,6 +964,12 @@ impl Gh {
     pub fn default_branch(&self) -> Result<String, String> {
         let v = json(&self.run(&["repo", "view", "--json", "defaultBranchRef"])?)?;
         Ok(v.get("defaultBranchRef").map(|b| s(b, "name")).unwrap_or_default())
+    }
+
+    /// The signed-in user's repositories (fails when gh is not signed in).
+    pub fn repo_list(&self, limit: usize) -> Result<Vec<GhRepo>, String> {
+        let limit = limit.to_string();
+        parse_repo_list(&self.run(&["repo", "list", "--limit", &limit, "--json", REPO_LIST_FIELDS])?)
     }
 
     /// Creates a pull request from the current branch (which must be pushed); returns its URL.
@@ -1117,6 +1153,16 @@ mod tests {
         d.summary.state = PrState::Merged;
         assert_eq!(texts(&d), ["Merged !"]);
         assert_eq!(d.head_oid, "abc123");
+    }
+
+    #[test]
+    fn repo_list() {
+        let text = r#"[{"description":"","name":"brisk","owner":{"id":"U1","login":"me"},"url":"https://github.com/me/brisk"},
+                      {"description":"Notes","name":"notes","owner":{"login":"me"},"url":"https://github.com/me/notes"},{"name":"x"}]"#;
+        let v = parse_repo_list(text).unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0], GhRepo { full_name: "me/brisk".into(), url: "https://github.com/me/brisk".into(), description: String::new() });
+        assert_eq!(v[1].description, "Notes");
     }
 
     #[test]

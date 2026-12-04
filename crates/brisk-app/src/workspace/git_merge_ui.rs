@@ -213,8 +213,9 @@ impl Workspace {
         let Some(mut g) = self.git_mut(cx) else { return };
         if files.is_empty() {
             g.dialog = None;
+            let next = if g.status.rebase.is_some() { "Continue Rebase to go on" } else { "Commit to finish the merge" };
             drop(g);
-            self.show_toast("All conflicts are resolved. Commit to finish the merge.".into(), false, cx);
+            self.show_toast(format!("All conflicts are resolved. {next}."), false, cx);
         } else {
             let selected = match &g.dialog {
                 Some(GitDialog::Conflicts(d)) => d.selected.min(files.len() - 1),

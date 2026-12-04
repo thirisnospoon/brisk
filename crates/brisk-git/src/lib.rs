@@ -5,6 +5,7 @@
 
 mod blame;
 mod branch_ops;
+mod clone;
 pub mod commit_graph;
 mod diff;
 pub mod github;
@@ -14,10 +15,12 @@ mod log_ops;
 pub mod log_query;
 mod merge;
 mod partial;
+mod rebase;
 mod remote;
 mod stash;
 
 pub use blame::{parse_blame, BlameLine};
+pub use clone::{clone_error, clone_repo, clone_target_problem, parse_progress, repo_name, CloneProgress};
 pub use commit_graph::{CommitGraph, GraphCommit};
 pub use diff::{align, foldable, inline_diff, line_changes, line_ops, unified, AlignedRow, LineChange, LineChangeKind, RowKind, UnifiedRow};
 pub use graph::{layout, GraphRow, Segment};
@@ -25,6 +28,7 @@ pub use log_ops::ResetMode;
 pub use log_query::LogQuery;
 pub use merge::{lines_of, merge3, resolve_simple, Chunk, ConflictVersions};
 pub use partial::{compose, hunk_key, hunks};
+pub use rebase::{combined_message, rebase_todo, RebaseAction, RebaseCommit, RebaseOutcome, RebaseRange, RebaseState, RebaseStep};
 pub use remote::Outgoing;
 pub use stash::StashEntry;
 
@@ -60,6 +64,8 @@ pub struct Status {
     pub ahead: u32,
     pub behind: u32,
     pub changes: Vec<FileChange>,
+    /// A rebase stopped mid-way (conflicts, an Edit stop), read with the status.
+    pub rebase: Option<RebaseState>,
 }
 
 impl Status {
@@ -239,7 +245,9 @@ impl Repo {
 
     pub fn status(&self) -> Result<Status> {
         let out = self.git(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
-        Ok(parse_status(&out))
+        let mut st = parse_status(&out);
+        st.rebase = self.rebase_state();
+        Ok(st)
     }
 
     pub fn branches(&self) -> Result<Vec<Branch>> {

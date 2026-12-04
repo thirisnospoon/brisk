@@ -1,6 +1,6 @@
 //! Right click on a commit in the Git log: PyCharm's commit menu (lite). Copy Revision Number
 //! (Ctrl+Alt+Shift+C), Cherry-Pick, Checkout Revision, Reset Current Branch to Here…
-//! (Soft / Mixed / Hard / Keep), Revert Commit, Undo Commit.
+//! (Soft / Mixed / Hard / Keep), Revert Commit, Undo Commit, Interactively Rebase from Here….
 
 use super::git_ui::Pending;
 use super::menu_ui::{Entry, MenuFn};
@@ -14,7 +14,7 @@ impl Workspace {
         let is_head = c.refs.iter().any(|r| r == "HEAD" || r.starts_with("HEAD -> "));
         let shortcut = |s: &str| s.to_string();
         let item = |label: &str, sc: String, enabled: bool, run: MenuFn| Entry::Item { label: label.into(), shortcut: sc, enabled, run };
-        let (c1, c2, c3, c4, c5, c6) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
+        let (c1, c2, c3, c4, c5, c6, c7) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
         let entries = vec![
             item("Copy Revision Number", shortcut("Ctrl+Alt+Shift+C"), true, Rc::new(move |this, _, cx| this.copy_revision(&c1.hash, cx))),
             Entry::Separator,
@@ -33,6 +33,13 @@ impl Workspace {
             item("Reset Current Branch to Here…", String::new(), true, Rc::new(move |this, _, cx| this.open_reset(&c4, cx))),
             item("Revert Commit", String::new(), true, Rc::new(move |this, _, cx| this.revert_commit(c5.clone(), cx))),
             item("Undo Commit", String::new(), is_head && !c.parents.is_empty(), Rc::new(move |this, _, cx| this.undo_commit(c6.clone(), cx))),
+            Entry::Separator,
+            item(
+                "Interactively Rebase from Here…",
+                String::new(),
+                c.parents.len() < 2,
+                Rc::new(move |this, window, cx| this.open_rebase(c7.hash.clone(), window, cx)),
+            ),
         ];
         self.open_menu(pos, entries, cx);
     }

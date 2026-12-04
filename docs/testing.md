@@ -563,6 +563,16 @@ Checks Annotate with Git Blame, Conflicts and Merge after a conflicting `git mer
 
 `BRISK_SMOKE_GITX_HOLD=annotate|merge|stash|history|log|logmenu|push` stops at that phase.
 
+### `BRISK_SMOKE_REBASE=1`
+
+Folder: empty only. Creates a repository with four commits (`c1`..`c4`).
+
+Opens Interactively Rebase from Here… on `c2` and drives it with keys: `S` on `c3` (the message editor shows both messages, a new one is typed after `Tab`), `R` on `c4` with a new message, `Alt+↑` / `Alt+↓`, then `Ctrl+Enter`. Checks the log (`c4, reworded`, `c2 and c3`, `c1`) and that the squashed commit has both files. Then rebases from the root with `E` on `c1`: while stopped, the branch label reads "Rebasing main 1/3" and VCS Operations starts with Continue Rebase, Skip Commit and Abort Rebase; Continue Rebase finishes it. Exits with 1 on a failure. `=hold` leaves the dialog open with the squash and reword set up.
+
+### `BRISK_SMOKE_CLONE=1`
+
+Folder: empty. Makes `src repo` and a bare copy `bare repo.git` in it, opens Get from Version Control…, sets the parent directory to `clones`, types the bare repository's path as the URL, checks that Directory becomes `clones\bare repo`, clones, and checks the files and the This Window / New Window question. Cloning again into the same folder must be refused. Exits with 1 on a failure. No network: the GitHub list is not loaded under a smoke. `=hold` leaves the dialog open with the URL typed.
+
 ## Database
 
 ### `BRISK_SMOKE_DB=<sql>`
