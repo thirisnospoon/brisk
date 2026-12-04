@@ -19,6 +19,8 @@ pub enum RunTarget {
     Npm(String),
     /// `docker compose up` of a Compose file, or `docker build` of a Dockerfile.
     Docker(brisk_run::devcontainer::DockerMark),
+    /// A request of an `.http` / `.rest` file (sent by the HTTP Client).
+    Http,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +99,9 @@ fn marks_for(text: &str, test_file: bool, name: &str, js: bool) -> Vec<RunMark> 
     if js {
         return brisk_run::jstest::blocks(text).into_iter().map(|b| RunMark { line: b.line, target: RunTarget::Test(b.scope) }).collect();
     }
+    if brisk_http::is_http_path(std::path::Path::new(name)) {
+        return brisk_http::parse(text).requests.into_iter().map(|r| RunMark { line: r.line, target: RunTarget::Http }).collect();
+    }
     if is_docker_name(name) {
         return brisk_run::devcontainer::docker_marks(name, text).into_iter().map(|(line, m)| RunMark { line, target: RunTarget::Docker(m) }).collect();
     }
@@ -123,7 +128,7 @@ impl Editor {
             && self.path.is_some()
             && (self.is_python()
                 || self.is_stylesheet()
-                || matches!(self.file_name().as_str(), n if n == "package.json" || is_docker_name(n))
+                || matches!(self.file_name().as_str(), n if n == "package.json" || is_docker_name(n) || brisk_http::is_http_path(std::path::Path::new(n)))
                 || self.is_js_test())
         {
             px(SLOT)
@@ -240,7 +245,7 @@ impl Editor {
     pub fn test_status(&self, target: &RunTarget) -> Option<TestStatus> {
         match target {
             RunTarget::Test(scope) => self.test_results.get(&scope_key(scope)).copied(),
-            RunTarget::Script | RunTarget::Npm(_) | RunTarget::Docker(_) => None,
+            RunTarget::Script | RunTarget::Npm(_) | RunTarget::Docker(_) | RunTarget::Http => None,
         }
     }
 

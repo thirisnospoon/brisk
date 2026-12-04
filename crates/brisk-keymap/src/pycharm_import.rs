@@ -111,6 +111,8 @@ fn our_id(pycharm: &str) -> Option<&'static str> {
         "Vcs.QuickListPopupAction" => "VcsQuickList",
         "Git.Branches" => "Branches",
         "Diff.ShowDiff" => "ShowDiff",
+        "CompareTwoFiles" => "CompareFiles",
+        "CompareClipboardWithSelection" => "CompareWithClipboard",
         "ChangesView.Revert" => "RollbackChanges",
         "Vcs.ShowTabbedFileHistory" => "ShowFileHistory",
         "LocalHistory.ShowHistory" => "ShowLocalHistory",

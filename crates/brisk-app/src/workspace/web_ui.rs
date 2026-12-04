@@ -243,6 +243,8 @@ pub enum EndpointsEvent {
     Rescan,
     /// Esc: back to the editor.
     FocusEditor,
+    /// Right click on a route: its menu at this point.
+    Menu(Box<brisk_web::Route>, gpui::Point<gpui::Pixels>),
 }
 
 /// What a key in the Endpoints window did.
@@ -349,6 +351,17 @@ impl EndpointsModel {
                         }
                     }),
                 )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, w, cx| {
+                        w.focus(&this.focus);
+                        this.selected = i;
+                        if let Some(r) = this.index.as_ref().and_then(|x| x.routes.get(i)) {
+                            cx.emit(EndpointsEvent::Menu(Box::new(r.clone()), e.position));
+                        }
+                        cx.notify();
+                    }),
+                )
                 .child(div().w(px(84.)).flex_shrink_0().text_size(ui_px(11.5)).font_family(mono_font()).text_color(color).child(methods))
                 .child(div().font_family(mono_font()).text_color(Theme::text()).child(r.path.clone()))
                 .child(div().text_size(ui_px(12.)).text_color(Theme::text_dim()).child(detail))
@@ -441,8 +454,35 @@ impl Workspace {
                 self.scan_web(Some(window), cx);
             }
             EndpointsEvent::FocusEditor => self.focus_editor(window, cx),
+            EndpointsEvent::Menu(r, at) => self.endpoint_menu(r, *at, cx),
         }
         cx.notify();
+    }
+
+    /// Right click on a route: go to its view, or add a request for it to `requests.http`.
+    fn endpoint_menu(&mut self, r: &brisk_web::Route, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        use super::menu_ui::Entry;
+        use std::rc::Rc;
+        let l = r.handler_at.clone().unwrap_or_else(|| r.at.clone());
+        let mut entries = vec![Entry::Item {
+            label: "Jump to Source".into(),
+            shortcut: "Enter".into(),
+            enabled: true,
+            run: Rc::new(move |this: &mut Workspace, window, cx| this.navigate_to(NavPos { path: l.path.clone(), line: l.line, col: l.col }, window, cx)),
+        }];
+        // A route with several methods gets one entry per method.
+        let methods = if r.methods.is_empty() { vec![String::new()] } else { r.methods.clone() };
+        for m in methods {
+            let (path, fw) = (r.path.clone(), r.framework);
+            let label = if r.methods.len() > 1 { format!("Generate HTTP Request ({m})") } else { "Generate HTTP Request".to_string() };
+            entries.push(Entry::Item {
+                label,
+                shortcut: String::new(),
+                enabled: true,
+                run: Rc::new(move |this: &mut Workspace, window, cx| this.http_generate(&m, &path, fw, window, cx)),
+            });
+        }
+        self.open_menu(at, entries, cx);
     }
 
     pub(super) fn toggle_endpoints_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -363,6 +363,18 @@ Folder: empty. Writes `long.py`, `quick.py` and `fail.py`.
 
 Runs the three scripts, opens Services (`Alt+8`), checks the statuses and `↑`, then with real mouse clicks presses Stop on `long` and Rerun on `fail` (a second run of `fail` is expected). `=hold` leaves the window open.
 
+### `BRISK_SMOKE_MDPREVIEW=1`
+
+Folder: empty. Writes `README.md` with every kind of Markdown block, and `notes.md`.
+
+Opens `README.md` and checks: Editor and Preview is the default, the preview has the expected blocks and has painted them, `#install` scrolls to its heading, typing a paragraph at the end shows it in the preview after the pause, frames while typing stay under 25 ms at p95 (printed with the parse time), and switching to Preview is saved in `.brisk/markdown-preview.json`.
+
+### `BRISK_SMOKE_HTTPCLIENT=1`
+
+Folder: empty. No network needed: starts its own HTTP server on `127.0.0.1` (a `std::net::TcpListener` on a free port). Writes `api.http` and `http-client.env.json`.
+
+Checks the ▶ marks, that a request with `{{host}}` and no environment is refused with the variable named, that picking the `dev` environment is saved, that ▶ on a JSON POST gives a 200 row in Services with the substituted URL and header and a pretty-printed body, that Cancel stops a request the server holds for 10 s within 3 s, and that the three responses are saved in `.brisk/http-responses`.
+
 ### `BRISK_SMOKE_CONSOLEFIND=1`
 
 Folder: empty. Writes `out.py`.

@@ -170,6 +170,7 @@ pub fn pycharm_keymap() -> Keymap {
     k.bind("f4", A::OpenSelected, PV);
     k.bind("f5", A::CopyElement, PV);
     k.bind("delete", A::DeleteElement, PV);
+    k.bind("ctrl-d", A::CompareFiles, PV);
 
     // --- Run / Debug --------------------------------------------------------
     k.bind("shift-f10", A::Run, None);

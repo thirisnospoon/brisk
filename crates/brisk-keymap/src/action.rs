@@ -308,6 +308,11 @@ actions! {
     GridRevert => "Revert Changes", "Database";
     GridExport => "Export Data…", "Database";
 
+    // Compare and HTTP Client
+    CompareFiles => "Compare Files", "Compare";
+    CompareWithClipboard => "Compare with Clipboard", "Compare";
+    RunAllHttpRequests => "Run All Requests in File", "HTTP Client";
+
     // Python tools
     TogglePythonConsole => "Python Console", "Tools";
     RerunPythonConsole => "Rerun Python Console", "Python Console";
