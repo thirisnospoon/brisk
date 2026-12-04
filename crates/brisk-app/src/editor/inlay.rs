@@ -186,6 +186,17 @@ impl Editor {
         display_byte(&self.hints_on(line, text), byte)
     }
 
+    /// [`Self::display_byte`] for many bytes at once (in order), finding the hints once.
+    pub(super) fn display_bytes(&self, line: usize, text: &str, bytes: &mut [usize]) {
+        let hints = self.hints_on(line, text);
+        if hints.is_empty() {
+            return;
+        }
+        for b in bytes {
+            *b = display_byte(&hints, *b);
+        }
+    }
+
     /// Text byte for a byte of the drawn line.
     pub(super) fn text_byte(&self, line: usize, text: &str, shown: usize) -> usize {
         text_byte(&self.hints_on(line, text), text.len(), shown)

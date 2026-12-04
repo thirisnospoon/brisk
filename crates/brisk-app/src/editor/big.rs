@@ -29,6 +29,11 @@ pub(super) const FOLD_DEBOUNCE: Duration = Duration::from_millis(300);
 /// recovery on a half-typed statement takes 20-30 ms in a 5,000-line Python file.
 pub const BG_PARSE_LINES: usize = 2_000;
 
+/// Markdown is parsed in the background from this size on: its grammar reparses the whole
+/// paragraph being typed into and more (3-4 ms for 15 KB, tens of ms for a long README),
+/// whatever the number of lines.
+pub const BG_PARSE_MARKDOWN_BYTES: usize = 4 * 1024;
+
 /// Longest reparse on the UI thread in a large file.
 pub const PARSE_BUDGET: Duration = Duration::from_millis(30);
 /// Opening a file larger than this parses only its first [`OPEN_PREVIEW_LINES`] lines on the
