@@ -219,7 +219,11 @@ impl Workspace {
             let Ok(Some(ed)) = this.update(cx, |t, _| t.active_editor().cloned()) else { return };
             let lh = ed.read_with(cx, |e, _| e.motion_probe().line_height).unwrap_or(20.0);
             let at = async |cx: &mut gpui::AsyncWindowContext, ed: &Entity<Editor>, top_line: f32| {
-                let _ = ed.update(cx, |e, cx| e.set_scroll_for_smoke(top_line * lh, cx));
+                // Rows, not lines: Code Vision's labels take rows of their own.
+                let _ = ed.update(cx, |e, cx| {
+                    let row = e.row_of(top_line.floor() as usize) as f32 + top_line.fract();
+                    e.set_scroll_for_smoke(row * lh, cx)
+                });
                 bg.timer(Duration::from_millis(120)).await;
                 ed.read_with(cx, |e, _| e.sticky_shown().iter().map(|&(l, y)| (l + 1, (y / lh * 100.0).round() / 100.0)).collect::<Vec<_>>())
                     .unwrap_or_default()

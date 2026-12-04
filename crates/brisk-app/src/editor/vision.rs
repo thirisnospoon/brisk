@@ -54,7 +54,9 @@ pub(super) struct Vision {
     shown: Vec<usize>,
     /// The display row of each label in `shown` when lines do not wrap.
     rows: Vec<usize>,
-    /// What `shown` and `rows` are for: (line count, folds, labelled lines).
+    /// Bumped when `defs` change.
+    defs_gen: u64,
+    /// What `shown` and `rows` are for: (line count, folds, `defs_gen`).
     key: Option<(usize, u64, u64)>,
     /// Counts by name, kept until new ones arrive (a stale count beats a blank).
     counts: HashMap<Target, usize>,
@@ -212,16 +214,25 @@ impl Editor {
         }
         let outline = self.outline_view();
         if !self.vision.from.as_ref().is_some_and(|f| Rc::ptr_eq(f, &outline)) {
-            let n = self.buffer.len_lines();
-            let b = &self.buffer;
-            self.vision.defs = defs_of(&outline, |l| b.line(l).trim_end_matches(['\n', '\r']).to_string(), n);
+            // Typing inside a line gives a new outline with the same items: keep the labels
+            // (rebuilding reads the text around every definition).
+            let same = self.vision.from.as_ref().is_some_and(|f| {
+                f.len() == outline.len()
+                    && f.iter().zip(outline.iter()).all(|(a, b)| a.line == b.line && a.depth == b.depth && a.kind == b.kind && a.name == b.name)
+            });
+            if !same {
+                let n = self.buffer.len_lines();
+                let b = &self.buffer;
+                self.vision.defs = defs_of(&outline, |l| b.line(l).trim_end_matches(['\n', '\r']).to_string(), n);
+                self.vision.defs_gen += 1;
+            }
             self.vision.from = Some(outline);
         }
-        let shown: Vec<usize> = self.vision.defs.iter().map(|d| d.line).filter(|&l| !self.line_hidden(l)).collect();
         let folds = self.folds.hidden.iter().fold(self.folds.hidden.len() as u64, |h, &(a, z)| h.wrapping_mul(31).wrapping_add((a as u64) << 20 ^ z as u64));
-        let key = (self.buffer.len_lines(), folds, hash_lines(&shown));
+        let key = (self.buffer.len_lines(), folds, self.vision.defs_gen);
         if self.vision.key != Some(key) {
-            let anchor = self.vision_anchor(view_h);
+            let shown: Vec<usize> = self.vision.defs.iter().map(|d| d.line).filter(|&l| !self.line_hidden(l)).collect();
+            let anchor = if shown == self.vision.shown { None } else { self.vision_anchor(view_h) };
             self.vision.shown = shown;
             self.vision.key = Some(key);
             // Without wrap, label k sits on the fold row of its line plus the k labels above.
@@ -259,7 +270,9 @@ impl Editor {
         let lh = line_height();
         let top = self.line_of_row((self.scroll_y / lh).floor().max(0.0) as usize);
         let bottom = self.line_of_row(((self.scroll_y + view_h) / lh).ceil() as usize + 1);
-        let mut names: Vec<Target> = self.vision.defs.iter().filter(|d| d.line >= top && d.line <= bottom + 1).map(|d| d.target.clone()).collect();
+        let defs = &self.vision.defs;
+        let (a, z) = (defs.partition_point(|d| d.line < top), defs.partition_point(|d| d.line <= bottom + 1));
+        let mut names: Vec<Target> = defs[a..z.max(a)].iter().map(|d| d.target.clone()).collect();
         if names.is_empty() {
             return;
         }
@@ -269,9 +282,9 @@ impl Editor {
         if self.vision.counts_for == Some(now) && names.iter().all(|t| self.vision.counts.contains_key(t)) {
             return;
         }
-        let h = names.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, t| {
-            t.name.bytes().chain([t.method as u8, 0]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
-        });
+        let h = names
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, t| t.name.bytes().chain([t.method as u8, 0]).fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
         if self.vision.asked == Some((now.0, now.1, h)) {
             return;
         }
@@ -382,7 +395,17 @@ mod tests {
 
     #[test]
     fn which_definitions_get_labels() {
-        let src = ["class Shape:", "    def __init__(self):", "        def inner():", "    @property", "    @cache(", "        x=1)", "    def area(self):", "def main():", "    def helper():"];
+        let src = [
+            "class Shape:",
+            "    def __init__(self):",
+            "        def inner():",
+            "    @property",
+            "    @cache(",
+            "        x=1)",
+            "    def area(self):",
+            "def main():",
+            "    def helper():",
+        ];
         let outline = vec![
             item("Shape", OutlineKind::Class, 0, 0),
             item("__init__", OutlineKind::Method, 1, 1),

@@ -6,6 +6,7 @@ use super::*;
 mod actions;
 mod ansi;
 mod autoimport;
+mod autotest;
 mod bars;
 mod big;
 mod complete;
@@ -17,6 +18,7 @@ mod flood;
 mod git;
 mod gutter;
 mod hang;
+mod ide_settings;
 mod intel;
 mod jstest;
 mod keymap;
@@ -53,6 +55,7 @@ mod tour;
 mod ts;
 mod typing;
 mod vcs;
+mod vision;
 mod w7;
 mod w7_2;
 mod web;
@@ -64,6 +67,18 @@ pub(super) mod win_input;
 /// Starts every smoke or helper the environment asks for. Each runs deferred, after the
 /// workspace's own start-up work has been queued.
 pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
+    if std::env::var_os("BRISK_SMOKE_VISION").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.vision_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_AUTOTEST").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.autotest_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_SETTINGSZIP").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.settings_zip_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_ZEN").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.zen_smoke(window, cx));
+    }
     if let Some(f) = std::env::var_os("BRISK_SMOKE_LINT") {
         let f = PathBuf::from(f);
         cx.defer_in(window, move |this: &mut Workspace, window, cx| this.lint_smoke(f, window, cx));

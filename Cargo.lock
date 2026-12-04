@@ -871,7 +871,9 @@ name = "brisk-settings"
 version = "0.7.1"
 dependencies = [
  "brisk-platform",
+ "flate2",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

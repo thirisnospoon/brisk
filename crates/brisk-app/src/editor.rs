@@ -17,12 +17,14 @@ use std::path::{Path, PathBuf};
 pub mod annotate;
 mod bookmarks;
 pub mod breakpoints;
+mod centered;
 pub mod coverage;
 pub mod run_marks;
 mod scope;
 mod select;
 mod structure;
 mod vcs_popup;
+pub mod vision;
 pub use scope::siblings as scope_siblings;
 pub use select::{clipboard_history, remember_clip};
 mod big;
@@ -60,6 +62,7 @@ pub mod type_hint;
 mod whitespace;
 mod word_complete;
 mod wrap;
+pub use centered::set_distraction_free;
 pub use disk::write_atomic;
 pub use disk::{Conflict, DiskCheck};
 pub use lsp::Anchor;
@@ -239,6 +242,8 @@ pub struct Editor {
     scope_cache: scope::ScopeCache,
     /// When the editor was last drawn (memory.rs drops derived data of files not looked at).
     drawn: std::time::Instant,
+    /// Code Vision's "N usages" lines (editor/vision.rs).
+    vision: vision::Vision,
     _live: Live,
 }
 
@@ -318,6 +323,10 @@ pub enum EditorEvent {
     Status(String),
     /// The find bar's Sets button at this window position: the Replace Sets menu.
     ReplaceSetsMenu(Point<Pixels>),
+    /// Code Vision needs usage counts: see [`Editor::vision_request`].
+    UsagesWanted,
+    /// A usage count was clicked (the caret is on the name): Find Usages.
+    ShowUsagesAtCaret,
 }
 
 impl gpui::EventEmitter<EditorEvent> for Editor {}
@@ -432,6 +441,7 @@ impl Editor {
             diff_words: Vec::new(),
             diff_blocks: Vec::new(),
             revision: None,
+            vision: Default::default(),
             coverage: None,
             vcs_version: u64::MAX,
             show_gutter: true,
@@ -537,6 +547,7 @@ impl Editor {
             diff_words: Vec::new(),
             diff_blocks: Vec::new(),
             revision: None,
+            vision: Default::default(),
             coverage: None,
             vcs_version: u64::MAX,
             show_gutter: false,
@@ -1369,6 +1380,9 @@ impl Editor {
         if e.button == MouseButton::Left && self.sticky_click(e.position, cx) {
             return;
         }
+        if e.button == MouseButton::Left && self.vision_click(e.position, cx) {
+            return;
+        }
         if self.fold_click(e.position) {
             cx.notify();
             return;
@@ -1427,7 +1441,7 @@ impl Editor {
     }
 
     fn on_mouse_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let in_gutter = self.show_gutter && self.layout.as_ref().is_some_and(|l| e.position.x < l.text_left);
+        let in_gutter = self.gutter_shown() && self.layout.as_ref().is_some_and(|l| e.position.x < l.text_left);
         if e.pressed_button == Some(MouseButton::Middle) {
             self.middle_move(e.position);
         }
@@ -1452,6 +1466,10 @@ impl Editor {
         }
         // Selection and scrollbar drags are handled window-wide (`global_drag`).
         if self.selecting || self.drag.is_some() {
+            return;
+        }
+        if self.vision_hover(Some(e.position), cx) {
+            self.mouse_left_text(cx);
             return;
         }
         if self.hover_inlay(e.position) {
@@ -1517,7 +1535,7 @@ impl Editor {
             cx.notify();
             return;
         }
-        if self.show_gutter && !self.is_field && self.layout.as_ref().is_some_and(|l| e.position.x < l.text_left) {
+        if self.gutter_shown() && !self.is_field && self.layout.as_ref().is_some_and(|l| e.position.x < l.text_left) {
             cx.emit(EditorEvent::GutterMenu(e.position));
             cx.notify();
             return;
@@ -1988,6 +2006,8 @@ struct Prepaint {
     annotations: Vec<(usize, ShapedLine, f32)>,
     /// Debugger values after line ends: (row index, "name: value, …").
     inline_vals: Vec<(usize, ShapedLine)>,
+    /// Code Vision labels above lines: (row index of the line, indent in columns, text).
+    vision_labels: Vec<(usize, usize, ShapedLine)>,
     /// Inlay hint chips: (row index, byte range in the drawn line).
     chips: Vec<(usize, std::ops::Range<usize>)>,
     gutter_w: Pixels,
@@ -2079,13 +2099,16 @@ impl Element for EditorElement {
                 ed.sync_bookmarks();
             }
             {
+                let _s = crate::stall::span("ed.update_vision");
+                ed.update_vision(f32::from(bounds.size.height), cx);
+            }
+            {
                 let _s = crate::stall::span("ed.refresh_run_marks");
                 ed.refresh_run_marks(cx);
             }
             if ed.soft_wrap() {
                 // The text area in columns, less room for the wrap sign.
-                let digits = ed.buffer.len_lines().to_string().len().max(3);
-                let gutter = if ed.show_gutter { char_w * digits as f32 + px(46.) + ed.annotation_width(char_w) + ed.run_slot() } else { px(0.) };
+                let gutter = ed.gutter_width(char_w, bounds.size.width);
                 let w = f32::from(bounds.size.width - gutter) - 8.0 - ed.bar_w() - 2.0 * f32::from(char_w);
                 {
                     let _s = crate::stall::span("ed.sync_wrap");
@@ -2122,7 +2145,7 @@ impl Element for EditorElement {
                 ed.refresh_inline_preview(first, ed.line_of_row(ed.row_of(first) + rows), cx);
             }
 
-            if ed.show_gutter {
+            if ed.gutter_shown() {
                 ed.fold_headers()
             } else {
                 Vec::new()
@@ -2137,21 +2160,23 @@ impl Element for EditorElement {
         let mut rows = Vec::with_capacity(visible);
         let mut next = ed.line_of_row(first_row);
         // Display rows filled so far (a wrapped line takes several; the first may start above).
-        let mut filled = 0usize;
+        let mut filled = 0isize;
         let wrapping = ed.wrap_active();
         if wrapping {
-            filled = 0usize.wrapping_sub(first_row - ed.row_of(next));
+            filled = ed.row_of(next) as isize - first_row as isize;
         }
-        while (if wrapping { (filled as isize) < visible as isize } else { rows.len() < visible }) && next < n_lines {
+        while (if wrapping { filled < visible as isize } else { rows.len() < visible }) && next < n_lines {
             rows.push(next);
             if wrapping {
-                filled = filled.wrapping_add(1 + ed.wrap_breaks(next).len());
+                filled += 1 + ed.wrap_breaks(next).len() as isize;
             }
             next = ed.next_shown_line(next);
+            if wrapping && ed.has_vision_row(next) {
+                filled += 1;
+            }
         }
-        let digits = n_lines.to_string().len().max(3);
         let run_slot = ed.run_slot();
-        let gutter_w = if ed.show_gutter { char_w * digits as f32 + px(46.) + ed.annotation_width(char_w) + run_slot } else { px(0.) };
+        let gutter_w = ed.gutter_width(char_w, bounds.size.width);
 
         // Highlights: one query per run of consecutive shown lines (folds split them).
         let rope = b.rope();
@@ -2186,6 +2211,7 @@ impl Element for EditorElement {
         let mut numbers = Vec::with_capacity(rows.len());
         let mut fold_marks = Vec::new();
         let mut inline_vals = Vec::new();
+        let mut vision_labels = Vec::new();
         let mut chips = Vec::new();
         let mut si = 0;
         let lines_span = crate::stall::span("editor.lines");
@@ -2248,7 +2274,17 @@ impl Element for EditorElement {
                 inline_vals.push((ri, window.text_system().shape_line(SharedString::from(v.to_string()), font_size, &[r], None)));
             }
 
-            if !ed.show_gutter {
+            if let Some((label, indent)) = ed.vision_label(l).filter(|(t, _)| !t.is_empty()) {
+                let hover = ed.vision.hover == Some(l);
+                let color = if hover { Theme::accent() } else { Theme::text_dim() };
+                let r = TextRun {
+                    font: font(crate::theme::ui_font()),
+                    underline: hover.then(|| gpui::UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false }),
+                    ..run(label.len(), color)
+                };
+                vision_labels.push((ri, indent, window.text_system().shape_line(SharedString::from(label), font_size * 0.85, &[r], None)));
+            }
+            if !ed.gutter_shown() {
                 continue;
             }
             let num = (l + 1).to_string();
@@ -2259,7 +2295,7 @@ impl Element for EditorElement {
         let placeholder = window.text_system().shape_line("...".into(), font_size, &[run(3, Theme::text_muted())], None);
         let wrap_sign = wrapping.then(|| window.text_system().shape_line("\u{21B5}".into(), font_size, &[run(3, Theme::text_dim())], None));
         let mut bookmark_marks = Vec::new();
-        if ed.show_gutter {
+        if ed.gutter_shown() {
             for (line, m) in ed.bookmark_lines_now() {
                 if let Ok(i) = rows.binary_search(&line) {
                     let shaped = m.map(|c| {
@@ -2271,7 +2307,7 @@ impl Element for EditorElement {
             }
         }
         let mut breakpoint_marks = Vec::new();
-        if ed.show_gutter {
+        if ed.gutter_shown() {
             for (line, bp) in ed.breakpoint_list() {
                 if let Ok(i) = rows.binary_search(&line) {
                     // Muted: grey like a disabled one, but filled.
@@ -2282,7 +2318,7 @@ impl Element for EditorElement {
         }
         let breakpoint_preview = ed.breakpoint_preview_line().and_then(|l| rows.binary_search(&l).ok());
         let mut run_icons = Vec::new();
-        for m in ed.run_marks_now() {
+        for m in ed.run_marks_now().iter().filter(|_| ed.gutter_shown()) {
             if let Ok(i) = rows.binary_search(&m.line) {
                 let status = match ed.test_status(&m.target) {
                     Some(brisk_run::TestStatus::Passed) => Some(true),
@@ -2293,7 +2329,7 @@ impl Element for EditorElement {
             }
         }
         let mut swatches = Vec::new();
-        if ed.show_gutter && ed.is_stylesheet() {
+        if ed.gutter_shown() && ed.is_stylesheet() {
             for (i, &l) in rows.iter().enumerate() {
                 if let Some(c) = ed.swatch(l) {
                     swatches.push((i, gpui::Hsla::from(gpui::Rgba { r: c.r, g: c.g, b: c.b, a: c.a })));
@@ -2301,7 +2337,7 @@ impl Element for EditorElement {
             }
         }
         let mut annotations = Vec::new();
-        if let Some(a) = ed.annotation.as_ref().filter(|_| ed.show_gutter) {
+        if let Some(a) = ed.annotation.as_ref().filter(|_| ed.gutter_shown()) {
             for (i, &l) in rows.iter().enumerate() {
                 if let Some(Some(x)) = a.lines.get(l) {
                     let s = x.label();
@@ -2337,6 +2373,7 @@ impl Element for EditorElement {
             swatches,
             annotations,
             inline_vals,
+            vision_labels,
             chips,
             gutter_w,
             char_w,
@@ -2500,11 +2537,13 @@ impl Element for EditorElement {
                 let x = px((f32::from(text_x + pp.char_w * c as f32) * scale).round() / scale);
                 let active = ed.guides.active.is_some_and(|(col, a, z)| col == c && (a..=z).contains(&l));
                 let color = if active { Theme::indent_guide_active() } else { Theme::indent_guide() };
-                under.push(fill(Bounds::new(point(x, y_of(l)), size(px(1. / scale), lh * n_rows(l) as f32)), color));
+                // Through the row of a Code Vision label above the line too.
+                let above = if ed.has_vision_row(l) { lh } else { px(0.) };
+                under.push(fill(Bounds::new(point(x, y_of(l) - above), size(px(1. / scale), lh * n_rows(l) as f32 + above)), color));
             }
         }
         // The right margin (PyCharm's "Hard wrap at" column), a thin line across the text area.
-        if let Some(m) = ed.right_margin.filter(|_| !ed.is_field && !wrapping) {
+        if let Some(m) = ed.right_margin.filter(|_| !ed.is_field && !wrapping && !ed.centered()) {
             let x = text_x + pp.char_w * m as f32;
             if x > text_left && x < bounds.right() {
                 under.push(fill(Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)), Theme::right_margin()));
@@ -2632,7 +2671,7 @@ impl Element for EditorElement {
         // VCS change markers (PyCharm: colored bar right of the line numbers).
         let mut markers: Vec<gpui::PaintQuad> = Vec::new();
         let mx = bounds.left() + pp.gutter_w - px(23.);
-        for ch in &ed.vcs_changes {
+        for ch in ed.vcs_changes.iter().filter(|_| ed.gutter_shown()) {
             use brisk_git::LineChangeKind as K;
             match ch.kind {
                 K::Added | K::Modified => {
@@ -2652,7 +2691,7 @@ impl Element for EditorElement {
             }
         }
         // Coverage: a bar between the change markers and the fold markers.
-        if ed.coverage.is_some() {
+        if ed.coverage.is_some() && ed.gutter_shown() {
             for &l in rows.iter() {
                 if let Some(hit) = ed.coverage_at(l) {
                     let color = if hit { Theme::coverage_hit() } else { Theme::coverage_miss() };
@@ -2822,6 +2861,7 @@ impl Element for EditorElement {
             }
         }
 
+        let vision_painted = ed.vision.painted.clone();
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for q in under {
                 window.paint_quad(q);
@@ -2854,6 +2894,17 @@ impl Element for EditorElement {
             if let Some(sign) = &pp.wrap_sign {
                 for at in &signs {
                     let _ = sign.paint(*at, lh, window, cx);
+                }
+            }
+            {
+                let mut painted = vision_painted.borrow_mut();
+                painted.clear();
+                for (i, indent, label) in &pp.vision_labels {
+                    if let Some(y) = line_ys.get(*i) {
+                        let at = point(text_x + pp.char_w * *indent as f32, *y - lh);
+                        let _ = label.paint(at, lh, window, cx);
+                        painted.push((rows[*i], Bounds::new(at, size(label.width, lh))));
+                    }
                 }
             }
             for (k, (i, v)) in pp.inline_vals.iter().enumerate() {

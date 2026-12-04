@@ -34,8 +34,10 @@ mod todo_ui;
 mod web_lsp_ui;
 mod web_ui;
 pub(crate) use git_ui::fmt_time;
+mod auto_test_ui;
 mod before_launch_ui;
 mod biome_ui;
+mod code_vision_ui;
 mod coverage_ui;
 mod fixtures_ui;
 mod generate_ui;
@@ -61,6 +63,7 @@ mod run_config_ui;
 mod run_marks_ui;
 mod run_ui;
 mod scratch_ui;
+mod settings_transfer_ui;
 mod settings_ui;
 #[cfg(feature = "smoke")]
 mod smoke;
@@ -74,6 +77,7 @@ mod ts_ui;
 mod update_ui;
 mod vcs_model;
 mod venv_ui;
+mod zen_ui;
 
 use crate::diff_view::DiffView;
 use crate::editor::Editor;
@@ -544,6 +548,14 @@ pub struct Workspace {
     reindex_full: Option<u64>,
     /// Where the Terminal's first shell starts when Open In → Terminal opens it.
     terminal_start: Option<PathBuf>,
+    /// Usage counts for the editors' "N usages" lines.
+    code_vision: code_vision_ui::CodeVision,
+    /// Run tabs with Auto-test on: the pending rerun after a save.
+    auto_test: auto_test_ui::AutoTest,
+    /// Distraction Free or Zen Mode, and the layout from before it.
+    zen: Option<zen_ui::Zen>,
+    /// The Export / Import Settings dialog.
+    transfer: Option<settings_transfer_ui::Transfer>,
     started: Instant,
 }
 
@@ -776,6 +788,10 @@ impl Workspace {
             reindex_gen: 0,
             reindex_full: None,
             terminal_start: None,
+            code_vision: Default::default(),
+            auto_test: Default::default(),
+            zen: None,
+            transfer: None,
             started: Instant::now(),
         }
     }
@@ -885,6 +901,10 @@ impl Workspace {
         self.web_files_saved(&saved_paths, cx);
         self.disk_files_saved(&saved_paths, cx);
         self.text_files_saved(&saved_paths, cx);
+        if !saved_paths.is_empty() {
+            self.code_vision_saved(cx);
+        }
+        self.auto_test_saved(&saved_paths, cx);
         self.todo_files_saved(saved_paths, cx);
         if saved > 0 {
             self.persist_bookmarks(cx);
@@ -1222,6 +1242,11 @@ impl Workspace {
         }
         if self.folder_picker.is_some() {
             self.picker_key(e, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.transfer_open() {
+            self.transfer_key(e, window, cx);
             cx.stop_propagation();
             return;
         }
@@ -1691,6 +1716,10 @@ impl Workspace {
                 self.tree_key("enter", window, cx);
             }
             A::NewElement => self.new_element_menu(window, cx),
+            A::ToggleDistractionFreeMode => self.toggle_zen(zen_ui::Mode::DistractionFree, window, cx),
+            A::ToggleZenMode => self.toggle_zen(zen_ui::Mode::Zen, window, cx),
+            A::ExportSettings => self.export_settings(cx),
+            A::ImportSettings => self.import_settings(cx),
             A::CopyPath => self.copy_current_path(window, cx),
             A::ReloadFromDisk => self.reload_all_from_disk(window, cx),
             A::ProjectStructure => {
@@ -3482,14 +3511,14 @@ impl Render for Workspace {
             .bg(if islands { Theme::frame() } else { Theme::bg() })
             .text_color(Theme::text())
             .font_family(ui_font())
-            .child(self.render_toolbar(window.is_maximized(), cx))
+            .when(!self.zen_bars_hidden(), |d| d.child(self.render_toolbar(window.is_maximized(), cx)))
             .child(
                 div()
                     .flex_1()
                     .flex()
                     .min_h_0()
                     .when(islands, |d| d.pb(px(crate::ui_kit::ISLAND_GAP)))
-                    .child(self.render_left_stripe(cx))
+                    .when(!self.zen_on(), |d| d.child(self.render_left_stripe(cx)))
                     .when(islands, |d| d.child(island_gap()))
                     // The gaps next to the editor are splitters (see `splitter_ui`).
                     .when_some(left, |d, panel| {
@@ -3533,10 +3562,10 @@ impl Render for Workspace {
                         d.child(split_r).child(if islands { crate::ui_kit::island(p) } else { p })
                     })
                     .when(islands, |d| d.child(island_gap()))
-                    .child(self.render_right_stripe(cx)),
+                    .when(!self.zen_on(), |d| d.child(self.render_right_stripe(cx))),
             )
             .children(self.split_cursor())
-            .child(self.render_status(cx))
+            .when(!self.zen_bars_hidden(), |d| d.child(self.render_status(cx)))
             .children(self.render_toast().map(|e| fade_in("toast-in", e, Enter::Toast)))
             .children(self.render_venv_offer(cx).map(|e| fade_in("venv-offer-in", e, Enter::Toast)))
             .children(self.render_install_offer(cx).map(|e| fade_in("install-offer-in", e, Enter::Toast)))
@@ -3548,6 +3577,7 @@ impl Render for Workspace {
             .children(self.render_find_popup(cx).map(|e| fade_in("find-in", e, Enter::Popup)))
             .children(self.render_ds_dialog(cx).map(|e| fade_in("ds-in", e, Enter::Dialog)))
             .children(self.render_settings(cx).map(|e| fade_in("settings-in", e, Enter::Dialog)))
+            .children(self.render_transfer(cx).map(|e| fade_in("transfer-in", e, Enter::Dialog)))
             .children(self.render_update_dialog(cx).map(|e| fade_in("update-dialog-in", e, Enter::Dialog)))
             .children(self.render_folder_picker(cx).map(|e| fade_in("folder-picker-in", e, Enter::Dialog)))
             .children(self.render_key_capture())
