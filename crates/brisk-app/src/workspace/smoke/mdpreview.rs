@@ -43,15 +43,10 @@ impl Workspace {
     pub(in crate::workspace) fn mdpreview_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
         let readme = root.join("README.md");
-        // A long last paragraph, so the preview can scroll a heading to its top.
-        let _ = std::fs::write(
-            &readme,
-            format!(
-                "{README}{}
-",
-                "Usage notes go on for a while here. ".repeat(400)
-            ),
-        );
+        // A long last paragraph, so the preview can scroll a heading to its top. Written as
+        // many short lines (one paragraph all the same), as a README is: the cost of one
+        // 15,000-character line in the editor is not what this smoke measures.
+        let _ = std::fs::write(&readme, format!("{README}{}\n", "Usage notes go on for a while here.\n".repeat(400)));
         let _ = std::fs::write(root.join("notes.md"), "# Notes\n");
         self.open_file(&readme, window, cx);
         cx.spawn_in(window, async move |this, cx| {
