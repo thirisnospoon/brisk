@@ -106,6 +106,7 @@ impl Workspace {
 
             // Typing at the end: a paragraph appears once typing pauses.
             stall::take_frames();
+            stall::take_spans();
             stall::reset();
             for c in "\nTyped here.".chars() {
                 let _ = this.update(cx, |t, cx| {
@@ -161,7 +162,15 @@ impl Workspace {
             for (ms, parts) in stall::take_slow().into_iter().take(3) {
                 eprintln!("smoke-mdpreview: slow frame {ms:.1} ms: {parts}");
             }
-            check(!frames.is_empty() && p95 < 25.0, "frames while typing stay short (p95 < 25 ms)", p95);
+            // The preview's own share of a frame is what this checks closely. The rest of a
+            // frame is the editor's (a Markdown file is reparsed and its occurrences marked on
+            // the UI thread, 10-30 ms on this file now and then, as it was before the preview
+            // existed), so the whole frame gets a looser bound that still catches the preview
+            // doing its work on the UI thread.
+            let preview_max = stall::take_spans().iter().filter(|s| s.0.starts_with("markdown")).map(|s| s.3).fold(0f32, f32::max);
+            eprintln!("smoke-mdpreview: the preview's longest step in a frame {preview_max:.2} ms");
+            check(preview_max < 3.0, "the preview takes under 3 ms of a frame", preview_max);
+            check(!frames.is_empty() && p95 < 60.0, "frames while typing stay short (p95 < 60 ms)", p95);
 
             // The mode toggle: Preview is kept in .brisk/markdown-preview.json.
             let _ = this.update_in(cx, |t, window, cx| {
