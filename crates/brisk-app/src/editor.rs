@@ -2171,6 +2171,7 @@ impl Element for EditorElement {
                     s.highlights(&ed.text_cache.1, range)
                 }
                 None if ed.is_sql() => brisk_syntax::highlight_sql(&ed.text_cache.1, range),
+                None if ed.path.as_deref().is_some_and(brisk_http::is_http_path) => brisk_http::highlight::highlight(&ed.text_cache.1, range),
                 None => Vec::new(),
             });
             i = j + 1;

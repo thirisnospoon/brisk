@@ -150,6 +150,7 @@ icons![
     "arrow-left-to-line",
     "check-check",
     "wand-sparkles",
+    "eye",
 ];
 
 /// The embedded icons as GPUI assets ("icons/<name>.svg").

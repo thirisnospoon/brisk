@@ -135,6 +135,23 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
 - The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
 
+### Markdown preview
+
+- A `.md` or `.markdown` tab has three views, switched with the buttons in its top-right corner: Editor, Editor and Preview (the default), and Preview. The choice is kept per file in `.brisk/markdown-preview.json`, and the last one picked is used for files opened later.
+- The preview shows headings, paragraphs with bold, italic, inline code and strikethrough, nested and numbered lists, task lists, block quotes, tables, horizontal rules, footnote text, and fenced code highlighted like the editor (Python, JavaScript, TypeScript, Rust, SQL, JSON and the other languages Brisk knows). `<img>` and `<a>` in HTML blocks are shown; other HTML tags are dropped.
+- Links: `http(s)://` and `mailto:` open in the browser, a relative link to a project file opens it in Brisk (with `file.md#section`, at that heading), and `#section` scrolls the preview to the heading (anchors as on GitHub).
+- Local PNG, JPEG, GIF, WebP and SVG images are drawn, relative to the file. Remote images and images that cannot be read show their alt text in a frame.
+- The preview follows typing: it is rebuilt on a background thread 120 ms after typing stops (400 ms for files over 200 KB). In Editor and Preview it scrolls with the editor, to the block at the editor's top line. It uses the Dark or Light theme of the IDE.
+- Nothing of this is loaded until a Markdown file is opened.
+- Limitations: scrolling is synced one way (editor to preview). Table columns share the width equally. No math, Mermaid diagrams or front matter, and no remote images.
+
+### Compare files
+
+- Select two files in the Project view (`Ctrl+click` or `Shift+click`) and press `Ctrl+D`, or use Compare Files in the right-click menu: the side-by-side diff opens, the first file on the left (read-only) and the second on the right, editable and saved like any open file.
+- With one file selected, `Ctrl+D` (Compare With…) asks for the other file with a file search.
+- Compare with Clipboard (editor right-click menu, Find Action): the clipboard text against the selection, or against the whole file when nothing is selected (then the right side is editable).
+- Limitations: binary files and files over 20 MB are not compared. No folder comparison yet.
+
 ## Navigation and search
 
 - Project (`Alt+1`): lazy tree with folders first. `__pycache__` and `.git` are hidden, `.venv` and `node_modules` are marked excluded. Arrow keys navigate, `Enter` or `F4` opens.
@@ -463,6 +480,18 @@ Two layers. Brisk's own support works in every project, without Node or a TypeSc
 
 - Services (`Alt+8`), like PyCharm's Run Dashboard. The tree on the left has a "Run · N running" node with all Run tabs (status, name, "running" or "exit code N · 1.2 s", pytest totals) and Rerun and Stop buttons on each row, and a Database node with database consoles. The right side shows the selected run's console (the whole Run panel) or query results.
 - `↑↓` select, `Delete` stops, `Esc` returns to the editor. Rerun from Services stays in Services.
+
+### HTTP Client
+
+- `.http` and `.rest` files are highlighted: methods, URLs, headers, bodies (JSON keys, strings and numbers), `###` separators, `#` and `//` comments, `{{variables}}` and `# @name` tags.
+- Each request has ▶ in the gutter, which sends it at once; `Ctrl+Shift+F10` sends the request at the caret. Requests are separated by `###`. Run All Requests in the bar above the editor (also Find Action) sends them one after another.
+- Variables: `@name = value` lines in the file (for the requests below them), and environments from `http-client.env.json` and `http-client.private.env.json` next to the file, in PyCharm's format (a `$shared` environment applies to all). The environment is picked in the bar above the editor and kept per file in `.brisk/http-client.json`. The menu also opens or creates the environment files. `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$randomInt}}` are generated. A request with a variable that has no value is not sent, and the response row names the variable.
+- Bodies can be written inline or read from a file with `< ./body.json`. `# @no-redirect`, `# @timeout 5` and `# @connection-timeout 2` (seconds) work as in PyCharm. Redirects are followed (up to 10), gzip and deflate are decoded.
+- Requests are sent on a background thread. Each one gets a row under HTTP Client in Services with its status and time; the right side shows the status line, time, size and the request, a Body tab (JSON pretty-printed and highlighted, HTML, XML and text as they are) and a Headers tab with the response and request headers, plus Copy, Rerun and, while it waits, Cancel. `Delete` on the row cancels too.
+- The last 50 responses are saved in `.brisk/http-responses` of the project and listed again after a restart.
+- Endpoints: right-click a route → Generate HTTP Request appends a request for it to `requests.http` in the project root (path parameters become `{{variables}}`) and opens it there.
+- Nothing of this is loaded until an `.http` file is opened.
+- Limitations: HTTP/1.1 only (no HTTP/2), no proxy settings, no cookie jar between requests, and response handler scripts (`> {% %}`) and `>>` output redirects are ignored. Bodies over 64 MB are cut, and saved responses keep at most 4 MB of body. No WebSocket or gRPC requests.
 
 ### Docker
 

@@ -33,6 +33,10 @@ mod text_tools_ui;
 mod todo_ui;
 mod web_lsp_ui;
 mod web_ui;
+// Markdown preview, HTTP Client and Compare Files.
+mod companion_ui;
+mod compare_ui;
+mod http_ui;
 pub(crate) use git_ui::fmt_time;
 mod before_launch_ui;
 mod biome_ui;
@@ -232,6 +236,8 @@ enum PopupKind {
     StatusHistory,
     /// The ▾ at the end of the tab strip: every tab of the group, hidden ones marked.
     TabList,
+    /// Compare With…: the second file.
+    CompareWith,
 }
 
 #[derive(Clone)]
@@ -387,6 +393,8 @@ enum Target {
     /// Make the edited breakpoint a logpoint with this message.
     BpLog(String),
     BpRemove,
+    /// Compare With…: the file to compare the first one with.
+    CompareWith(PathBuf),
 }
 
 #[derive(Clone)]
@@ -459,6 +467,10 @@ pub struct Workspace {
     db: db_ui::Db,
     plots: plots_ui::Plots,
     services: services_ui::Services,
+    /// Markdown previews and HTTP Client bars of open editors.
+    companions: companion_ui::Companions,
+    http: http_ui::Http,
+    compare: compare_ui::Compare,
     docker: docker_ui::Docker,
     debug: Entity<debug::DebugModel>,
     /// Created on first open of the Python Console.
@@ -727,6 +739,9 @@ impl Workspace {
             db,
             plots: plots_ui::Plots::new(cx),
             services: services_ui::Services { selected: None, focus: cx.focus_handle() },
+            companions: Default::default(),
+            http: Default::default(),
+            compare: Default::default(),
             docker: Default::default(),
             debug,
             pyc: None,
@@ -920,6 +935,7 @@ impl Workspace {
             let ed = cx.new(|cx| Editor::open(&path, cx));
             self.load_vcs_base(ed.clone(), cx);
             self.watch_editor(&ed, window, cx);
+            self.attach_companion(&ed, window, cx);
             self.adopt_bookmarks(&ed, cx);
             self.adopt_breakpoints(&ed, cx);
             ed.update(cx, |e, _| e.collapse_imports());
@@ -1433,6 +1449,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.compare_action(action, window, cx) || self.http_action(action, cx) {
+            cx.notify();
+            return;
+        }
         if matches!(action, A::SearchEverywhere | A::GotoFile | A::GotoClass | A::GotoSymbol) {
             self.ensure_symbols(cx);
         }
@@ -1940,6 +1960,7 @@ impl Workspace {
             PopupKind::NewScratch | PopupKind::RecentLocations => self.structure_items(&q),
             PopupKind::StatusHistory => self.status_history_items(&q),
             PopupKind::TabList => self.structure_items(&q),
+            PopupKind::CompareWith => self.compare_with_items(&q),
         };
         let p = self.popup.as_mut().unwrap();
         p.items = items;
@@ -2006,6 +2027,7 @@ impl Workspace {
                 self.popup = None;
                 match target {
                     Some(Target::File(path)) => self.open_file(&path, window, cx),
+                    Some(Target::CompareWith(path)) => self.compare_pick(path, window, cx),
                     Some(Target::Action(a)) => {
                         self.focus_editor(window, cx);
                         self.dispatch(a, window, cx);
@@ -2435,7 +2457,7 @@ impl Workspace {
                                 rows.into_iter()
                                     .map(|r| {
                                         let node = &this.tree.nodes[r.id];
-                                        let selected = this.tree_selected == Some(r.id);
+                                        let selected = this.tree_row_selected(r.id);
                                         let chevron = crate::icons::tree_arrow(node.is_dir, node.expanded, Theme::text_muted());
                                         let (icon, icon_color) = match this.tree.mark(r.id) {
                                             Some(brisk_project::Mark::Sources) => ("ft:dir-src", Theme::text_muted()),
@@ -2472,6 +2494,10 @@ impl Workspace {
                                             .on_mouse_down(
                                                 gpui::MouseButton::Left,
                                                 cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                                                    if this.compare_tree_click(id, &e.modifiers, cx) {
+                                                        window.focus(&this.tree_focus);
+                                                        return;
+                                                    }
                                                     this.tree_press(id, e.click_count, false, window, cx)
                                                 }),
                                             )
@@ -2995,6 +3021,7 @@ impl Workspace {
             PopupKind::BackgroundTasks => ("Background Tasks", "Type to filter"),
             PopupKind::StatusHistory => ("Recent Messages", "Type to filter"),
             PopupKind::TabList => ("Open Tabs", "Type to filter · hidden tabs are marked"),
+            PopupKind::CompareWith => ("Compare With", "Type a file name"),
             PopupKind::FolderCrumb => (self.crumb_dir.1.as_str(), "Type to filter · → opens a folder · ← goes up"),
             PopupKind::Bookmarks => ("Bookmarks", "Type to filter"),
             PopupKind::BookmarkMnemonic => ("Add Bookmark with Mnemonic", "Type a digit or letter, then Enter"),
@@ -3175,7 +3202,7 @@ impl Workspace {
             Target::Note => ("✗", Theme::error()),
             Target::Heading => ("", Theme::text_muted()),
             Target::Task => ("◷", Theme::accent()),
-            Target::Tab(_) => file_icon(&it.label, false),
+            Target::Tab(_) | Target::CompareWith(_) => file_icon(&it.label, false),
             Target::RunConfig(None, _) => ("▤", Theme::text_muted()),
             Target::RunConfig(Some(_), _) | Target::StopAndRerun(_) => ("▶", gpui::rgb(0x5fb865).into()),
             Target::EditRunConfigs => ("✎", Theme::text_muted()),

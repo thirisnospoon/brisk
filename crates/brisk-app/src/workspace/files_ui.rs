@@ -537,6 +537,7 @@ impl Workspace {
 
     /// Right click on a row of the Project view.
     pub(super) fn tree_menu(&mut self, id: NodeId, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.compare_right_click(id);
         self.tree_selected = Some(id);
         window.focus(&self.tree_focus);
         let Some((_, path, is_dir)) = self.selected_path() else { return };
@@ -597,6 +598,9 @@ impl Workspace {
                 enabled: true,
                 run: Rc::new(move |this: &mut Workspace, window, cx| this.open_file(&p, window, cx)),
             });
+        }
+        if !is_dir {
+            v.extend(self.compare_menu_entries());
         }
         v.extend(self.git_menu_entries(&path, None, cx));
         if let Some(m) = self.mark_entries(&path, is_dir, root) {
