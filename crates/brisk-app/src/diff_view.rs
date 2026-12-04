@@ -425,6 +425,7 @@ impl DiffView {
     }
 
     /// The commit key of each change block of a live diff.
+    #[cfg_attr(not(feature = "smoke"), allow(dead_code))]
     pub fn hunk_keys(&self, cx: &App) -> Vec<String> {
         self.hunk_infos(cx).into_iter().map(|h| h.0).collect()
     }

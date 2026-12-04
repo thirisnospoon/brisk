@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn code_block_order() {
-        let d = brisk_markdown::parse("```py\na\n```\n\n- x\n  ```js\n  b\n  ```\n\n> ```sql\n> c\n> ```\n\ntext\n");
+        let d = brisk_markdown::parse("```py\na\n```\n\n- x\n  ```js\n  b\n  ```\n\n> ```sql\n> select c\n> ```\n\ntext\n");
         assert_eq!(code_starts(&d), [0, 1, 2, 3]);
         let spans = highlight_code(&d);
         assert_eq!(spans.len(), 3);
