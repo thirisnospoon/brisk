@@ -34,7 +34,12 @@ pub fn enabled() -> bool {
 /// element placed last in the tree. Nothing is recorded, and no probe is added, otherwise.
 pub fn frames_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::smoke::on("BRISK_SMOKE_SCROLL") || crate::smoke::on("BRISK_SMOKE_OPEN") || crate::smoke::on("BRISK_SMOKE_TYPING"))
+    *ON.get_or_init(|| {
+        crate::smoke::on("BRISK_SMOKE_SCROLL")
+            || crate::smoke::on("BRISK_SMOKE_OPEN")
+            || crate::smoke::on("BRISK_SMOKE_TYPING")
+            || crate::smoke::on("BRISK_SMOKE_MDPREVIEW")
+    })
 }
 
 /// The next frame is timed from `t` (an action before the render, e.g. opening a file), not

@@ -220,6 +220,7 @@ impl Workspace {
             self.action_entry("Cut", Action::Cut, true, true),
             self.action_entry("Copy", Action::Copy, true, true),
             self.action_entry("Paste", Action::Paste, true, true),
+            self.action_entry("Compare with Clipboard", Action::CompareWithClipboard, true, true),
             Entry::Separator,
             self.action_entry("Find…", Action::Find, true, true),
             self.action_entry("Replace…", Action::Replace, true, true),

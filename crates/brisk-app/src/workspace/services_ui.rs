@@ -23,6 +23,8 @@ pub enum Item {
     /// An engine's Images node.
     Images(usize),
     Image(usize, u64),
+    /// An HTTP Client response (see `http_ui.rs`).
+    Http(u64),
 }
 
 impl Item {
@@ -87,6 +89,7 @@ impl Workspace {
         let valid = |s: &Option<Item>, runs: &[RunInfo]| match s {
             Some(Item::Run(id)) => runs.iter().any(|r| r.id == *id),
             Some(Item::Database) => has_results,
+            Some(Item::Http(id)) => self.http.entries.iter().any(|e| e.id == *id),
             Some(d) => docker.contains(d),
             None => false,
         };
@@ -105,6 +108,9 @@ impl Workspace {
         }
         self.services.selected = Some(item);
         self.docker_selected(item, cx);
+        if let Item::Http(id) = item {
+            self.http_selected(id, cx);
+        }
         if let (Item::Run(id), Some(p)) = (item, self.runs.panel.clone()) {
             p.update(cx, |p, cx| {
                 p.select_run(id);
@@ -142,6 +148,7 @@ impl Workspace {
         if self.db.results(cx).is_some() {
             items.push(Item::Database);
         }
+        items.extend(self.http.ids().into_iter().map(Item::Http));
         items.extend(self.docker.items());
         let at = self.services.selected.and_then(|s| items.iter().position(|i| *i == s));
         match e.keystroke.key.as_str() {
@@ -153,11 +160,11 @@ impl Workspace {
                 };
                 self.services_select(items[i], cx);
             }
-            "delete" => {
-                if let Some(Item::Run(id)) = self.services.selected {
-                    self.services_stop(id, cx);
-                }
-            }
+            "delete" => match self.services.selected {
+                Some(Item::Run(id)) => self.services_stop(id, cx),
+                Some(Item::Http(id)) => self.http_cancel(id),
+                _ => {}
+            },
             "enter" | "right" | "left" => match self.services.selected {
                 Some(it @ (Item::Images(_) | Item::DockerEngine(_))) => self.docker_toggle(it, cx),
                 _ => return false,
@@ -270,6 +277,10 @@ impl Workspace {
                     .child(format!("{title} · console")),
             );
         }
+        let http_rows = self.http_rows(sel, cx);
+        if !http_rows.is_empty() {
+            tree = tree.child(group("HTTP Client")).children(http_rows);
+        }
         let docker_rows = self.docker_rows(sel, cx);
         tree = tree
             .child(group("Docker").flex().items_center().pr(px(4.)).child(div().flex_1()).child(
@@ -286,12 +297,13 @@ impl Workspace {
         let right: gpui::AnyElement = match (sel, &self.runs.panel) {
             (Some(Item::Run(_)), Some(p)) => div().flex_1().min_w_0().h_full().child(p.clone()).into_any_element(),
             (Some(Item::Database), _) => self.render_db_results(cx),
+            (Some(Item::Http(id)), _) => self.render_http_pane(id),
             (Some(d), _) if d.is_docker() => self.render_docker_pane(d, cx),
             _ => crate::ui_kit::empty_state("play", "Select a run to see its console. Runs appear here as you start them (Shift+F10, Ctrl+Shift+F10).")
                 .into_any_element(),
         };
         // The shared tool window header: the title, then how many runs are live.
-        let running = runs.iter().filter(|r| r.running).count();
+        let running = runs.iter().filter(|r| r.running).count() + self.http.running(cx);
         let header = crate::ui_kit::tool_header()
             .when(!crate::theme::islands(), |d| d.border_b_1().border_color(Theme::divider()))
             .child(crate::ui_kit::tool_title("Services"))

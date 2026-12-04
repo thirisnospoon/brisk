@@ -29,6 +29,8 @@ brisk-lsp.workspace = true
 brisk-dap.workspace = true
 brisk-web.workspace = true
 brisk-update.workspace = true
+brisk-markdown.workspace = true
+brisk-http.workspace = true
 gpui = "0.2.2"
 # Already in the binary through gpui: the window handle for painting right after a key.
 raw-window-handle = "0.6"

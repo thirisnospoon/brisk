@@ -21,6 +21,8 @@ members = [
     "crates/brisk-docker",
     "crates/brisk-vm",
     "crates/brisk-web",
+    "crates/brisk-markdown",
+    "crates/brisk-http",
     "crates/brisk-update",
     "crates/brisk-app",
     "crates/brisk-setup",
@@ -66,6 +68,8 @@ brisk-docker = { path = "crates/brisk-docker" }
 brisk-web = { path = "crates/brisk-web" }
 brisk-update = { path = "crates/brisk-update" }
 brisk-index = { path = "crates/brisk-index" }
+brisk-markdown = { path = "crates/brisk-markdown" }
+brisk-http = { path = "crates/brisk-http" }
 
 ropey = { version = "1.6", default-features = false, features = ["simd"] } # only LF breaks lines, as in tree-sitter/ruff/git
 ignore = "0.4"
@@ -171,4 +175,8 @@ opt-level = "s"
 [profile.release.package.regex-syntax]
 opt-level = "s"
 [profile.release.package.usvg]
+opt-level = "s"
+[profile.release.package.pulldown-cmark]
+opt-level = "s"
+[profile.release.package.brisk-http]
 opt-level = "s"
