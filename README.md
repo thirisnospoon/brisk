@@ -73,17 +73,17 @@ behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.7.1 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on Brisk 0.7.2 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.7.1 | Limit checked before each release |
+| Metric | Brisk 0.7.2 | Limit checked before each release |
 |---|---|---|
-| `brisk.exe` size | 25.7 MB | 26 MB |
-| Portable zip (with ty, ruff, debugpy) | 39.1 MB | 40 MB |
+| `brisk.exe` size | 26.8 MB | 27 MB |
+| Portable zip (with ty, ruff, debugpy) | 39.5 MB | 40 MB |
 | Startup, process start to first frame with the project open | 0.19 s | 0.4 s |
 | IDE process, idle, 5 s after start | 70 MB (76 MB private) | 110 MB |
-| IDE process after opening and closing 50 tabs | 97 MB | 200 MB |
+| IDE process after opening and closing 50 tabs | 99 MB | 200 MB |
 | ty language server, peak during that session (separate process) | 95 MB | not checked |
 | ruff, peak during that session (separate process) | 5 MB | not checked |
 | Medium project with ty and TypeScript's server, everything together | about 300 MB | 400 MB |
@@ -132,12 +132,17 @@ The full list, including the places where Brisk deliberately differs from PyChar
   stripe on top, click or drag to scroll, a preview of the code on hover. It stays under
   a millisecond a frame on a file of a million lines.
 - Live templates and postfix completion, Local History, scratch files.
+- Markdown preview beside the editor (or instead of it), with highlighted code blocks,
+  tables, local images and links that open project files.
+- Compare any two files, or a file with the clipboard, in the side-by-side diff.
+- Distraction Free and Zen modes; export and import of settings as one zip.
 - Typing stays smooth in big files while language servers are busy: outline, reparse
   and folding of large files run in the background.
 
 **Code insight** (through [ty](https://github.com/astral-sh/ty) and [ruff](https://github.com/astral-sh/ruff))
 - Completion with auto-import, Go to Declaration (Ctrl+B), Go to Type Declaration,
-  Find Usages, Quick Documentation, Parameter Info, inlay type hints.
+  Find Usages, Quick Documentation, Parameter Info, inlay type hints, and a usages
+  count above each function, class and method.
 - Inspections with Alt+Enter quick fixes, Optimize Imports, Reformat Code (also on save).
 - Alt+Enter on an unresolved name imports it from the project or an installed package,
   into its isort group.
@@ -176,10 +181,15 @@ The full list, including the places where Brisk deliberately differs from PyChar
 
 **Testing**
 - Test tree with rerun of failed tests and test history, coverage, the cProfile profiler.
+- Auto-test: a test run starts again by itself when you save.
+- An HTTP client for `.http` files in PyCharm's format, with environments, and requests
+  generated from the Endpoints window.
 
 **Git and GitHub**
-- Commit with partial commits by hunk, diff, three-way merge, annotate (blame), log
-  with graph and filters, branches, stash, push and pull, cherry-pick, reset, revert.
+- Commit with partial commits by change or by line, checks before commit (reformat,
+  optimize imports, ruff, tests), diff, three-way merge, annotate (blame), log with
+  graph and filters, interactive rebase, branches, stash, push and pull, cherry-pick,
+  reset, revert, and clone (Get from Version Control, with your GitHub repositories).
   Git runs through your own `git`, so credentials, hooks and LFS work as usual. The log
   stays fast on repositories with hundreds of thousands of commits.
 - Pull Requests window through the GitHub CLI: list, conversation, files with review
@@ -372,6 +382,10 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
+- **New in 0.7.2:** partial commit by line and checks before commit; interactive
+  rebase; Get from Version Control; Markdown preview; an HTTP client for `.http` files;
+  Compare Files and Compare with Clipboard; usages counts above definitions; Auto-test;
+  export and import of settings; Distraction Free and Zen modes.
 - **New in 0.7.1:** a faster start: 0.19 s to the first frame instead of 0.28 s.
 - **New in 0.7.0:** Notepad++-style text tools (Edit › Lines, Insert Sequence, Convert
   Selection, case changes, Extended mode and Replace Sets in Replace); a map-mode

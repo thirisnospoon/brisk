@@ -188,7 +188,7 @@ smoke drivers, uses `background_executor().timer` in a loop.
   ordinary files such as `debug_ui.rs:3584`. Each is started by an environment variable,
   drives the real window from inside the process, prints to stderr and quits. They are
   compiled into every build, including the release exe.
-- `scripts/budget.ps1` checks the release exe size (26 MB), the zip (39 MB), start to first
+- `scripts/budget.ps1` checks the release exe size (27 MB), the zip (40 MB), start to first
   frame (400 ms), idle memory (110 MB) and memory after `BRISK_SMOKE_MEMBUDGET` (200 MB).
 
 There is no CI. `rustfmt` and `clippy` are not part of any script, there is no

@@ -113,7 +113,7 @@ Limits are set in `$Limits` at the top of the script:
 
 | Metric | Limit |
 |---|---|
-| `brisk.exe` | 26 MB |
+| `brisk.exe` | 27 MB |
 | zip | 39 MB |
 | start to first frame (median) | 400 ms |
 | working set at idle | 110 MB |

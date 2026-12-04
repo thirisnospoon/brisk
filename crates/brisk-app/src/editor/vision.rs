@@ -160,7 +160,8 @@ impl Editor {
             && !self.is_field
             && !self.diff_bg
             && self.revision.is_none()
-            && self.path.is_some()
+            // Tests are run, not called: in a test file every label would say "no usages".
+            && self.path.as_deref().is_some_and(|p| !brisk_run::pytest::is_test_file(p))
             && self.is_python()
             && self.buffer.len_lines() <= MAX_LINES
     }
