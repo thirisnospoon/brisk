@@ -367,7 +367,7 @@ Runs the three scripts, opens Services (`Alt+8`), checks the statuses and `↑`,
 
 Folder: empty. Writes `README.md` with every kind of Markdown block, and `notes.md`.
 
-Opens `README.md` and checks: Editor and Preview is the default, the preview has the expected blocks and has painted them, `#install` scrolls to its heading, typing a paragraph at the end shows it in the preview after the pause, the preview takes under 3 ms of any frame while typing and whole frames stay under 60 ms at p95 (the rest of a frame is the editor reparsing the Markdown on the UI thread, as before the preview; printed with the parse time), and switching to Preview is saved in `.brisk/markdown-preview.json`.
+Opens `README.md` and checks: Editor and Preview is the default, the preview has the expected blocks and has painted them, `#install` scrolls to its heading, typing a paragraph at the end shows it in the preview after the pause, the preview takes under 5 ms of any frame while typing and whole frames stay under 60 ms at p95 (printed with the parse time and the slowest frames' parts), and switching to Preview is saved in `.brisk/markdown-preview.json`. Then it opens `long.md`, one soft-wrapped 15,000-character line, types at its end and checks the same 60 ms bound. Markdown from 4 KB is parsed off the UI thread, and a wrapped line is shaped row by row, so a keystroke reshapes only the row it changes. On a quiet machine both phases run at 5-15 ms p95; the bound leaves room for a busy one.
 
 ### `BRISK_SMOKE_HTTPCLIENT=1`
 

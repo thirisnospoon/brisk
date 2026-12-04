@@ -250,6 +250,30 @@ impl Editor {
         (start, end)
     }
 
+    /// Where each row of a wrapped line starts in its drawn text `shown` (`raw` with its
+    /// hints), plus the end: one walk over the line, not one per row.
+    pub(super) fn row_bytes(&self, line: usize, raw: &str, shown: &str) -> Vec<usize> {
+        let breaks = self.wrap_breaks(line);
+        let mut out = Vec::with_capacity(breaks.len() + 2);
+        out.push(0);
+        let mut next = breaks.iter().peekable();
+        for (col, (byte, _)) in raw.char_indices().enumerate() {
+            while next.next_if(|&&b| b <= col).is_some() {
+                out.push(byte);
+            }
+        }
+        out.extend(next.map(|_| raw.len()));
+        self.display_bytes(line, raw, &mut out[1..]);
+        for b in &mut out {
+            *b = (*b).min(shown.len());
+            while !shown.is_char_boundary(*b) {
+                *b -= 1;
+            }
+        }
+        out.push(shown.len());
+        out
+    }
+
     /// The display row of the caret (its line's row plus the wrapped rows before it).
     pub(super) fn caret_row(&self) -> usize {
         let (line, col) = self.caret_line_col();

@@ -44,6 +44,36 @@ impl ShapedLine {
         self.layout.len
     }
 
+    /// Joins lines shaped piece by piece (the rows of a soft-wrapped line) into one, as if
+    /// it had been shaped whole: each piece comes with its byte offset in `text`, its glyphs
+    /// move right by the widths before it. Shaping a long line again on every keystroke
+    /// costs tens of milliseconds; pieces whose text did not change come from the cache.
+    pub fn join(parts: &[(usize, ShapedLine)], text: SharedString) -> ShapedLine {
+        let mut runs = Vec::new();
+        let mut decoration_runs = SmallVec::new();
+        let (mut x, mut ascent, mut descent, mut font_size) = (Pixels::ZERO, Pixels::ZERO, Pixels::ZERO, Pixels::ZERO);
+        for (at, part) in parts {
+            font_size = part.layout.font_size;
+            ascent = ascent.max(part.layout.ascent);
+            descent = descent.max(part.layout.descent);
+            for run in &part.layout.runs {
+                let glyphs = run
+                    .glyphs
+                    .iter()
+                    .map(|g| crate::ShapedGlyph { position: point(g.position.x + x, g.position.y), index: g.index + at, ..g.clone() })
+                    .collect();
+                runs.push(crate::ShapedRun { font_id: run.font_id, glyphs });
+            }
+            decoration_runs.extend(part.decoration_runs.iter().cloned());
+            x += part.layout.width;
+        }
+        ShapedLine {
+            layout: Arc::new(LineLayout { font_size, width: x, ascent, descent, runs, len: text.len() }),
+            text,
+            decoration_runs,
+        }
+    }
+
     /// Override the len, useful if you're rendering text a
     /// as text b (e.g. rendering invisibles).
     pub fn with_len(mut self, len: usize) -> Self {

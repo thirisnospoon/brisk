@@ -363,6 +363,24 @@ fn recolor(runs: Vec<TextRun>, range: Range<usize>, color: gpui::Hsla) -> Vec<Te
     out
 }
 
+/// The runs covering `range` of a line's text, cut to it (run lengths are bytes).
+/// A wrapped row to paint: (row index, wrapped row, the whole line's origin, the row's origin, clip).
+type Piece = (usize, usize, Point<Pixels>, Point<Pixels>, Bounds<Pixels>);
+
+fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for r in runs {
+        let (s, e) = (at, at + r.len);
+        at = e;
+        let (s, e) = (s.max(range.start), e.min(range.end));
+        if e > s {
+            out.push(TextRun { len: e - s, ..r.clone() });
+        }
+    }
+    out
+}
+
 fn char_to_byte(s: &str, col: usize) -> usize {
     s.char_indices().nth(col).map(|(b, _)| b).unwrap_or(s.len())
 }
@@ -734,7 +752,8 @@ impl Editor {
         }
         self.text();
         let large = self.is_big();
-        let off_thread = self.buffer.len_lines() > big::BG_PARSE_LINES;
+        let markdown = self.syntax.as_ref().is_some_and(|s| s.lang() == Lang::Markdown);
+        let off_thread = self.buffer.len_lines() > big::BG_PARSE_LINES || (markdown && self.text_cache.1.len() > big::BG_PARSE_MARKDOWN_BYTES);
         if let Some(s) = &mut self.syntax {
             // A long file with a tree: only shift the tree on this thread, the parse runs in
             // the background (`background_parse`). Even an incremental parse of a few
@@ -1980,6 +1999,9 @@ struct EditorElement {
 
 struct Prepaint {
     lines: Vec<ShapedLine>,
+    /// Soft wraps: each row of a line that wraps, shaped on its own (by row index), so a
+    /// frame paints the glyphs of the rows on screen, not the whole line once per row.
+    row_lines: std::collections::HashMap<usize, Vec<ShapedLine>>,
     numbers: Vec<ShapedLine>,
     /// Buffer line of each display row on screen.
     rows: Vec<usize>,
@@ -2209,6 +2231,7 @@ impl Element for EditorElement {
 
         let (caret_line, _) = ed.caret_line_col();
         let mut lines = Vec::with_capacity(rows.len());
+        let mut row_lines: std::collections::HashMap<usize, Vec<ShapedLine>> = std::collections::HashMap::new();
         let mut numbers = Vec::with_capacity(rows.len());
         let mut fold_marks = Vec::new();
         let mut inline_vals = Vec::new();
@@ -2269,7 +2292,28 @@ impl Element for EditorElement {
                 false => TextRun { font: gpui::Font { style: gpui::FontStyle::Italic, ..font(crate::theme::ui_font()) }, ..run(len, Theme::inlay_fg()) },
             });
             chips.extend(hint_chips.into_iter().map(|r| (ri, r)));
-            lines.push(window.text_system().shape_line(SharedString::from(text), font_size, &runs, None));
+            if wrapping && !ed.wrap_breaks(l).is_empty() {
+                let raw = b.line(l);
+                let bounds = {
+                    let _s = crate::stall::span("editor.rows.bounds");
+                    ed.row_bytes(l, &raw, &text)
+                };
+                let _s = crate::stall::span("editor.rows.shape");
+                let segs = bounds
+                    .windows(2)
+                    .map(|w| {
+                        let (b0, b1) = (w[0], w[1].max(w[0]));
+                        let seg = slice_runs(&runs, b0..b1);
+                        (b0, window.text_system().shape_line(SharedString::from(text[b0..b1].to_string()), font_size, &seg, None))
+                    })
+                    .collect::<Vec<_>>();
+                // The whole line, for positions, is put together from its rows: shaping
+                // 15,000 characters again on every keystroke takes tens of milliseconds.
+                lines.push(ShapedLine::join(&segs, SharedString::from(text)));
+                row_lines.insert(ri, segs.into_iter().map(|s| s.1).collect());
+            } else {
+                lines.push(window.text_system().shape_line(SharedString::from(text), font_size, &runs, None));
+            }
             if let Some(v) = ed.inline_value(l) {
                 let r = TextRun { font: gpui::Font { style: gpui::FontStyle::Italic, ..run(0, Theme::text_dim()).font }, ..run(v.len(), Theme::text_dim()) };
                 inline_vals.push((ri, window.text_system().shape_line(SharedString::from(v.to_string()), font_size, &[r], None)));
@@ -2361,6 +2405,7 @@ impl Element for EditorElement {
             .collect();
         Prepaint {
             lines,
+            row_lines,
             numbers,
             rows,
             wrap_sign,
@@ -2394,6 +2439,7 @@ impl Element for EditorElement {
         cx: &mut App,
     ) {
         let _paint = crate::stall::span("editor.paint");
+        let geom_span = crate::stall::span("editor.paint.geom");
         let focus = self.editor.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.editor.clone()), cx);
         let focused = focus.is_focused(window);
@@ -2826,7 +2872,9 @@ impl Element for EditorElement {
         };
         // Soft-wrapped lines: each row shows its piece of the shaped line, clipped to it, and the
         // rows that continue end with the wrap sign at the wrap column.
-        let mut pieces: Vec<(usize, Point<Pixels>, Bounds<Pixels>)> = Vec::new();
+        // (row index, sub-row, where the whole line goes, where the sub-row's own text goes, clip)
+        // (row index, wrapped row, the whole line's origin, the row's origin, the row's clip)
+        let mut pieces: Vec<Piece> = Vec::new();
         let mut signs: Vec<Point<Pixels>> = Vec::new();
         let multi: Vec<bool> = rows.iter().map(|&l| wrapping && n_rows(l) > 1).collect();
         let val_at: Vec<Option<Point<Pixels>>> = pp
@@ -2849,12 +2897,18 @@ impl Element for EditorElement {
                 }
                 let t = b.line(l);
                 for sub in 0..k {
-                    let (s, e) = ed.wrap_segment(l, sub);
                     let y = line_ys[i] + lh * sub as f32;
+                    // Rows above or below the text area: nothing to paint, nothing to measure
+                    // (measuring walks the glyphs of the whole line).
+                    if y + lh < bounds.top() || y > bounds.bottom() {
+                        continue;
+                    }
+                    let (s, e) = ed.wrap_segment(l, sub);
                     let x0 = row_x0(l, &t, sub);
                     let left = if sub == 0 { bounds.left() } else { x0 + sx_of(l, &t, s) };
                     let right = if sub + 1 == k { bounds.right() } else { x0 + sx_of(l, &t, e) };
-                    pieces.push((i, point(x0, y), Bounds::from_corners(point(left, y), point(right, y + lh))));
+                    let row_at = point(if sub == 0 { x0 } else { x0 + sx_of(l, &t, s) }, y);
+                    pieces.push((i, sub, point(x0, y), row_at, Bounds::from_corners(point(left, y), point(right, y + lh))));
                     if sub + 1 < k {
                         signs.push(point(sign_x, y));
                     }
@@ -2862,6 +2916,7 @@ impl Element for EditorElement {
             }
         }
 
+        drop(geom_span);
         let vision_painted = ed.vision.painted.clone();
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for q in under {
@@ -2887,9 +2942,19 @@ impl Element for EditorElement {
                 }
                 let _ = line.paint(point(text_x, *y), lh, window, cx);
             }
-            for (i, at, clip) in &pieces {
+            let _text = crate::stall::span("editor.paint.text");
+            for (i, sub, full_at, row_at, clip) in &pieces {
                 window.with_content_mask(Some(ContentMask { bounds: *clip }), |window| {
-                    let _ = pp.lines[*i].paint(*at, lh, window, cx);
+                    // The row's own shaped text at the row's start; the whole line (positioned
+                    // so this row shows through the clip) only if the row was not shaped.
+                    match pp.row_lines.get(i).and_then(|r| r.get(*sub)) {
+                        Some(row) => {
+                            let _ = row.paint(*row_at, lh, window, cx);
+                        }
+                        None => {
+                            let _ = pp.lines[*i].paint(*full_at, lh, window, cx);
+                        }
+                    }
                 });
             }
             if let Some(sign) = &pp.wrap_sign {
