@@ -8,6 +8,7 @@ mod ansi;
 mod autoimport;
 mod bars;
 mod big;
+mod commit;
 mod complete;
 mod console_find;
 mod dataview;
@@ -328,6 +329,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_GITX").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.gitx_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_COMMIT").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.commit_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_VCS").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.vcs_smoke(window, cx));

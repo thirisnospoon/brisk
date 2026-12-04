@@ -3,6 +3,7 @@
 
 mod bookmarks_ui;
 pub(crate) mod budget_probe;
+mod commit_checks_ui;
 mod console_ui;
 mod css_ui;
 mod db_ui;
