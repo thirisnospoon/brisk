@@ -314,10 +314,7 @@ pub fn send(req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
                     req.body.clear();
                     req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-length") && !k.eq_ignore_ascii_case("content-type"));
                 }
-                let host_changed = Url::parse(&next).map(|n| n.host != url.host).unwrap_or(true);
-                if host_changed {
-                    req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("cookie"));
-                }
+                drop_credentials(&mut req.headers, &url, Url::parse(&next).ok().as_ref());
                 redirects.push(next.clone());
                 req.url = next;
                 continue;
@@ -327,6 +324,41 @@ pub fn send(req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
         resp.redirects = redirects;
         return Ok(resp);
     }
+}
+
+/// A header that carries a secret: `Authorization`, `Cookie`, `X-Api-Key`, `X-Auth-Token`
+/// and the like.
+fn is_credential(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == "cookie" || ["auth", "api-key", "apikey", "api_key", "token", "secret", "password", "session"].iter().any(|w| n.contains(w))
+}
+
+/// A redirect to another host or port, or from HTTPS to plain HTTP (or to a URL that does not
+/// parse), loses the request's credentials, as in curl and browsers: a server must not be
+/// able to send them elsewhere or onto the wire in clear text.
+fn drop_credentials(headers: &mut Vec<(String, String)>, from: &Url, to: Option<&Url>) {
+    let same_place = to.is_some_and(|to| {
+        // An upgrade from http on 80 to https on 443 is the same server.
+        let same_port = to.port == from.port || (!from.tls && to.tls && from.port == 80 && to.port == 443);
+        to.host.eq_ignore_ascii_case(&from.host) && same_port && (to.tls || !from.tls)
+    });
+    if !same_place {
+        headers.retain(|(k, _)| !is_credential(k));
+    }
+}
+
+/// The longest status, header or chunk-size line read, and the most header lines in one
+/// response (interim ones included): a server cannot make the IDE buffer without end.
+const MAX_LINE: u64 = 64 * 1024;
+const MAX_HEADER_LINES: usize = 1000;
+
+/// `read_line` that fails on a line longer than [`MAX_LINE`].
+fn read_line(r: &mut impl BufRead, line: &mut String) -> std::io::Result<usize> {
+    let n = r.take(MAX_LINE + 1).read_line(line)?;
+    if n as u64 > MAX_LINE {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("a line longer than {} KB", MAX_LINE / 1024)));
+    }
+    Ok(n)
 }
 
 fn exchange(url: &Url, req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
@@ -359,9 +391,18 @@ fn exchange(url: &Url, req: &Prepared, cancel: &Cancel) -> Result<Response, Stri
     stream.write_all(&out).and_then(|_| stream.flush()).map_err(|e| io_err(e, req, cancel, "Sending the request"))?;
 
     let mut r = BufReader::new(stream);
+    let mut head_lines = 0;
+    let mut count_line = || {
+        head_lines += 1;
+        if head_lines > MAX_HEADER_LINES {
+            return Err(format!("The response has more than {MAX_HEADER_LINES} header lines"));
+        }
+        Ok(())
+    };
     let (version, status, reason, headers) = loop {
+        count_line()?;
         let mut line = String::new();
-        let n = r.read_line(&mut line).map_err(|e| io_err(e, req, cancel, "Reading the response"))?;
+        let n = read_line(&mut r, &mut line).map_err(|e| io_err(e, req, cancel, "Reading the response"))?;
         if n == 0 {
             return Err(if cancel.is_cancelled() { "Cancelled".into() } else { "The server closed the connection without a response".into() });
         }
@@ -375,8 +416,9 @@ fn exchange(url: &Url, req: &Prepared, cancel: &Cancel) -> Result<Response, Stri
         let reason = parts.next().unwrap_or("").to_string();
         let mut headers = Vec::new();
         loop {
+            count_line()?;
             let mut h = String::new();
-            let n = r.read_line(&mut h).map_err(|e| io_err(e, req, cancel, "Reading the headers"))?;
+            let n = read_line(&mut r, &mut h).map_err(|e| io_err(e, req, cancel, "Reading the headers"))?;
             let h = h.trim_end();
             if n == 0 || h.is_empty() {
                 break;
@@ -431,7 +473,7 @@ fn read_chunked(r: &mut impl BufRead, truncated: &mut bool) -> std::io::Result<V
     let mut out = Vec::new();
     loop {
         let mut line = String::new();
-        if r.read_line(&mut line)? == 0 {
+        if read_line(&mut *r, &mut line)? == 0 {
             return Ok(out);
         }
         let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or("").trim(), 16)
@@ -440,7 +482,7 @@ fn read_chunked(r: &mut impl BufRead, truncated: &mut bool) -> std::io::Result<V
             // Trailers, up to the empty line.
             loop {
                 let mut t = String::new();
-                if r.read_line(&mut t)? == 0 || t.trim().is_empty() {
+                if read_line(&mut *r, &mut t)? == 0 || t.trim().is_empty() {
                     return Ok(out);
                 }
             }
@@ -454,7 +496,7 @@ fn read_chunked(r: &mut impl BufRead, truncated: &mut bool) -> std::io::Result<V
             std::io::copy(&mut r.take((size - keep) as u64), &mut std::io::sink())?;
         }
         let mut crlf = String::new();
-        r.read_line(&mut crlf)?;
+        read_line(&mut *r, &mut crlf)?;
     }
 }
 
@@ -466,8 +508,14 @@ mod tests {
     /// A server for one or more connections: each gets the next canned answer; returns the
     /// address and a channel with the requests it read.
     fn serve(answers: Vec<Vec<u8>>) -> (String, std::sync::mpsc::Receiver<String>) {
+        serve_at(|_| answers)
+    }
+
+    /// [`serve`] with answers that may name the server's own port.
+    fn serve_at(answers: impl FnOnce(u16) -> Vec<Vec<u8>>) -> (String, std::sync::mpsc::Receiver<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
+        let answers = answers(l.local_addr().unwrap().port());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for answer in answers {
@@ -550,6 +598,64 @@ mod tests {
         assert_eq!(resp.redirects, [format!("http://{addr}/done")]);
         let _ = rx.recv().unwrap();
         assert!(rx.recv().unwrap().starts_with("GET /done HTTP/1.1"));
+    }
+
+    #[test]
+    fn redirect_to_another_host_drops_credentials() {
+        // The same server under another name: another host as far as the client knows.
+        let (addr, rx) = serve_at(|port| {
+            vec![
+                format!("HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}/next\r\nContent-Length: 0\r\n\r\n").into_bytes(),
+                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            ]
+        });
+        let mut r = req("GET", &format!("http://{addr}/start"));
+        for (k, v) in [("Authorization", "Bearer s3cret"), ("X-Api-Key", "k3y"), ("Cookie", "sid=1"), ("X-Trace", "keep")] {
+            r.headers.push((k.into(), v.into()));
+        }
+        let resp = send(&r, &Cancel::default()).unwrap();
+        assert_eq!(resp.status, 200);
+        assert!(rx.recv().unwrap().contains("X-Api-Key: k3y"));
+        let got = rx.recv().unwrap();
+        assert!(got.starts_with("GET /next HTTP/1.1") && got.contains("X-Trace: keep"), "{got}");
+        assert!(!got.contains("s3cret") && !got.contains("k3y") && !got.contains("sid=1"), "{got}");
+    }
+
+    #[test]
+    fn credentials_on_redirect() {
+        let url = |u: &str| Url::parse(u).unwrap();
+        let headers = || -> Vec<(String, String)> {
+            [("Authorization", "a"), ("x-api-key", "b"), ("Cookie", "c"), ("X-Auth-Token", "d"), ("Proxy-Authorization", "e"), ("Accept", "f")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .to_vec()
+        };
+        let kept = |from: &str, to: Option<&str>| {
+            let mut h = headers();
+            drop_credentials(&mut h, &url(from), to.map(url).as_ref());
+            h.into_iter().map(|(k, _)| k).collect::<Vec<_>>()
+        };
+        let all = headers().into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert_eq!(kept("https://api.example.org/a", Some("https://API.example.org/b")), all);
+        assert_eq!(kept("http://api.example.org/a", Some("https://api.example.org/b")), all);
+        for (from, to) in [
+            ("https://api.example.org/a", Some("http://api.example.org/b")),
+            ("https://api.example.org/a", Some("https://evil.example/b")),
+            ("http://api.example.org/a", Some("http://api.example.org:8080/b")),
+            ("https://api.example.org/a", None),
+        ] {
+            assert_eq!(kept(from, to), ["Accept"], "{from} -> {to:?}");
+        }
+    }
+
+    #[test]
+    fn endless_headers_are_an_error() {
+        let long = format!("HTTP/1.1 200 OK\r\nX-Long: {}\r\n\r\n", "x".repeat(MAX_LINE as usize + 1));
+        let many = format!("HTTP/1.1 200 OK\r\n{}\r\n", "X-A: 1\r\n".repeat(MAX_HEADER_LINES + 1));
+        let (addr, _rx) = serve(vec![long.into_bytes(), many.into_bytes()]);
+        let e = send(&req("GET", &format!("http://{addr}/")), &Cancel::default()).unwrap_err();
+        assert!(e.contains("longer than 64 KB"), "{e}");
+        let e = send(&req("GET", &format!("http://{addr}/")), &Cancel::default()).unwrap_err();
+        assert!(e.contains("more than 1000 header lines"), "{e}");
     }
 
     #[test]
