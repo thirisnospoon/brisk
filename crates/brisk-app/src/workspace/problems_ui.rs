@@ -1536,15 +1536,7 @@ fn reformat_offline(how: &Reformatter, root: &Path, path: &Path, text: &str, uni
     Some(match how {
         Reformatter::Biome(exe) => brisk_lsp::biome::format(exe, root, path, text),
         Reformatter::Prettier(node, script) => brisk_lint::prettier::format(node, script, root, path, text),
-        Reformatter::Builtin(kind) => brisk_format::format(
-            *kind,
-            &text.replace(
-                "
-
-", "\r\n",
-            ),
-            unit,
-        ),
+        Reformatter::Builtin(kind) => brisk_format::format(*kind, &text.replace("\r\n", "\n"), unit),
         Reformatter::TypeScript => return None,
     })
 }
@@ -1582,11 +1574,7 @@ impl Workspace {
                 };
                 let tab = unit.chars().count().max(1);
                 let request = server.formatting(&path, if unit == "\t" { 4 } else { tab }, unit != "\t");
-                let before = text.replace(
-                    "
-
-", "\r\n",
-                );
+                let before = text.replace("\r\n", "\n");
                 cx.background_executor().spawn(async move { request.await.map(|edits| brisk_lint::apply_edits(&before, &edits)) })
             }
             how => {
@@ -1605,17 +1593,8 @@ impl Workspace {
                     _ if ed.read(cx).buffer.version() != version => "Reformat Code: the file changed meanwhile; run it again".into(),
                     Ok(out) if out.is_empty() && !text.trim().is_empty() => format!("Reformat Code{by}: nothing came back; the file was not changed"),
                     Ok(out) => {
-                        let before = text.replace(
-                            "
-
-", "\r\n",
-                        );
-                        if out.replace(
-                            "
-
-", "\r\n",
-                        ) == before
-                        {
+                        let before = text.replace("\r\n", "\n");
+                        if out.replace("\r\n", "\n") == before {
                             "No changes: the code is already formatted".into()
                         } else {
                             brisk_history::record(&path, &before, brisk_history::Label::BeforeReformat);
@@ -1629,5 +1608,52 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_reformat_keeps_blank_lines() {
+        let (root, path) = (Path::new("."), Path::new("a.css"));
+        for text in ["a { color: red; }\n\nb { color: blue; }\n", "a { color: red; }\r\n\r\nb { color: blue; }\r\n"] {
+            let out = reformat_offline(&Reformatter::Builtin(brisk_format::Kind::Css), root, path, text, "    ").unwrap().unwrap();
+            assert!(out.contains("}\n\nb"), "blank line lost: {out:?}");
+        }
+        let toml = "[a]\nx=1\n\n[b]\ny=2\n";
+        let out = reformat_offline(&Reformatter::Builtin(brisk_format::Kind::Toml), root, Path::new("a.toml"), toml, "    ").unwrap().unwrap();
+        assert!(out.contains("\n\n[b]"), "blank line lost: {out:?}");
+    }
+
+    /// A string literal that is nothing but line breaks is how C1 got in: an escaped `"\r\n"`
+    /// expanded by a script into real line breaks. No source file may carry one.
+    #[test]
+    fn no_literal_made_of_raw_line_breaks() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut bad = Vec::new();
+        let mut stack = vec![crates.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|e| e == "rs") {
+                    let s = std::fs::read_to_string(&p).unwrap_or_default();
+                    let lines: Vec<&str> = s.lines().map(str::trim).collect();
+                    // A line that is a lone `"`, then only blank lines, then a line that
+                    // starts with `"`: the literal between them holds nothing but line breaks.
+                    let found = lines
+                        .iter()
+                        .enumerate()
+                        .any(|(i, l)| *l == "\"" && lines[i + 1..].iter().find(|l| !l.is_empty()).is_some_and(|next| next.starts_with('"')));
+                    if found {
+                        bad.push(p);
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "string literals made of raw line breaks in {bad:?}");
     }
 }
