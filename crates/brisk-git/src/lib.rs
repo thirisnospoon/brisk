@@ -435,12 +435,12 @@ impl Repo {
             // origin/feature → local "feature" tracking it (PyCharm "Checkout" on a remote branch).
             let local = branch.name.split_once('/').map(|(_, n)| n).unwrap_or(&branch.name);
             if self.run(&["rev-parse", "--verify", "--quiet", &format!("refs/heads/{local}")])?.status.success() {
-                self.git(&["switch", local])?;
+                self.git(&["switch", "--end-of-options", local])?;
             } else {
-                self.git(&["switch", "--track", "-c", local, &branch.name])?;
+                self.git(&["switch", "--track", "-c", local, "--end-of-options", &branch.name])?;
             }
         } else {
-            self.git(&["switch", &branch.name])?;
+            self.git(&["switch", "--end-of-options", &branch.name])?;
         }
         Ok(())
     }
@@ -465,7 +465,7 @@ impl Repo {
         if st.upstream.is_some() {
             self.git(&["push"])
         } else {
-            self.git(&["push", "--set-upstream", "origin", &branch])
+            self.git(&["push", "--set-upstream", "--end-of-options", "origin", &branch])
         }
     }
 }

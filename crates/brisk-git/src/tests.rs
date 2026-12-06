@@ -705,6 +705,25 @@ fn accept_yours_during_a_rebase_keeps_the_rebased_commit() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[test]
+fn branch_names_are_never_options() {
+    let (d, repo) = temp_repo("dash-branch");
+    fs::write(d.join("a.py"), "1\n").unwrap();
+    let a = vec!["a.py".to_string()];
+    repo.commit("first", &a, false, &a).unwrap();
+    // A branch whose name reads as an option: `git log --output=pwned.txt` writes a file.
+    let evil = "--output=pwned.txt";
+    sh(&d, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
+    let q = crate::LogQuery { branch: Some(evil.to_string()), path: Some("a.py".into()), ..Default::default() };
+    assert_eq!(repo.log_query(10, &q).unwrap().len(), 1);
+    assert!(repo.is_merged(evil));
+    assert_eq!(repo.merge_into_current(evil).unwrap(), "Already up to date");
+    repo.delete_branch(evil, false).unwrap();
+    assert!(!repo.branches().unwrap().iter().any(|b| b.name == evil));
+    assert!(!d.join("pwned.txt").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
 /// `BRISK_LOG_BENCH=<repo>`: time what the Log tab loads (status, refs, git log, graph
 /// layout); when the repository's commit-graph is missing or stale, write it
 /// (`Repo::write_commit_graph`, as the Log tab does) and time it all again. It changes the
