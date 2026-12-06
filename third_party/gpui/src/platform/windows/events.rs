@@ -1461,10 +1461,8 @@ fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
 }
 
 fn keyboard_uses_altgr() -> bool {
-    use crate::platform::windows::keyboard::WindowsKeyboardLayout;
-    WindowsKeyboardLayout::new()
-        .map(|layout| layout.uses_altgr())
-        .unwrap_or(false)
+    // brisk: asked of the layout, not looked up in a list of languages (see keyboard.rs).
+    crate::platform::windows::keyboard::current_layout_uses_altgr()
 }
 
 #[inline]

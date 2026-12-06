@@ -55,8 +55,3 @@ pub fn typed_text(k: &gpui::Keystroke) -> Option<&str> {
         _ => None,
     }
 }
-
-/// True if the key event should be treated as text for the editor (no shortcut modifiers).
-pub fn is_text_input(k: &gpui::Keystroke) -> bool {
-    !(k.modifiers.control || k.modifiers.platform) || (k.modifiers.control && k.modifiers.alt)
-}

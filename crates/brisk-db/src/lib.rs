@@ -17,7 +17,7 @@ mod tests;
 
 pub use brisk_platform::secrets::{forget_password, load_password, store_password};
 pub use config::{config_dir, load as load_sources, save as save_sources, CONFIG_FILE};
-pub use data::{apply_changes, change_sql, sql_literal, table_name, to_csv, to_inserts, to_json, to_tsv, RowChange};
+pub use data::{apply_changes, change_sql, sql_literal, table_name, to_csv, to_inserts, to_json, to_tsv, RowChange, Statement};
 pub use env::{env_value, find_env_source, EnvSource, ENV_FILES, URL_VARS};
 pub use meta::{error_position, line_col, run_page, table_ddl, table_details, Index, Key, KeyKind, TableDetails, TableView, Trigger};
 pub use split::{split_statements, statement_at};
@@ -412,6 +412,9 @@ pub trait Connection: Send {
     fn driver(&self) -> Driver;
     /// Run one statement and return at most `limit` rows.
     fn run(&mut self, sql: &str, limit: usize) -> Result<QueryOutput, String>;
+    /// Run one statement that returns no rows, with bind parameters (placeholders as
+    /// [`Statement`] writes them; each value text or NULL). Returns the rows affected.
+    fn execute_params(&mut self, sql: &str, params: &[Option<String>]) -> Result<u64, String>;
     fn canceller(&self) -> Canceller;
     /// e.g. "PostgreSQL 16.2".
     fn server_version(&mut self) -> String;
@@ -454,6 +457,23 @@ fn stmt_start(script: &str, stmt: &str) -> usize {
 pub fn is_ddl(stmt: &str) -> bool {
     let first = first_keyword(stmt);
     matches!(first.as_str(), "create" | "alter" | "drop" | "rename" | "truncate" | "comment") || (first == "attach" || first == "detach")
+}
+
+/// Can this statement run again to show another page, a sort or a filter of its results, or
+/// to export them all? Only reads: a plain SELECT / WITH / VALUES / TABLE (see
+/// `pg::wrappable`), SHOW, DESCRIBE and EXPLAIN without ANALYZE. An `INSERT … RETURNING`
+/// run twice inserts twice, and `nextval()` advances the sequence again.
+pub fn safe_to_rerun(stmt: &str, driver: Driver) -> bool {
+    let code = split::code_only(stmt, driver).to_ascii_lowercase();
+    let words: Vec<&str> = code.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| matches!(*w, "nextval" | "setval")) {
+        return false;
+    }
+    match first_keyword(stmt).as_str() {
+        "show" | "describe" | "desc" => true,
+        "explain" => !words.iter().any(|w| matches!(*w, "analyze" | "analyse")),
+        _ => pg::wrappable(stmt, driver),
+    }
 }
 
 /// First keyword of a statement, lowercase, skipping comments and parentheses.

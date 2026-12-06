@@ -33,9 +33,6 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn persist_breakpoints(&self, cx: &gpui::App) {
-        let path = store_path();
-        let mut all: serde_json::Map<String, Value> =
-            std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         let mut list = Vec::new();
         for (p, bps) in self.all_breakpoints(cx) {
             let rel = p.strip_prefix(&self.root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
@@ -44,17 +41,7 @@ impl Workspace {
             }
         }
         let key = self.root.to_string_lossy().to_lowercase();
-        if list.is_empty() {
-            all.remove(&key);
-        } else {
-            all.insert(key, Value::Array(list));
-        }
-        if let Some(d) = path.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        if let Ok(s) = serde_json::to_string_pretty(&Value::Object(all)) {
-            let _ = std::fs::write(path, s);
-        }
+        store_project_entry(&store_path(), key, (!list.is_empty()).then_some(Value::Array(list)));
     }
 
     /// A file was opened: its stored breakpoints move into the editor.

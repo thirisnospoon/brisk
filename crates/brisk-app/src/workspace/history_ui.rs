@@ -41,8 +41,10 @@ impl Workspace {
         let mut items = Vec::new();
         let mut labels = labels.iter().peekable();
         for r in &revs {
-            let text = r.text();
-            let summary = brisk_history::change_summary(&text, &current);
+            let summary = match r.text() {
+                Ok(text) => brisk_history::change_summary(&text, &current),
+                Err(e) => e,
+            };
             // A label goes above the newest revision not after it: that is the text it marks.
             while let Some(l) = labels.next_if(|l| l.at >= r.at) {
                 items.push(PopupItem {
@@ -117,7 +119,13 @@ impl Workspace {
         let title = format!("{name} (Local History ↔ Current)");
         let left = format!("{} — {}", rev.age(), rev.label.title());
         let right = if path.exists() { "Current".to_string() } else { "Current (deleted)".to_string() };
-        let text = rev.text();
+        let text = match rev.text() {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
         let view = cx.new(|cx| DiffView::new(title, Some(path.clone()), left, &text, right, &current, cx));
         self.open_diff(view, window, cx);
     }
@@ -126,7 +134,13 @@ impl Workspace {
     /// a deleted file is written back to disk and opened.
     pub(super) fn history_revert(&mut self, path: PathBuf, at: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(rev) = Self::history_revision(&path, at) else { return };
-        let text = rev.text();
+        let text = match rev.text() {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = format!("{e}: nothing was reverted");
+                return;
+            }
+        };
         let open = |this: &Self, cx: &Context<Self>| this.editors().find(|e| e.read(cx).path.as_ref() == Some(&path)).cloned();
         if !path.exists() && open(self, cx).is_none() {
             let r = path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::write(&path, &text));

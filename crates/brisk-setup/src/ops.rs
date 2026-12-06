@@ -51,14 +51,15 @@ pub fn modify(dir: &Path, version: &str, options: &Options, report: Report) -> R
 /// settings, consoles and saved passwords too.
 pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), String> {
     report(0.1, "Removing the Windows integration");
-    install::unregister()?;
+    // A shortcut or PATH that could not be removed does not stop the uninstall: the Apps &
+    // features entry is gone by now, so stopping here would leave an install nothing lists.
+    let integration = install::unregister().err();
     report(0.35, "Deleting files");
-    let (left, kept) = remove_install(dir);
+    let (left, at_restart, kept) = remove_install(dir);
     if settings {
         report(0.85, "Deleting settings");
         let cfg = brisk_platform::dirs::config_dir();
-        // Only a folder named Brisk, never something the environment pointed elsewhere.
-        if cfg.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Brisk")) {
+        if cfg.is_dir() {
             let _ = remove_dir(&cfg);
         }
     }
@@ -67,10 +68,17 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
     } else {
         report(1.0, "Done");
     }
-    if left > 0 {
-        return Err(format!("{left} file(s) were in use; Windows removes them at the next restart"));
+    let mut problems: Vec<String> = integration.into_iter().collect();
+    if left > 0 && at_restart {
+        problems.push(format!("{left} file(s) were in use; Windows removes them at the next restart"));
+    } else if left > 0 {
+        problems.push(format!("{left} file(s) were in use and could not be deleted: close Brisk, then delete {}", dir.display()));
     }
-    Ok(())
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 /// What the Brisk package and this setup put at the top of the install folder.
@@ -103,49 +111,55 @@ fn top_entry(name: &str) -> bool {
 /// Deletes what Brisk installed in `dir`, and `dir` itself when nothing else is left. The
 /// folder may have been an existing one (`--dir`), so anything Brisk did not put there
 /// stays; when such things are there, only the known files in `lib` go too. Returns how
-/// many files are left for the next restart and how many foreign items were kept.
-fn remove_install(dir: &Path) -> (usize, usize) {
+/// many files were left, whether all of them are set to go at the next restart, and how
+/// many foreign items were kept.
+fn remove_install(dir: &Path) -> (usize, bool, usize) {
     let entries: Vec<(PathBuf, String)> =
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.path(), e.file_name().to_string_lossy().into_owned())).collect();
     let mut kept = entries.iter().filter(|(_, n)| !top_entry(n)).count();
-    let mut left = 0;
+    let (mut left, mut at_restart) = (0, true);
+    let mut take = |(n, r): (usize, bool)| {
+        left += n;
+        at_restart &= r;
+    };
     for (p, name) in entries.iter().filter(|(_, n)| top_entry(n)) {
         if name.eq_ignore_ascii_case("lib") && kept > 0 && p.is_dir() {
             // Someone else's folder: only the package's own tools.
             for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
                 if lib_entry(&e.file_name().to_string_lossy()) {
-                    left += remove_any(&e.path());
+                    take(remove_any(&e.path()));
                 } else {
                     kept += 1;
                 }
             }
             let _ = std::fs::remove_dir(p);
         } else {
-            left += remove_any(p);
+            take(remove_any(p));
         }
     }
     if kept == 0 && std::fs::remove_dir(dir).is_err() && dir.exists() {
-        install::delete_on_reboot(dir);
+        at_restart &= install::delete_on_reboot(dir);
     }
-    (left, kept)
+    (left, at_restart, kept)
 }
 
-/// A file, or a folder with everything in it.
-fn remove_any(p: &Path) -> usize {
+/// A file, or a folder with everything in it: what is left, and whether it goes at restart.
+fn remove_any(p: &Path) -> (usize, bool) {
     if p.is_dir() {
         return remove_dir(p);
     }
     if std::fs::remove_file(p).is_ok() || !p.exists() {
-        return 0;
+        return (0, true);
     }
-    install::delete_on_reboot(p);
-    1
+    (1, install::delete_on_reboot(p))
 }
 
-/// Deletes `dir`; what cannot go now goes at the next restart. Returns how many were left.
-fn remove_dir(dir: &Path) -> usize {
+/// Deletes `dir`; what cannot go now goes at the next restart, if Windows agrees to that.
+/// Returns how many files were left, and whether all of what was left is set to go at the
+/// next restart.
+fn remove_dir(dir: &Path) -> (usize, bool) {
     if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-        return 0;
+        return (0, true);
     }
     let mut files = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
@@ -161,20 +175,20 @@ fn remove_dir(dir: &Path) -> usize {
         }
         i += 1;
     }
-    let mut left = 0;
+    let (mut left, mut at_restart) = (0, true);
     for f in files {
         if std::fs::remove_file(&f).is_err() {
-            install::delete_on_reboot(&f);
+            at_restart &= install::delete_on_reboot(&f);
             left += 1;
         }
     }
     // Deepest first.
     for d in dirs.iter().rev() {
         if std::fs::remove_dir(d).is_err() {
-            install::delete_on_reboot(d);
+            at_restart &= install::delete_on_reboot(d);
         }
     }
-    left
+    (left, at_restart)
 }
 
 /// An uninstaller running from the folder it deletes copies itself to the temp folder and
@@ -231,7 +245,7 @@ mod tests {
         for f in PACKAGE {
             write(&d.join(f));
         }
-        assert_eq!(remove_install(&d), (0, 0));
+        assert_eq!(remove_install(&d), (0, true, 0));
         assert!(!d.exists());
     }
 
@@ -243,7 +257,7 @@ mod tests {
         for f in PACKAGE.iter().chain(&foreign) {
             write(&d.join(f));
         }
-        assert_eq!(remove_install(&d), (0, foreign.len()));
+        assert_eq!(remove_install(&d), (0, true, foreign.len()));
         for f in PACKAGE {
             assert!(!d.join(f).exists(), "{f} is deleted");
         }

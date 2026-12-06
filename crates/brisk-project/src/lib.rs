@@ -17,15 +17,37 @@ pub use structure::{rel_path, Mark, Structure};
 /// folders: Brisk's own `.brisk` and PyCharm's `.idea`).
 const HIDDEN: &[&str] = &[".git", ".hg", ".svn", "__pycache__", ".DS_Store", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".brisk", ".idea"];
 const HIDDEN_EXT: &[&str] = &["pyc", "pyo"];
-/// Shown but marked excluded and never indexed.
-const EXCLUDED: &[&str] = &[".venv", "venv", "env", "node_modules", ".tox", "dist", "build", ".next", ".nuxt", "target"];
+/// Shown but marked excluded and never indexed, wherever they are: names nothing else uses.
+const EXCLUDED: &[&str] = &[".venv", "node_modules", ".tox", ".next", ".nuxt"];
+/// Excluded only where they are a Python environment (`pyvenv.cfg` or `conda-meta` inside):
+/// `app/config/env/` of settings modules is source.
+const ENV_NAMES: &[&str] = &["venv", "env"];
+/// Excluded only as a build's output: in the project root, or next to a project file.
+const OUTPUT_NAMES: &[&str] = &["build", "dist", "target"];
+/// Files that make a folder a project whose `build`, `dist` or `target` is its output.
+const MANIFESTS: &[&str] = &["pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml"];
 
 pub fn is_hidden(name: &str) -> bool {
     HIDDEN.contains(&name) || Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| HIDDEN_EXT.contains(&e))
 }
 
-pub fn is_excluded_dir(name: &str) -> bool {
-    EXCLUDED.contains(&name)
+/// Whether the folder `dir` of the project at `root` is excluded by its name: a dependency
+/// or tool folder anywhere, a virtual environment (`venv`, `env` with `pyvenv.cfg` or
+/// `conda-meta`), or build output (`build`, `dist`, `target` in the root or beside a project
+/// file such as `pyproject.toml` or `package.json`). Reads the disk only for those names.
+pub fn is_excluded_dir(dir: &Path, root: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else { return false };
+    if EXCLUDED.contains(&name) {
+        return true;
+    }
+    if ENV_NAMES.contains(&name) {
+        return dir.join("pyvenv.cfg").is_file() || dir.join("conda-meta").is_dir();
+    }
+    if OUTPUT_NAMES.contains(&name) {
+        let Some(parent) = dir.parent() else { return false };
+        return parent == root || MANIFESTS.iter().any(|m| parent.join(m).is_file());
+    }
+    false
 }
 
 pub type NodeId = usize;
@@ -122,9 +144,9 @@ impl ProjectTree {
         id
     }
 
-    /// A folder excluded by its name or by the user's mark.
-    fn excluded_dir(&self, name: &str, path: &Path) -> bool {
-        is_excluded_dir(name) || rel_path(self.root(), path).is_some_and(|r| self.structure.is_excluded(&r))
+    /// A folder excluded by its name (see [`is_excluded_dir`]) or by the user's mark.
+    fn excluded_dir(&self, path: &Path) -> bool {
+        is_excluded_dir(path, self.root()) || rel_path(self.root(), path).is_some_and(|r| self.structure.is_excluded(&r))
     }
 
     /// The folder's own mark, for its icon.
@@ -146,7 +168,7 @@ impl ProjectTree {
             }
             let parent_excluded = self.nodes[id].parent.is_some_and(|p| self.nodes[p].excluded);
             let n = &self.nodes[id];
-            let excluded = parent_excluded || (n.is_dir && self.excluded_dir(&n.name.clone(), &n.path.clone()));
+            let excluded = parent_excluded || (n.is_dir && self.excluded_dir(&n.path.clone()));
             self.nodes[id].excluded = excluded;
         }
         self.rows_dirty = true;
@@ -171,7 +193,7 @@ impl ProjectTree {
         let entries = read_entries(&dir);
         let mut ids = Vec::with_capacity(entries.len());
         for (name, path, is_dir) in entries {
-            let excluded = parent_excluded || (is_dir && self.excluded_dir(&name, &path));
+            let excluded = parent_excluded || (is_dir && self.excluded_dir(&path));
             ids.push(self.nodes.len());
             self.nodes.push(Node { name, path, is_dir, excluded, depth, parent: Some(id), children: None, expanded: false });
         }
@@ -269,7 +291,7 @@ impl ProjectTree {
                         self.nodes[c].expanded = false;
                         self.nodes[c].children = None;
                     }
-                    let excluded = parent_excluded || (is_dir && self.excluded_dir(&name, &path));
+                    let excluded = parent_excluded || (is_dir && self.excluded_dir(&path));
                     ids.push(self.nodes.len());
                     self.nodes.push(Node { name, path, is_dir, excluded, depth, parent: Some(id), children: None, expanded: false });
                 }
@@ -417,7 +439,7 @@ impl FileList {
                 let name = e.file_name().to_string_lossy();
                 let dir = e.file_type().is_some_and(|t| t.is_dir());
                 !(is_hidden(&name)
-                    || (dir && (is_excluded_dir(&name) || rel_path(&base, e.path()).is_some_and(|r| !r.is_empty() && structure.is_excluded(&r)))))
+                    || (dir && (is_excluded_dir(e.path(), &base) || rel_path(&base, e.path()).is_some_and(|r| !r.is_empty() && structure.is_excluded(&r)))))
             })
             .build_parallel();
         let (tx, rx) = std::sync::mpsc::channel::<String>();
@@ -510,6 +532,49 @@ impl FileList {
 
 #[cfg(test)]
 mod tests {
+    /// `env`, `build` and the like are excluded only where they are an environment or build
+    /// output; a source folder with such a name is listed and searched.
+    #[test]
+    fn excluded_only_where_they_are_what_they_look_like() {
+        let d = std::env::temp_dir().join(format!("brisk-excl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let file = |p: &str| {
+            let p = d.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        };
+        file("app/config/env/production.py");
+        file("app/build/steps.py");
+        file("app/target/aim.py");
+        file("venv/pyvenv.cfg");
+        file("venv/lib/site.py");
+        file("tools/env/conda-meta/history");
+        file("tools/env/lib/x.py");
+        file("build/out.py");
+        file("web/package.json");
+        file("web/dist/bundle.js");
+        file("web/node_modules/a/index.js");
+        file("deep/a/node_modules/b/index.js");
+        let list = super::FileList::scan(&d);
+        let has = |p: &str| list.files.iter().any(|f| f == p);
+        assert!(has("app/config/env/production.py"));
+        assert!(has("app/build/steps.py"));
+        assert!(has("app/target/aim.py"));
+        assert!(has("web/package.json"));
+        for gone in
+            ["venv/lib/site.py", "tools/env/lib/x.py", "build/out.py", "web/dist/bundle.js", "web/node_modules/a/index.js", "deep/a/node_modules/b/index.js"]
+        {
+            assert!(!has(gone), "{gone} listed");
+        }
+        // The tree marks the same folders.
+        let mut t = super::ProjectTree::new(&d);
+        let app = t.reveal(&d.join("app/config/env")).unwrap();
+        assert!(!t.nodes[app].excluded);
+        let venv = t.reveal(&d.join("venv")).unwrap();
+        assert!(t.nodes[venv].excluded);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn set_entries_reuses_nodes() {
         let d = std::env::temp_dir().join(format!("brisk-merge-{}", std::process::id()));

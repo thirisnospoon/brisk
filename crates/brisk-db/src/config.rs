@@ -48,7 +48,7 @@ pub fn save(root: &Path, sources: &[DataSource]) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let json = serde_json::to_string_pretty(&File { data_sources: sources.to_vec() }).map_err(std::io::Error::other)?;
-    std::fs::write(path, json + "\n")
+    brisk_platform::fs::write_atomic(&path, (json + "\n").as_bytes())
 }
 
 /// Values of `<tag>…</tag>` inside an XML fragment (no XML dependency for two small files).

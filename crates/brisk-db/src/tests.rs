@@ -523,6 +523,24 @@ fn export_formats() {
 }
 
 #[test]
+fn which_statements_run_again() {
+    let pg = |s: &str| safe_to_rerun(s, Driver::Postgres);
+    assert!(pg("select * from t order by id"));
+    assert!(pg("with x as (select 1) select * from x"));
+    assert!(pg("show search_path"));
+    assert!(pg("explain select * from t"));
+    assert!(pg("select * from log where note = 'insert into t'"));
+    assert!(!pg("insert into t (a) values (1) returning id"));
+    assert!(!pg("update t set a = 1 returning *"));
+    assert!(!pg("delete from t returning *"));
+    assert!(!pg("with d as (delete from t returning *) select * from d"));
+    assert!(!pg("select nextval('orders_id_seq')"));
+    assert!(!pg("explain analyze delete from t"));
+    assert!(!pg("select * from t for update"));
+    assert!(!safe_to_rerun("call refresh()", Driver::Mysql));
+}
+
+#[test]
 fn edits_in_one_transaction() {
     let mut c = memory();
     let c = c.as_mut();
@@ -540,18 +558,30 @@ fn edits_in_one_transaction() {
         RowChange::Insert(vec![("id".into(), Some("9".into())), ("n".into(), Some("90".into()))]),
         RowChange::Insert(vec![]),
     ];
-    let sql: Vec<String> = changes.iter().map(|ch| change_sql(Driver::Sqlite, "\"t\"", ch)).collect();
-    assert_eq!(sql[0], r#"UPDATE "t" SET "name" = 'a''1', "n" = NULL WHERE "id" = '1'"#);
-    assert_eq!(sql[1], r#"DELETE FROM "t" WHERE "id" = '2'"#);
-    assert_eq!(sql[2], r#"INSERT INTO "t" ("id", "n") VALUES ('9', '90')"#);
-    assert_eq!(sql[3], r#"INSERT INTO "t" DEFAULT VALUES"#);
+    let sql: Vec<Statement> = changes.iter().map(|ch| change_sql(Driver::Sqlite, "\"t\"", ch)).collect();
+    // The values go as bind parameters; the review shows them written in.
+    assert_eq!(sql[0].sql, r#"UPDATE "t" SET "name" = ?, "n" = ? WHERE "id" = ?"#);
+    assert_eq!(sql[0].params, [Some("a'1".to_string()), None, Some("1".to_string())]);
+    assert_eq!(sql[0].shown, r#"UPDATE "t" SET "name" = 'a''1', "n" = NULL WHERE "id" = '1'"#);
+    assert_eq!(sql[1].shown, r#"DELETE FROM "t" WHERE "id" = '2'"#);
+    assert_eq!(sql[2].shown, r#"INSERT INTO "t" ("id", "n") VALUES ('9', '90')"#);
+    assert_eq!(sql[3].shown, r#"INSERT INTO "t" DEFAULT VALUES"#);
+    let pg = change_sql(Driver::Postgres, "\"t\"", &changes[0]);
+    assert_eq!(pg.sql, r#"UPDATE "t" SET "name" = $1, "n" = $2 WHERE "id" = $3"#);
     assert_eq!(apply_changes(c, &sql).unwrap(), 4);
     let rows = |c: &mut dyn Connection| execute(c, "select id, name, n from t order by id", 100).0.pop().unwrap().rows;
     let s = |v: &str| Some(v.to_string());
     assert_eq!(rows(c), vec![vec![s("1"), s("a'1"), None], vec![s("3"), s("c"), s("30")], vec![s("9"), s("x"), s("90")], vec![s("10"), s("x"), None]]);
     // A failing statement rolls back the ones before it.
-    let bad = vec![change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("3") }), r#"UPDATE "t" SET "name" = NULL WHERE "id" = '1'"#.to_string()];
+    let bad =
+        vec![change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("3") }), Statement::plain(r#"UPDATE "t" SET "name" = NULL WHERE "id" = '1'"#)];
     assert!(apply_changes(c, &bad).unwrap_err().contains("NOT NULL"));
+    // A value is data, whatever quotes and backslashes it holds.
+    let tricky = "x' WHERE 1=1; --\\'";
+    let set = RowChange::Update { key: key("3"), set: vec![("name".into(), Some(tricky.into()))] };
+    assert_eq!(apply_changes(c, &[change_sql(Driver::Sqlite, "\"t\"", &set)]).unwrap(), 1);
+    let names = execute(c, "select name from t order by id", 100).0.pop().unwrap().rows;
+    assert_eq!(names, [[s("a'1")], [s(tricky)], [s("x")], [s("x")]]);
     // A row that is gone: nothing matched, all rolled back.
     let gone = vec![
         change_sql(Driver::Sqlite, "\"t\"", &RowChange::Delete { key: key("3") }),

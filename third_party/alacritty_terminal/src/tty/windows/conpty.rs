@@ -130,7 +130,13 @@ pub fn new(config: &Options, window_size: WindowSize) -> Result<Pty> {
         )
     };
 
-    assert_eq!(result, S_OK);
+    // brisk: an error, not a panic (on the UI thread, which aborts Brisk); and from here on
+    // the pseudoconsole is owned, so every early return below closes it instead of leaking
+    // its conhost.exe. It drops before `conout`, as `Conpty::drop` needs.
+    if result != S_OK {
+        return Err(Error::other(format!("CreatePseudoConsole failed: HRESULT {result:#010x}")));
+    }
+    let conpty = Conpty { handle: pty_handle, api };
 
     let mut success;
 
@@ -191,7 +197,7 @@ pub fn new(config: &Options, window_size: WindowSize) -> Result<Pty> {
             startup_info_ex.lpAttributeList,
             0,
             PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
-            pty_handle as *mut std::ffi::c_void,
+            conpty.handle as *mut std::ffi::c_void,
             mem::size_of::<HPCON>(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -241,8 +247,16 @@ pub fn new(config: &Options, window_size: WindowSize) -> Result<Pty> {
     let conin = UnblockedWriter::new(conin, PIPE_CAPACITY);
     let conout = UnblockedReader::new(conout, PIPE_CAPACITY);
 
-    let child_watcher = ChildExitWatcher::new(proc_info.hProcess)?;
-    let conpty = Conpty { handle: pty_handle as HPCON, api };
+    let child_watcher = match ChildExitWatcher::new(proc_info.hProcess) {
+        Ok(w) => w,
+        Err(e) => {
+            // brisk: the process handle leaked here.
+            unsafe { CloseHandle(proc_info.hProcess) };
+            // Closed while `conout` is still read.
+            drop(conpty);
+            return Err(e);
+        },
+    };
 
     Ok(Pty::new(conpty, conout, conin, child_watcher))
 }
@@ -307,7 +321,10 @@ fn add_windows_env_key_value_to_block(block: &mut Vec<u16>, key: &OsStr, value: 
 impl OnResize for Conpty {
     fn on_resize(&mut self, window_size: WindowSize) {
         let result = unsafe { (self.api.resize)(self.handle, window_size.into()) };
-        assert_eq!(result, S_OK);
+        // brisk: a failed resize (a size the console refuses) is not worth a panic.
+        if result != S_OK {
+            warn!("ResizePseudoConsole failed: HRESULT {result:#010x}");
+        }
     }
 }
 

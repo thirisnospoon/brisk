@@ -23,7 +23,9 @@ pub fn unregister() -> Result<(), String> {
     Err(NONE.into())
 }
 
-pub fn delete_on_reboot(_: &Path) {}
+pub fn delete_on_reboot(_: &Path) -> bool {
+    false
+}
 
 pub fn exe_of(_: u32) -> Option<PathBuf> {
     None

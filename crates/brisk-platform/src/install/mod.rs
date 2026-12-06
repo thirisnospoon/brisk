@@ -112,7 +112,8 @@ pub fn set_version(version: &str) -> Result<(), String> {
     sys::set_version(version)
 }
 
-/// Removes everything `register` set up (the files stay; the uninstaller deletes them).
+/// Removes everything `register` set up (the files stay; the uninstaller deletes them). Goes
+/// on past a step that fails; the error names those steps.
 pub fn unregister() -> Result<(), String> {
     sys::unregister()
 }
@@ -146,9 +147,10 @@ pub fn running_in(dir: &Path) -> Vec<u32> {
 }
 
 /// Asks Windows to delete `path` (a file or an empty folder) at the next restart: what an
-/// uninstaller cannot remove while it runs.
-pub fn delete_on_reboot(path: &Path) {
-    sys::delete_on_reboot(path);
+/// uninstaller cannot remove while it runs. False when Windows refused: that takes
+/// administrator rights, which a per-user uninstall does not have.
+pub fn delete_on_reboot(path: &Path) -> bool {
+    sys::delete_on_reboot(path)
 }
 
 /// Replaces the application manifest (resource 1) of `exe` with `xml`: the setup build

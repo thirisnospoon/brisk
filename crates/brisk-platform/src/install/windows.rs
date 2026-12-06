@@ -248,8 +248,20 @@ pub fn set_version(version: &str) -> Result<(), String> {
     create(UNINSTALL_KEY)?.set(Some("DisplayVersion"), version)
 }
 
+/// Every step runs even when one fails, and the Apps & features entry (with the key that
+/// says where Brisk is) goes last: an uninstall that stops halfway can be run again from
+/// there instead of leaving an install nothing knows about.
 pub fn unregister() -> Result<(), String> {
     let dir = installed().map(|i| i.dir);
+    let mut errors = Vec::new();
+    if let Some(dir) = &dir {
+        if let Err(e) = set_path(dir, false) {
+            errors.push(e);
+        }
+    }
+    if let Err(e) = shortcuts(Path::new(""), Path::new(""), false, false) {
+        errors.push(e);
+    }
     for (ext, _) in FILE_TYPES {
         delete_value(&format!(r"{CLASSES}\.{ext}\OpenWithProgids"), PROG_ID);
     }
@@ -259,12 +271,12 @@ pub fn unregister() -> Result<(), String> {
     for key in [format!(r"{CLASSES}\{PROG_ID}"), format!(r"{CLASSES}\Applications\brisk.exe"), APP_PATH_KEY.into(), UNINSTALL_KEY.into(), APP_KEY.into()] {
         delete_tree(&key);
     }
-    if let Some(dir) = &dir {
-        set_path(dir, false)?;
-    }
-    shortcuts(Path::new(""), Path::new(""), false, false)?;
     notify_shell();
-    Ok(())
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
 /// Adds `dir` to the user's PATH or takes it out, and tells running programs.
@@ -355,15 +367,12 @@ pub fn exe_of(pid: u32) -> Option<PathBuf> {
     }
 }
 
-pub fn delete_on_reboot(path: &Path) {
+pub fn delete_on_reboot(path: &Path) -> bool {
     let p: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
     // SAFETY: a valid path; null target means delete.
     unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileExW(
-            p.as_ptr(),
-            std::ptr::null(),
-            windows_sys::Win32::Storage::FileSystem::MOVEFILE_DELAY_UNTIL_REBOOT,
-        );
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(p.as_ptr(), std::ptr::null(), windows_sys::Win32::Storage::FileSystem::MOVEFILE_DELAY_UNTIL_REBOOT)
+            != 0
     }
 }
 
