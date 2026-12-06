@@ -256,10 +256,10 @@ pub fn build(root: &Path, cfg: &RunConfig) -> Result<Command, String> {
     // The Run console shows ANSI colors.
     env.insert("FORCE_COLOR".into(), "1".into());
     for (k, v) in envfile::load(root, cfg).unwrap_or_default() {
-        env.insert(k, v);
+        crate::set_env(&mut env, k, v);
     }
     for (k, v) in &cfg.env {
-        env.insert(k.clone(), v.clone());
+        crate::set_env(&mut env, k.clone(), v.clone());
     }
     Ok(Command { program, args, cwd, env })
 }

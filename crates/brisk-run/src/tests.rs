@@ -174,6 +174,51 @@ fn idea_import_and_temporaries() {
 }
 
 #[test]
+fn conda_env_is_activated_for_runs() {
+    let root = tmp("conda");
+    let prefix = root.join("envs").join("ml");
+    std::fs::create_dir_all(prefix.join("conda-meta")).unwrap();
+    let python = brisk_platform::python::Layout::host().prefix_python(&prefix);
+    let cfg = RunConfig::for_file(&root, &root.join("main.py"));
+    let cmd = build(&root, &cfg, &python);
+    let path = &cmd.env["PATH"];
+    for d in brisk_platform::python::Layout::host().conda_path_dirs(&prefix) {
+        assert!(path.contains(&d.display().to_string()), "{d:?} not in {path}");
+    }
+    assert_eq!(cmd.env["CONDA_PREFIX"], prefix.display().to_string());
+    // A plain interpreter changes nothing.
+    let cmd = build(&root, &cfg, &root.join("python.exe"));
+    assert!(!cmd.env.contains_key("PATH") && !cmd.env.contains_key("CONDA_PREFIX"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn env_names_differing_in_case() {
+    let mut env = HashMap::new();
+    set_env(&mut env, "PATH".into(), "venv".into());
+    set_env(&mut env, "Path".into(), "mine".into());
+    if cfg!(windows) {
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["Path"], "mine");
+    } else {
+        assert_eq!(env.len(), 2);
+    }
+    // A configuration's `Path` replaces the venv's PATH, every time.
+    let root = tmp("pathcase");
+    let bin = root.join(".venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(root.join(".venv/pyvenv.cfg"), "home = x\n").unwrap();
+    let mut cfg = RunConfig::for_file(&root, &root.join("main.py"));
+    cfg.env.insert("Path".into(), "mine".into());
+    let cmd = build(&root, &cfg, &bin.join("python.exe"));
+    if cfg!(windows) {
+        assert!(!cmd.env.contains_key("PATH"));
+        assert_eq!(cmd.env["Path"], "mine");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn venv_detection_and_labels() {
     let root = tmp("venv");
     let bin = root.join(".venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
