@@ -706,6 +706,25 @@ fn accept_yours_during_a_rebase_keeps_the_rebased_commit() {
 }
 
 #[test]
+fn partial_commit_is_refused_during_a_merge() {
+    let (d, repo) = conflicted("partial-merge", "t.txt", b"base\n", Some(b"mine\n"), Some(b"theirs\n"));
+    repo.resolve_with("t.txt", "both\n").unwrap();
+    fs::write(d.join("other.py"), "a\nb\n").unwrap();
+    let head = repo.git(&["rev-parse", "HEAD"]).unwrap();
+    let nk = hunk_key(&(0..0), ["a", "b"]);
+    let partial = vec![("other.py".to_string(), std::collections::HashSet::from([line_key(&nk, false, 1)]))];
+    let err = repo.commit_partial("merge", &["t.txt".to_string()], &partial, false).unwrap_err();
+    assert!(err.0.contains("merge is in progress"), "{err:?}");
+    // No commit was made, and the merge still waits for its own.
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]).unwrap(), head);
+    assert_eq!(repo.pending_operation(), Some("merge"));
+    // A whole-file commit still finishes the merge.
+    repo.commit("merge", &["t.txt".to_string()], false, &[]).unwrap();
+    assert_eq!(repo.git(&["rev-list", "--parents", "-n1", "HEAD"]).unwrap().split_whitespace().count(), 3);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn branch_names_are_never_options() {
     let (d, repo) = temp_repo("dash-branch");
     fs::write(d.join("a.py"), "1\n").unwrap();

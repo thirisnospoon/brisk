@@ -225,6 +225,13 @@ impl Repo {
         if message.trim().is_empty() && !amend {
             return Err(GitError("Commit message is empty".into()));
         }
+        // `git commit` would finish the operation with this commit: during a merge, a merge
+        // commit that records the other branch as merged without all of its changes. git
+        // itself refuses `git commit <paths>` there.
+        let pending = self.pending_operation().or_else(|| self.rebase_state().map(|_| "rebase"));
+        if let Some(op) = pending {
+            return Err(GitError(format!("A {op} is in progress: changes cannot be committed in part now. Include the whole files, or finish the {op} first")));
+        }
         let git_dir = PathBuf::from(self.git(&["rev-parse", "--absolute-git-dir"])?.trim());
         let index = git_dir.join("brisk-partial-index");
         let res = (|| {
