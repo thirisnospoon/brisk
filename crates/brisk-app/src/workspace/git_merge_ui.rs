@@ -147,7 +147,14 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 match res {
                     Ok(v) => {
-                        let label = source.map_or_else(|| "Their version".to_string(), |b| format!("Changes from {b}"));
+                        // In a rebase "Your version" is the commit being replayed (git's
+                        // `--theirs`); the other side is where it is being replayed onto.
+                        let label = match (v.rebase, source) {
+                            (true, Some(b)) => format!("Already rebased commits and {b}"),
+                            (true, None) => "Already rebased commits".to_string(),
+                            (false, Some(b)) => format!("Changes from {b}"),
+                            (false, None) => "Their version".to_string(),
+                        };
                         let view = cx.new(|cx| MergeView::new(rel, abs, label, v, cx));
                         this.open_merge(view, window, cx);
                     }
@@ -314,8 +321,15 @@ impl Workspace {
             .child(button("cf-yours", "Accept Yours", false).on_click(cx.listener(|this, _, _, cx| this.conflicts_accept(true, cx))))
             .child(button("cf-theirs", "Accept Theirs", false).on_click(cx.listener(|this, _, _, cx| this.conflicts_accept(false, cx))))
             .child(button("cf-merge", "Merge…", true).on_click(cx.listener(|this, _, w, cx| this.conflicts_merge(w, cx))));
+        // git's "ours" in a rebase is the branch being rebased onto: say which side is which.
+        let rebase = self.git(cx).is_some_and(|g| g.status.rebase.is_some());
+        let summary = if rebase {
+            format!("{} file(s) with conflicts. Yours: the commit being rebased; Theirs: the branch it is rebased onto", d.files.len())
+        } else {
+            format!("{} file(s) with merge conflicts", d.files.len())
+        };
         dialog_frame("conflicts-dialog", 640., "Conflicts")
-            .child(div().pb(px(8.)).text_color(Theme::text_muted()).child(format!("{} file(s) with merge conflicts", d.files.len())))
+            .child(div().pb(px(8.)).text_color(Theme::text_muted()).child(summary))
             .child(div().flex().gap(px(12.)).child(div().id("conflict-list").flex_1().max_h(ui_px(320.)).overflow_y_scroll().children(rows)).child(side))
             .child(
                 div()

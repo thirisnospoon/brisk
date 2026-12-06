@@ -663,6 +663,48 @@ fn commit_graph_matches_git_and_follows_new_commits() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[test]
+fn accept_yours_during_a_rebase_keeps_the_rebased_commit() {
+    // feature changes t.txt one way, main another; rebasing feature onto main conflicts.
+    let (d, repo) = temp_repo("rebase-sides");
+    fs::write(d.join("t.txt"), "base\n").unwrap();
+    sh(&d, &["add", "t.txt"]);
+    sh(&d, &["commit", "-q", "-m", "base"]);
+    sh(&d, &["switch", "-q", "-c", "feature"]);
+    fs::write(d.join("t.txt"), "mine\n").unwrap();
+    sh(&d, &["commit", "-q", "-a", "-m", "mine"]);
+    sh(&d, &["switch", "-q", "main"]);
+    fs::write(d.join("t.txt"), "upstream\n").unwrap();
+    sh(&d, &["commit", "-q", "-a", "-m", "upstream"]);
+    sh(&d, &["switch", "-q", "feature"]);
+    let out = git_cmd().arg("-C").arg(&d).args(["rebase", "main"]).output().unwrap();
+    assert!(!out.status.success(), "the rebase must conflict");
+    assert!(repo.rebase_state().is_some());
+
+    // "Yours" is the commit being rebased, not git's `--ours` (main).
+    let v = repo.conflict_versions("t.txt").unwrap();
+    assert!(v.rebase);
+    assert_eq!((v.ours.as_deref(), v.theirs.as_deref()), (Some("mine\n"), Some("upstream\n")));
+    assert_eq!(repo.merge_source().as_deref(), Some("main"));
+    repo.accept(&["t.txt".to_string()], true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("t.txt")).unwrap(), "mine\n");
+    assert!(repo.conflicts().unwrap().is_empty());
+    sh(&d, &["-c", "core.editor=true", "rebase", "--continue"]);
+    assert_eq!(repo.file_at("HEAD", "t.txt").unwrap().as_deref(), Some("mine\n"));
+    assert_eq!(repo.commit_message("HEAD").unwrap(), "mine");
+    let _ = fs::remove_dir_all(&d);
+
+    // Outside a rebase the sides are git's own: in a merge "yours" is the current branch.
+    let (d, repo) = conflicted("merge-sides", "t.txt", b"base\n", Some(b"mine\n"), Some(b"theirs\n"));
+    let v = repo.conflict_versions("t.txt").unwrap();
+    assert!(!v.rebase);
+    assert_eq!((v.ours.as_deref(), v.theirs.as_deref()), (Some("mine\n"), Some("theirs\n")));
+    assert_eq!(repo.merge_source().as_deref(), Some("other"));
+    repo.accept(&["t.txt".to_string()], true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("t.txt")).unwrap(), "mine\n");
+    let _ = fs::remove_dir_all(&d);
+}
+
 /// `BRISK_LOG_BENCH=<repo>`: time what the Log tab loads (status, refs, git log, graph
 /// layout); when the repository's commit-graph is missing or stale, write it
 /// (`Repo::write_commit_graph`, as the Log tab does) and time it all again. It changes the
