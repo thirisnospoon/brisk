@@ -725,6 +725,38 @@ fn partial_commit_is_refused_during_a_merge() {
 }
 
 #[test]
+fn many_files_commit_and_roll_back() {
+    // About 70 KB of paths: twice what fits on a Windows command line.
+    let (d, repo) = temp_repo("many-files");
+    fs::create_dir_all(d.join("a_rather_long_folder_name").join("and_a_nested_one_inside_it")).unwrap();
+    let names: Vec<String> = (0..1000).map(|i| format!("a_rather_long_folder_name/and_a_nested_one_inside_it/file_{i:04}.txt")).collect();
+    let write_all = |text: &str| {
+        for n in &names {
+            fs::write(d.join(n), text).unwrap();
+        }
+    };
+    write_all("1\n");
+    repo.commit("many", &names, false, &names).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(repo.git(&["ls-files"]).unwrap().lines().count(), 1000);
+
+    write_all("2\n");
+    let st = repo.status().unwrap();
+    repo.rollback(&st.changes).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(fs::read_to_string(d.join(&names[999])).unwrap(), "1\n");
+
+    // A partial commit with all but one whole, that one in part.
+    write_all("3\n");
+    let (whole, part) = names.split_at(999);
+    let partial = vec![(part[0].clone(), std::collections::HashSet::new())];
+    repo.commit_partial("many again", whole, &partial, false).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(repo.file_at("HEAD", &names[0]).unwrap().as_deref(), Some("3\n"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn branch_names_are_never_options() {
     let (d, repo) = temp_repo("dash-branch");
     fs::write(d.join("a.py"), "1\n").unwrap();

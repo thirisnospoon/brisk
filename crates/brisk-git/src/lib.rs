@@ -243,6 +243,45 @@ impl Repo {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// git with input on stdin and, if given, its own index file (`GIT_INDEX_FILE`).
+    fn git_with(&self, args: &[&str], stdin: Option<&[u8]>, index: Option<&Path>) -> Result<String> {
+        let mut c = git_cmd();
+        c.arg("-C").arg(&self.root).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if let Some(index) = index {
+            c.env("GIT_INDEX_FILE", index);
+        }
+        if stdin.is_some() {
+            c.stdin(Stdio::piped());
+        }
+        let mut child = c.spawn()?;
+        brisk_platform::process::adopt(&child);
+        if let (Some(data), Some(pipe)) = (stdin, child.stdin.take()) {
+            brisk_platform::process::feed_stdin(pipe, data.to_vec());
+        }
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let err = if err.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { err };
+            return Err(GitError(err));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// `git <args>` on a list of files. The paths go through stdin, not the command line:
+    /// Windows limits that to 32K characters, about a thousand paths. They are taken
+    /// literally, never as patterns.
+    fn git_paths<'a>(&self, args: &[&str], paths: impl IntoIterator<Item = &'a str>, index: Option<&Path>) -> Result<String> {
+        let mut list = Vec::new();
+        for p in paths {
+            list.extend_from_slice(p.as_bytes());
+            list.push(0);
+        }
+        let mut full = vec!["--literal-pathspecs"];
+        full.extend_from_slice(args);
+        full.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+        self.git_with(&full, Some(&list), index)
+    }
+
     pub fn status(&self) -> Result<Status> {
         let out = self.git(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
         let mut st = parse_status(&out);
@@ -373,16 +412,12 @@ impl Repo {
             return Err(GitError("No files selected".into()));
         }
         if !untracked.is_empty() {
-            let mut args = vec!["add", "--"];
-            args.extend(untracked.iter().map(String::as_str));
-            self.git(&args)?;
+            self.git_paths(&["add"], untracked.iter().map(String::as_str), None)?;
         }
         // During a merge, cherry-pick or revert git refuses a commit of some paths: stage
         // them and commit the index (the operation's own changes are staged already).
         if !files.is_empty() && !amend && self.pending_operation().is_some() {
-            let mut args = vec!["add", "-A", "--"];
-            args.extend(files.iter().map(String::as_str));
-            self.git(&args)?;
+            self.git_paths(&["add", "-A"], files.iter().map(String::as_str), None)?;
             self.git(&["commit", "-m", message])?;
             return self.git(&["rev-parse", "--short", "HEAD"]).map(|s| s.trim().to_string());
         }
@@ -398,11 +433,11 @@ impl Repo {
                 args.push("--only");
             }
         }
-        if !files.is_empty() {
-            args.push("--");
-            args.extend(files.iter().map(String::as_str));
+        if files.is_empty() {
+            self.git(&args)?;
+        } else {
+            self.git_paths(&args, files.iter().map(String::as_str), None)?;
         }
-        self.git(&args)?;
         self.git(&["rev-parse", "--short", "HEAD"]).map(|s| s.trim().to_string())
     }
 
@@ -417,15 +452,11 @@ impl Repo {
             .flat_map(|c| std::iter::once(c.path.as_str()).chain(c.old_path.as_deref().filter(|_| c.status == FileStatus::Renamed)))
             .collect();
         if !restore.is_empty() {
-            let mut args = vec!["restore", "--staged", "--worktree", "--source=HEAD", "--"];
-            args.extend(restore);
-            self.git(&args)?;
+            self.git_paths(&["restore", "--staged", "--worktree", "--source=HEAD"], restore, None)?;
         }
         let added: Vec<&str> = changes.iter().filter(|c| c.status == FileStatus::Added).map(|c| c.path.as_str()).collect();
         if !added.is_empty() {
-            let mut args = vec!["rm", "--cached", "--quiet", "--"];
-            args.extend(added);
-            self.git(&args)?;
+            self.git_paths(&["rm", "--cached", "--quiet"], added, None)?;
         }
         Ok(())
     }

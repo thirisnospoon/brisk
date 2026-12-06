@@ -8,12 +8,11 @@
 //! What is left out is a set of keys per file: [`hunk_key`] leaves out a whole hunk,
 //! [`line_key`] one line of it (a removed base line stays, an added line stays out).
 
-use crate::{git_cmd, GitError, Repo, Result};
+use crate::{GitError, Repo, Result};
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::path::PathBuf;
-use std::process::Stdio;
 
 /// The changed stretches of `current` against `base` as (base lines, current lines), with
 /// touching changes merged (one block of the diff window).
@@ -156,23 +155,7 @@ pub fn is_binary(bytes: &[u8]) -> bool {
 impl Repo {
     /// git with its own index file (and optional stdin).
     fn git_index(&self, index: &std::path::Path, args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
-        let mut c = git_cmd();
-        c.arg("-C").arg(self.root()).args(args).env("GIT_INDEX_FILE", index).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if stdin.is_some() {
-            c.stdin(Stdio::piped());
-        }
-        let mut child = c.spawn()?;
-        brisk_platform::process::adopt(&child);
-        if let (Some(data), Some(pipe)) = (stdin, child.stdin.take()) {
-            brisk_platform::process::feed_stdin(pipe, data.to_vec());
-        }
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let err = if err.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { err };
-            return Err(GitError(err));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        self.git_with(args, stdin, Some(index))
     }
 
     /// The bytes of `rel` at `rev` as stored (no line-ending change); `None` if it is not there.
@@ -191,7 +174,7 @@ impl Repo {
             Err(e) => return Err(GitError(format!("{rel}: {e}"))),
         };
         if base.as_deref().is_some_and(is_binary) || disk.as_deref().is_some_and(is_binary) {
-            self.git_index(index, &["add", "-A", "--", rel], None)?;
+            self.git_index(index, &["--literal-pathspecs", "add", "-A", "--", rel], None)?;
             return Ok(());
         }
         let text = |b: Option<Vec<u8>>| {
@@ -212,7 +195,7 @@ impl Repo {
             return Ok(());
         }
         let sha = self.git_index(index, &["hash-object", "-w", "--stdin", "--path", rel], Some(out.as_bytes()))?;
-        let staged = self.git_index(index, &["ls-files", "-s", "--", rel], None)?;
+        let staged = self.git_index(index, &["--literal-pathspecs", "ls-files", "-s", "--", rel], None)?;
         let mode = staged.split_whitespace().next().filter(|m| m.len() == 6).unwrap_or("100644").to_string();
         let info = format!("{mode},{},{rel}", sha.trim());
         self.git_index(index, &["update-index", "--add", "--cacheinfo", &info], None)?;
@@ -242,9 +225,7 @@ impl Repo {
                 self.git_index(&index, &["read-tree", "--empty"], None)?;
             }
             if !files.is_empty() {
-                let mut args = vec!["add", "-A", "--"];
-                args.extend(files.iter().map(String::as_str));
-                self.git_index(&index, &args, None)?;
+                self.git_paths(&["add", "-A"], files.iter().map(String::as_str), Some(&index))?;
             }
             for (rel, excluded) in partial {
                 self.stage_partial(&index, rel, excluded)?;
@@ -261,10 +242,7 @@ impl Repo {
         let _ = std::fs::remove_file(&index);
         res?;
         // The real index: the committed paths as they are in the new HEAD.
-        let mut args = vec!["reset", "-q", "--"];
-        args.extend(files.iter().map(String::as_str));
-        args.extend(partial.iter().map(|p| p.0.as_str()));
-        let _ = self.git(&args);
+        let _ = self.git_paths(&["reset", "-q"], files.iter().map(String::as_str).chain(partial.iter().map(|p| p.0.as_str())), None);
         self.git(&["rev-parse", "--short", "HEAD"]).map(|s| s.trim().to_string())
     }
 }
