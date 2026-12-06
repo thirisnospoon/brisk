@@ -65,10 +65,17 @@ pub fn system_legacy() -> &'static Encoding {
     }
 }
 
-/// Whether `bytes` contain at least one valid UTF-8 multi-byte character. Text in a legacy
-/// code page practically never does by accident.
-fn has_utf8_sequences(bytes: &[u8]) -> bool {
-    bytes.utf8_chunks().any(|c| !c.valid().is_ascii())
+/// Whether bytes that are not valid UTF-8 are still mostly UTF-8: UTF-8 text with a few stray
+/// bytes. Legacy code pages form a valid multi-byte sequence now and then by accident (in
+/// windows-1251 `Т` followed by `»` is `һ`), so one such sequence is not enough: the valid
+/// non-ASCII characters must outnumber the invalid sequences several times over.
+fn mostly_utf8(bytes: &[u8]) -> bool {
+    let (mut valid, mut invalid) = (0usize, 0usize);
+    for c in bytes.utf8_chunks() {
+        valid += c.valid().chars().filter(|ch| !ch.is_ascii()).count();
+        invalid += usize::from(!c.invalid().is_empty());
+    }
+    valid > 0 && valid >= 4 * invalid
 }
 
 fn looks_binary(bytes: &[u8]) -> bool {
@@ -87,11 +94,9 @@ pub fn decode(bytes: &[u8], legacy: &'static Encoding) -> Decoded {
     }
     match std::str::from_utf8(bytes) {
         Ok(t) => Decoded::Text { text: t.to_string(), encoding: TextEncoding::default(), lossy: false },
-        // UTF-8 with a few stray bytes (valid multi-byte characters elsewhere): read as the
-        // legacy code page it would turn every one of those characters into mojibake.
-        Err(_) if has_utf8_sequences(bytes) => {
-            Decoded::Text { text: String::from_utf8_lossy(bytes).into_owned(), encoding: TextEncoding::default(), lossy: true }
-        }
+        // UTF-8 with a few stray bytes (many valid multi-byte characters elsewhere): read as
+        // the legacy code page it would turn every one of those characters into mojibake.
+        Err(_) if mostly_utf8(bytes) => Decoded::Text { text: String::from_utf8_lossy(bytes).into_owned(), encoding: TextEncoding::default(), lossy: true },
         Err(_) => {
             let (text, lossy) = legacy.decode_without_bom_handling(bytes);
             Decoded::Text { text: text.into_owned(), encoding: TextEncoding { encoding: legacy, bom: false }, lossy }
@@ -155,6 +160,22 @@ mod tests {
         assert!(lossy(decode(&[0xFF, 0xFE, b'a', 0, 0x00, 0xD8], encoding_rs::WINDOWS_1252)));
         // A genuine cp1251 file is not lossy.
         assert!(!lossy(decode(&[0xEF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2], encoding_rs::WINDOWS_1251)));
+    }
+
+    #[test]
+    fn cp1251_with_an_accidental_utf8_sequence_is_cp1251() {
+        // `Т»` (0xD2 0xBB) is also valid UTF-8 (`һ`); the file is still windows-1251.
+        for src in ["print(\"«ТЕСТ»\")\n", "# Ёлка №1 «Т»\n"] {
+            let (bytes, _, _) = encoding_rs::WINDOWS_1251.encode(src);
+            match decode(&bytes, encoding_rs::WINDOWS_1251) {
+                Decoded::Text { text, encoding, lossy } => {
+                    assert_eq!(text, src);
+                    assert_eq!(encoding.encoding, encoding_rs::WINDOWS_1251);
+                    assert!(!lossy);
+                }
+                Decoded::Binary => panic!("binary"),
+            }
+        }
     }
 
     #[test]

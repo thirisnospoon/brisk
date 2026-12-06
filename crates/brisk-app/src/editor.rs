@@ -176,6 +176,9 @@ pub struct Editor {
     /// Each checker's latest results (ruff, ty).
     by_source: [Vec<Diagnostic>; 7],
     pub diag_version: u64,
+    /// The text of `diag_version`: problem and fix positions are in it (a rope copy shares
+    /// its storage).
+    diag_rope: brisk_text::TextRope,
     /// The buffer version last handed to ruff (the workspace schedules checks).
     pub lint_sent: u64,
     /// Problem under the mouse and where the mouse is.
@@ -218,6 +221,8 @@ pub struct Editor {
     /// The change marker popup: (change index, buffer version it was opened at).
     vcs_popup: Option<(usize, u64)>,
     sel_stack: select::SelStack,
+    /// The buffer version right after Insert Sequence's last live preview.
+    seq_preview: u64,
     /// Ctrl+wheel distance not yet turned into a font size step.
     zoom_acc: f32,
     /// `.editorconfig` settings for this file.
@@ -381,6 +386,15 @@ fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
     out
 }
 
+/// Char ranges in `b`'s current text for `edits` made for the text `rope` of buffer version
+/// `version`, moved through the edits made since. None when an edit's own range was changed
+/// meanwhile: it would land on text it was not made for.
+fn map_edits(b: &Buffer, edits: &[brisk_lint::Edit], version: u64, rope: &brisk_text::TextRope) -> Option<Vec<(Range<usize>, String)>> {
+    let changes = b.changes_since(version)?;
+    let pos = |p: brisk_lint::Pos| brisk_text::rope_pos(rope, p.line, p.col);
+    edits.iter().map(|e| brisk_text::map_range_through(pos(e.start)..pos(e.end), &changes).map(|r| (r, e.content.clone()))).collect()
+}
+
 fn char_to_byte(s: &str, col: usize) -> usize {
     s.char_indices().nth(col).map(|(b, _)| b).unwrap_or(s.len())
 }
@@ -468,6 +482,7 @@ impl Editor {
             diagnostics: Vec::new(),
             by_source: Default::default(),
             diag_version: u64::MAX,
+            diag_rope: Default::default(),
             lint_sent: u64::MAX,
             hover: None,
             tip_hovered: false,
@@ -492,6 +507,7 @@ impl Editor {
             ann_hover: None,
             vcs_popup: None,
             sel_stack: Default::default(),
+            seq_preview: u64::MAX,
             zoom_acc: 0.0,
             editorconfig,
             gutter_hover: false,
@@ -574,6 +590,7 @@ impl Editor {
             diagnostics: Vec::new(),
             by_source: Default::default(),
             diag_version: u64::MAX,
+            diag_rope: Default::default(),
             lint_sent: u64::MAX,
             hover: None,
             tip_hovered: false,
@@ -598,6 +615,7 @@ impl Editor {
             ann_hover: None,
             vcs_popup: None,
             sel_stack: Default::default(),
+            seq_preview: u64::MAX,
             zoom_acc: 0.0,
             editorconfig: Default::default(),
             gutter_hover: false,
@@ -829,6 +847,7 @@ impl Editor {
         all.sort_by_key(|d| (d.start, d.severity));
         self.diagnostics = all;
         self.diag_version = version;
+        self.diag_rope = self.buffer.rope().clone();
         self.hover = None;
         self.tip_hovered = false;
         self.caret_tip = None;
@@ -904,6 +923,12 @@ impl Editor {
         Some(self.diagnostics[i].title())
     }
 
+    /// No edits: a file at a revision, or one that could not be read (saving it is blocked,
+    /// so an edit would be lost).
+    pub(crate) fn edits_blocked(&self) -> bool {
+        self.buffer.read_only || self.read_error.is_some()
+    }
+
     /// Problems Alt+Enter offers fixes for: the one at the caret, else those on its line.
     pub fn problems_at_caret(&self) -> Vec<Diagnostic> {
         let caret = self.buffer.primary().head;
@@ -919,17 +944,59 @@ impl Editor {
         self.diag_at(self.buffer.primary().head).map(|i| self.diagnostics[i].headline())
     }
 
-    /// Apply a ruff quick fix as one undoable edit.
-    pub fn apply_fix(&mut self, fix: &Fix, cx: &mut Context<Self>) {
-        let edits = fix.edits.iter().map(|e| (self.pos_of(e.start)..self.pos_of(e.end), e.content.clone())).collect();
+    /// The text as it is now, for edits that will arrive later ([`Self::apply_edits_at`]).
+    pub fn snapshot(&self) -> (u64, brisk_text::TextRope) {
+        (self.buffer.version(), self.buffer.rope().clone())
+    }
+
+    fn map_edits(&self, edits: &[brisk_lint::Edit], version: u64, rope: &brisk_text::TextRope) -> Option<Vec<(Range<usize>, String)>> {
+        map_edits(&self.buffer, edits, version, rope)
+    }
+
+    /// Apply a quick fix of one of the problems shown as one undoable edit. Its positions are
+    /// in the text the problems were found in; edits typed since move them. False (with a
+    /// status message) when the fix no longer fits the text.
+    pub fn apply_fix(&mut self, fix: &Fix, cx: &mut Context<Self>) -> bool {
+        // A fix from a list of problems that has been replaced since: no text to place it in.
+        let known = self.diagnostics.iter().any(|d| d.fix.as_ref() == Some(fix));
+        let rope = self.diag_rope.clone();
+        let Some(edits) = known.then(|| self.map_edits(&fix.edits, self.diag_version, &rope)).flatten() else {
+            cx.emit(EditorEvent::Status("The code changed since the problem was found; the fix was not applied".into()));
+            return false;
+        };
         self.buffer.replace_ranges(edits);
         self.caret_tip = None;
         cx.notify();
+        true
     }
 
-    /// "Suppress for line": add `# noqa: CODE` on the problem's line.
+    /// Apply edits made for the text of `base` (from [`Self::snapshot`]) as one undoable step,
+    /// moved through what was typed since. False when they no longer fit the text.
+    pub fn apply_edits_at(&mut self, edits: &[brisk_lint::Edit], base: &(u64, brisk_text::TextRope), cx: &mut Context<Self>) -> bool {
+        let Some(edits) = self.map_edits(edits, base.0, &base.1) else { return false };
+        self.buffer.replace_ranges(edits);
+        cx.notify();
+        true
+    }
+
+    /// Apply edits whose positions are in the current text as one undoable step.
+    pub fn apply_edits_now(&mut self, edits: &[brisk_lint::Edit], cx: &mut Context<Self>) {
+        let edits = edits.iter().map(|e| (self.pos_of(e.start)..self.pos_of(e.end), e.content.clone())).collect();
+        self.buffer.replace_ranges(edits);
+        cx.notify();
+    }
+
+    /// "Suppress for line": add `# noqa: CODE` on the problem's line (where that line is
+    /// now, if lines were added above it since the check; not if it was edited).
     pub fn suppress(&mut self, d: &Diagnostic, cx: &mut Context<Self>) {
-        let Some(line) = d.noqa_line.filter(|&l| l < self.buffer.len_lines()) else { return };
+        let Some(line) = d.noqa_line else { return };
+        let whole = brisk_lint::Edit { start: brisk_lint::Pos { line, col: 0 }, end: brisk_lint::Pos { line, col: usize::MAX }, content: String::new() };
+        let rope = self.diag_rope.clone();
+        let mapped = self.diagnostics.contains(d).then(|| self.map_edits(&[whole], self.diag_version, &rope)).flatten();
+        let Some(line) = mapped.and_then(|m| m.first().map(|(r, _)| self.buffer.pos_to_line_col(r.start).0)) else {
+            cx.emit(EditorEvent::Status("The code changed since the problem was found; it was not suppressed".into()));
+            return;
+        };
         let old = self.buffer.line(line);
         let new = if brisk_lint::is_ty_code(&d.code) { brisk_lint::ty_ignore_line(&old, &d.code) } else { brisk_lint::noqa_line(&old, &d.code) };
         let start = self.buffer.line_start(line);
@@ -1295,45 +1362,14 @@ impl Editor {
                 remember_clip(&text);
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 if action == A::Cut {
-                    if whole_line {
-                        b.delete_lines();
-                    } else {
-                        b.insert("");
-                    }
+                    b.cut();
                 }
             }
             A::Paste => {
                 if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     let t = t.replace("\r\n", "\n");
                     remember_clip(&t);
-                    let line_paste = t.ends_with('\n') && t.matches('\n').count() == 1 && b.selections.iter().all(|s| s.is_empty());
-                    // One line per caret (a multi-caret copy): each caret gets its own line.
-                    let pieces: Vec<String> = t.strip_suffix('\n').unwrap_or(&t).split('\n').map(str::to_string).collect();
-                    if b.selections.len() > 1 && pieces.len() == b.selections.len() {
-                        if t.ends_with('\n') && b.selections.iter().all(|s| s.is_empty()) {
-                            // Whole lines from a multi-caret line copy: each above its caret's line.
-                            let starts: Vec<usize> = b.selections.iter().map(|s| b.line_start(b.pos_to_line_col(s.head).0)).collect();
-                            b.selections = starts.into_iter().map(Selection::caret).collect();
-                            let lines: Vec<String> = pieces.iter().map(|p| format!("{p}\n")).collect();
-                            b.insert_each(&lines);
-                        } else {
-                            b.insert_each(&pieces);
-                        }
-                    } else if line_paste {
-                        // Whole-line paste goes above the current line, like PyCharm.
-                        let carets: Vec<usize> = b.selections.iter().map(|s| s.head).collect();
-                        b.selections = carets
-                            .iter()
-                            .map(|&p| {
-                                let (l, _) = b.pos_to_line_col(p);
-                                Selection::caret(b.line_start(l))
-                            })
-                            .collect();
-                        b.insert(&t);
-                    } else {
-                        // Python: a pasted block takes the indent of where it goes.
-                        b.paste_python(&t);
-                    }
+                    b.paste(&t);
                 }
             }
             A::ExtendSelection => {
@@ -1950,6 +1986,9 @@ impl EntityInputHandler for Editor {
     }
 
     fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, _sel: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+        if self.read_error.is_some() {
+            return;
+        }
         let len = self.buffer.len_chars();
         if let Some(m) = self.marked.take() {
             // The buffer may have shrunk under an open composition (reload, undo): clamp.
@@ -3184,5 +3223,40 @@ impl Element for EditorElement {
                 None => ed.stop_caret_look(),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod map_edits_tests {
+    use super::*;
+    use brisk_lint::{Edit, Pos};
+
+    fn edit(line: usize, c0: usize, c1: usize, s: &str) -> Edit {
+        Edit { start: Pos { line, col: c0 }, end: Pos { line, col: c1 }, content: s.into() }
+    }
+
+    #[test]
+    fn fixes_follow_lines_typed_above() {
+        // ruff: delete line 1 (`import os`). A line typed at the top moves it to line 2.
+        let mut b = Buffer::new("x = 1\nimport os\ny = 2\n");
+        let (v, rope) = (b.version(), b.rope().clone());
+        b.set_caret(0, false);
+        b.insert("# new\n");
+        let del = Edit { start: Pos { line: 1, col: 0 }, end: Pos { line: 2, col: 0 }, content: String::new() };
+        let edits = map_edits(&b, &[del], v, &rope).unwrap();
+        b.replace_ranges(edits);
+        assert_eq!(b.text(), "# new\nx = 1\ny = 2\n");
+    }
+
+    #[test]
+    fn fixes_on_edited_text_are_refused() {
+        let mut b = Buffer::new("if x == None: pass\n");
+        let (v, rope) = (b.version(), b.rope().clone());
+        // `==` at columns 5..7 became `!=`.
+        b.set_selections(vec![brisk_text::Selection { anchor: 5, head: 6, goal_col: None }]);
+        b.insert("!");
+        assert_eq!(map_edits(&b, &[edit(0, 5, 7, "is")], v, &rope), None);
+        // Untouched text elsewhere on the line still maps.
+        assert_eq!(map_edits(&b, &[edit(0, 0, 2, "elif")], v, &rope), Some(vec![(0..2, "elif".to_string())]));
     }
 }

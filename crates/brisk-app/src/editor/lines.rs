@@ -56,7 +56,7 @@ impl Editor {
 
     /// Runs a Lines operation (see the module doc).
     pub fn run_line_op(&mut self, op: LineOp, cx: &mut Context<Self>) {
-        if self.buffer.read_only || self.lines.busy {
+        if self.edits_blocked() || self.lines.busy {
             return;
         }
         let matcher = match op {

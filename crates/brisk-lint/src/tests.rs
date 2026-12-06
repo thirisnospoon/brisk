@@ -43,6 +43,17 @@ fn parse_and_fix() {
 }
 
 #[test]
+fn apply_edits_clamps_columns_and_keeps_insertion_order() {
+    let edit = |l0, c0, l1, c1, s: &str| Edit { start: Pos { line: l0, col: c0 }, end: Pos { line: l1, col: c1 }, content: s.into() };
+    // A column past the line's end stops at the end, before its newline.
+    assert_eq!(apply_edits("ab\ncd\nef\n", &[edit(0, 0, 0, 4, "X")]), "X\ncd\nef\n");
+    assert_eq!(apply_edits("ab\ncd", &[edit(1, 9, 1, 9, "!")]), "ab\ncd!");
+    // Insertions at one place in the order given, before a replacement starting there.
+    assert_eq!(apply_edits("x", &[edit(0, 0, 0, 0, "a"), edit(0, 0, 0, 0, "b")]), "abx");
+    assert_eq!(apply_edits("xy", &[edit(0, 0, 0, 1, "R"), edit(0, 0, 0, 0, "a"), edit(0, 0, 0, 0, "b")]), "abRy");
+}
+
+#[test]
 fn noqa() {
     assert_eq!(noqa_line("import os", "F401"), "import os  # noqa: F401");
     assert_eq!(noqa_line("import os  # noqa: E401", "F401"), "import os  # noqa: E401, F401");

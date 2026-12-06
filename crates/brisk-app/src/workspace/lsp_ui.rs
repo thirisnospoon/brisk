@@ -1363,10 +1363,7 @@ impl Workspace {
                 None => brisk_history::record_path(&file, brisk_history::Label::BeforeRefactor),
             }
             match open {
-                Some(ed) => {
-                    let fix = brisk_lint::Fix { message: String::new(), safe: true, edits };
-                    ed.update(cx, |e, cx| e.apply_fix(&fix, cx));
-                }
+                Some(ed) => ed.update(cx, |e, cx| e.apply_edits_now(&edits, cx)),
                 None => {
                     let r = std::fs::read_to_string(&file).and_then(|t| {
                         let crlf = t.contains("\r\n");
@@ -1686,14 +1683,17 @@ impl Workspace {
         let Some(path) = ed.read(cx).path.clone() else { return };
         let Some(server) = self.server_for(&path) else { return };
         let fut = server.resolve_completion(&path, raw);
+        // The import arrives later: its place follows what is typed meanwhile.
+        let base = ed.read(cx).snapshot();
         cx.spawn(async move |_, cx| {
             let Ok(edits) = fut.await else { return };
             if edits.is_empty() {
                 return;
             }
             let _ = ed.update(cx, |e, cx| {
-                let fix = brisk_lint::Fix { message: String::new(), safe: true, edits };
-                e.apply_fix(&fix, cx);
+                if !e.apply_edits_at(&edits, &base, cx) {
+                    cx.emit(crate::editor::EditorEvent::Status("The code changed where the import goes; it was not added".into()));
+                }
             });
         })
         .detach();

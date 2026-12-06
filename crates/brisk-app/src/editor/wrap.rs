@@ -313,7 +313,7 @@ impl Editor {
             };
             out.push(Selection { anchor: if extend { s.anchor } else { head }, head, goal_col: Some(goal) });
         }
-        self.buffer.selections = out;
+        self.buffer.set_selections(out);
         true
     }
 
@@ -349,7 +349,7 @@ impl Editor {
         if !any {
             return false;
         }
-        self.buffer.selections = out;
+        self.buffer.set_selections(out);
         true
     }
 }

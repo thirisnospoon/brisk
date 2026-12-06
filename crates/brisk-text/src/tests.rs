@@ -629,3 +629,178 @@ fn replace_selections_one_undo_step() {
     b.replace_selections(&["x".into()], false);
     assert_eq!(b.text(), "1ab\n2cd\nef");
 }
+
+#[test]
+fn duplicate_carets_type_once() {
+    // Two carets at one place (soft-wrap Up from column 0 on two lines) are one caret.
+    let mut b = buf("ab\ncd");
+    b.selections = vec![Selection::caret(0), Selection::caret(0)];
+    b.insert("x");
+    assert_eq!(b.text(), "xab\ncd");
+    let mut b = buf("");
+    b.selections = vec![Selection::caret(0), Selection::caret(0)];
+    b.type_char('(');
+    assert_eq!(b.text(), "()");
+    let mut b = buf("ab\ncd");
+    b.set_selections(vec![Selection::caret(3), Selection::caret(0), Selection::caret(3)]);
+    assert_eq!(b.selections, vec![Selection::caret(0), Selection::caret(3)]);
+    b.insert("x");
+    assert_eq!(b.text(), "xab\nxcd");
+    // The same selection twice is replaced once.
+    let mut b = buf("ab\ncd");
+    b.selections = vec![Selection { anchor: 0, head: 2, goal_col: None }; 2];
+    b.toggle_case();
+    assert_eq!(b.text(), "AB\ncd");
+}
+
+#[test]
+fn merged_selections_keep_their_direction() {
+    let mut b = buf("abcdef");
+    b.set_selections(vec![Selection { anchor: 3, head: 1, goal_col: None }, Selection { anchor: 5, head: 2, goal_col: None }]);
+    assert_eq!(b.selections, vec![Selection { anchor: 5, head: 1, goal_col: None }]);
+}
+
+#[test]
+fn move_and_join_keep_the_final_newline() {
+    let mut b = buf("a\nb\n");
+    b.set_caret(2, false);
+    b.move_lines(false);
+    assert_eq!(b.text(), "a\nb\n");
+    b.set_caret(4, false);
+    b.move_lines(true);
+    assert_eq!(b.text(), "a\nb\n");
+    b.set_caret(2, false);
+    b.join_lines();
+    assert_eq!(b.text(), "a\nb\n");
+    // Lines above still move and join.
+    b.set_caret(0, false);
+    b.move_lines(false);
+    assert_eq!(b.text(), "b\na\n");
+    b.set_caret(0, false);
+    b.join_lines();
+    assert_eq!(b.text(), "b a\n");
+    // Without a final newline the last line still swaps.
+    let mut b = buf("a\nb");
+    b.set_caret(0, false);
+    b.move_lines(false);
+    assert_eq!(b.text(), "b\na");
+}
+
+#[test]
+fn paste_and_cut_are_their_own_undo_steps() {
+    let mut b = buf("");
+    b.insert("abc");
+    b.paste("PASTE");
+    b.insert("d");
+    assert_eq!(b.text(), "abcPASTEd");
+    b.undo();
+    assert_eq!(b.text(), "abcPASTE");
+    b.undo();
+    assert_eq!(b.text(), "abc");
+    b.undo();
+    assert_eq!(b.text(), "");
+
+    let mut b = buf("hello world");
+    b.set_caret(11, false);
+    b.insert("!");
+    b.selections = vec![Selection { anchor: 0, head: 6, goal_col: None }];
+    b.cut();
+    b.insert("?");
+    assert_eq!(b.text(), "?world!");
+    b.undo();
+    assert_eq!(b.text(), "world!");
+    b.undo();
+    assert_eq!(b.text(), "hello world!");
+}
+
+#[test]
+fn paste_of_lines_at_carets_on_one_line() {
+    // Two carets on one line are one caret: both lines go above it, once.
+    let mut b = buf("x\ny");
+    b.selections = vec![Selection::caret(0), Selection::caret(1)];
+    b.paste("a\nb\n");
+    assert_eq!(b.text(), "a\nb\nx\ny");
+    // A whole line from a copy with no selection goes above the caret's line.
+    let mut b = buf("x\ny");
+    b.set_caret(3, false);
+    b.paste("a\r\n");
+    assert_eq!(b.text(), "x\na\ny");
+}
+
+#[test]
+fn toggle_case_selects_the_new_text() {
+    let mut b = buf("straße x");
+    b.set_selections(vec![Selection { anchor: 6, head: 0, goal_col: None }, Selection::caret(8)]);
+    b.toggle_case();
+    assert_eq!(b.text(), "STRASSE x");
+    assert_eq!(b.selections, vec![Selection { anchor: 7, head: 0, goal_col: None }, Selection::caret(9)]);
+}
+
+#[test]
+fn next_occurrence_skips_overlapping_ones() {
+    let mut b = buf("aaaa");
+    b.set_selections(vec![Selection { anchor: 1, head: 3, goal_col: None }]);
+    b.add_next_occurrence();
+    assert_eq!(b.selections.len(), 1, "every other `aa` overlaps the selection");
+    let mut b = buf("ab ab ab");
+    b.set_selections(vec![Selection { anchor: 3, head: 5, goal_col: None }]);
+    b.add_next_occurrence();
+    b.add_next_occurrence();
+    let mut r: Vec<_> = b.selections.iter().map(|s| s.range()).collect();
+    r.sort_by_key(|r| r.start);
+    assert_eq!(r, vec![0..2, 3..5, 6..8]);
+    b.add_next_occurrence();
+    assert_eq!(b.selections.len(), 3);
+}
+
+#[test]
+fn undo_back_to_the_saved_text_is_clean() {
+    let mut b = buf("x");
+    b.insert("a");
+    assert!(b.is_dirty());
+    b.undo();
+    assert!(!b.is_dirty());
+    b.redo();
+    assert!(b.is_dirty());
+    b.mark_saved();
+    assert!(!b.is_dirty());
+    // Typing right after the save is a new step, so undoing it gets back to the saved text.
+    b.insert("b");
+    assert!(b.is_dirty());
+    b.undo();
+    assert!(!b.is_dirty());
+    assert_eq!(b.text(), "ax");
+    b.undo();
+    assert!(b.is_dirty());
+    // A new edit after undoing past the save never comes back to it.
+    b.insert("c");
+    b.undo();
+    assert!(b.is_dirty());
+}
+
+#[test]
+fn undo_steps_dropped_from_the_bottom_are_not_the_opened_text() {
+    let mut b = buf("");
+    for _ in 0..UNDO_LIMIT + 1 {
+        b.insert("\n");
+    }
+    while b.undo() {}
+    assert_eq!(b.text(), "\n", "the oldest step was dropped");
+    assert!(b.is_dirty());
+}
+
+#[test]
+fn ranges_follow_later_edits() {
+    // Inserted before, after, and at the range's ends: it moves and keeps its size.
+    assert_eq!(map_range_through(4..6, &[(0, 0, 2), (8, 0, 1)]), Some(6..8));
+    assert_eq!(map_range_through(4..6, &[(4, 0, 1)]), Some(5..7));
+    assert_eq!(map_range_through(4..6, &[(6, 0, 1)]), Some(4..6));
+    assert_eq!(map_range_through(4..4, &[(4, 0, 3)]), Some(7..7));
+    assert_eq!(map_range_through(4..6, &[(1, 3, 0)]), Some(1..3));
+    // An edit inside or across it: the range is gone.
+    assert_eq!(map_range_through(4..6, &[(5, 0, 1)]), None);
+    assert_eq!(map_range_through(4..6, &[(3, 2, 0)]), None);
+    assert_eq!(map_range_through(4..4, &[(3, 2, 0)]), None);
+    let r = Rope::from_str("ab\ncd\n");
+    assert_eq!((rope_pos(&r, 1, 1), rope_pos(&r, 0, 9), rope_pos(&r, 7, 0)), (4, 2, 6));
+}

@@ -439,7 +439,7 @@ impl Buffer {
     /// is then taken as one level above the next line if it ends with `:`, else level with it.
     pub fn paste_python(&mut self, text: &str) {
         let adjusted = (self.python && self.selections.len() == 1 && text.contains('\n')).then(|| self.reindent_paste(text)).flatten();
-        self.insert(adjusted.as_deref().unwrap_or(text));
+        self.own_undo_step(|b| b.insert(adjusted.as_deref().unwrap_or(text)));
     }
 
     fn reindent_paste(&self, text: &str) -> Option<String> {

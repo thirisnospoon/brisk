@@ -406,13 +406,18 @@ pub fn imports_summary(before: &str, after: &str) -> String {
 /// reference for the editor, which applies the same edits through its undo history.
 pub fn apply_edits(text: &str, edits: &[Edit]) -> String {
     let line_starts: Vec<usize> = std::iter::once(0).chain(text.char_indices().filter(|(_, c)| *c == '\n').map(|(i, _)| i + 1)).collect();
+    // A column past the line's end is its end (as LSP says), not a place on the next lines.
     let byte_of = |p: Pos| -> usize {
         let Some(&ls) = line_starts.get(p.line) else { return text.len() };
         let line = &text[ls..];
-        ls + line.char_indices().nth(p.col).map(|(b, _)| b).unwrap_or_else(|| line.find('\n').unwrap_or(line.len()))
+        let line = &line[..line.find('\n').unwrap_or(line.len())];
+        ls + line.char_indices().nth(p.col).map_or(line.len(), |(b, _)| b)
     };
-    let mut sorted: Vec<&Edit> = edits.iter().collect();
-    sorted.sort_by_key(|e| std::cmp::Reverse(e.start));
+    // Back to front. At one place a replacement goes first, then the insertions there from
+    // the last one, so they end up in the order given (and before the replacement's text).
+    let mut sorted: Vec<(usize, &Edit)> = edits.iter().enumerate().collect();
+    sorted.sort_by_key(|&(i, e)| std::cmp::Reverse((e.start, e.end > e.start, i)));
+    let sorted = sorted.into_iter().map(|(_, e)| e);
     let mut s = text.to_string();
     // Applied back to front: an edit reaching into one already applied (duplicates, or the
     // same file listed twice in a workspace edit) would use stale offsets; skip it.

@@ -371,7 +371,9 @@ impl Editor {
     /// Insert Sequence's live preview: take back the previous preview (`applied`), then put
     /// `numbers` at the carets. The last preview stays as one undo step.
     pub fn preview_sequence(&mut self, numbers: Option<&[String]>, applied: &mut bool, cx: &mut Context<Self>) {
-        if std::mem::take(applied) {
+        // Only the preview itself is taken back: after another edit (a reload, say) the last
+        // undo step is that edit, and the preview stays as its own step.
+        if std::mem::take(applied) && self.seq_preview == self.buffer.version() {
             self.buffer.undo();
             self.buffer.drop_redo();
         }
@@ -379,6 +381,7 @@ impl Editor {
             let v = self.buffer.version();
             self.buffer.replace_selections(n, false);
             *applied = self.buffer.version() != v;
+            self.seq_preview = self.buffer.version();
         }
         cx.notify();
     }

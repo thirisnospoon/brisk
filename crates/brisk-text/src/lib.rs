@@ -67,6 +67,8 @@ struct Transaction {
     after: Vec<Selection>,
     kind: EditKind,
     at: Instant,
+    /// Names the text after this step (see [`Buffer::state`]).
+    id: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +116,12 @@ pub struct Buffer {
     /// Sum of [`Transaction::bytes`] over `undo`.
     undo_bytes: usize,
     version: u64,
-    saved_version: u64,
+    /// [`Buffer::state`] when the file was last saved.
+    saved_state: u64,
+    /// The state with no undo steps left: the text as opened, or after the oldest dropped step.
+    base_state: u64,
+    /// The id the next undo step gets.
+    next_id: u64,
     group_window: Duration,
     /// Recent edits as (version after, start, removed chars, inserted chars), in application
     /// order, so positions kept outside the buffer (folds, bookmarks) can follow them.
@@ -216,6 +223,36 @@ pub fn map_through(mut pos: usize, changes: &[(usize, usize, usize)]) -> usize {
     pos
 }
 
+/// Move an edit's char range, computed for an older text, through the edits made since (from
+/// [`Buffer::changes_since`]). None when one of them touched the range itself: the edit was
+/// made for text that is no longer there. Text inserted right at the range's start or end
+/// stays outside it.
+pub fn map_range_through(r: Range<usize>, changes: &[(usize, usize, usize)]) -> Option<Range<usize>> {
+    let (mut a, mut b) = (r.start, r.end.max(r.start));
+    for &(start, removed, inserted) in changes {
+        if start + removed <= a {
+            // Before the range, or inserted at its start (or at an empty range's place).
+            (a, b) = (a - removed + inserted, b - removed + inserted);
+        } else if start >= b {
+            // After it.
+        } else {
+            return None;
+        }
+    }
+    Some(a..b)
+}
+
+/// The char position of (line, col) in `rope`; past the last line is the end, a column past
+/// the line's end is its end.
+pub fn rope_pos(rope: &Rope, line: usize, col: usize) -> usize {
+    if line >= rope.len_lines() {
+        return rope.len_chars();
+    }
+    let l = rope.line(line);
+    let len = l.len_chars() - usize::from(l.len_chars() > 0 && l.char(l.len_chars() - 1) == '\n');
+    rope.line_to_char(line) + col.min(len)
+}
+
 impl Buffer {
     pub fn new(text: &str) -> Self {
         let line_ending = detect_line_ending(text);
@@ -236,7 +273,9 @@ impl Buffer {
             redo: Vec::new(),
             undo_bytes: 0,
             version: 0,
-            saved_version: 0,
+            saved_state: 0,
+            base_state: 0,
+            next_id: 1,
             group_window: Duration::from_millis(1000),
             changes: Default::default(),
             changes_floor: 0,
@@ -265,14 +304,31 @@ impl Buffer {
     pub fn len_lines(&self) -> usize {
         self.rope.len_lines()
     }
+    /// Lines not counting the empty one after a final newline.
+    fn text_lines(&self) -> usize {
+        let n = self.len_lines();
+        if n > 1 && self.line_len(n - 1) == 0 {
+            n - 1
+        } else {
+            n
+        }
+    }
     pub fn version(&self) -> u64 {
         self.version
     }
+    /// Changed since the last save; undoing back to the saved text makes it clean again.
     pub fn is_dirty(&self) -> bool {
-        self.version != self.saved_version
+        self.state() != self.saved_state
     }
     pub fn mark_saved(&mut self) {
-        self.saved_version = self.version;
+        // Typing after the save must be a new undo step, or it would change the saved state.
+        self.break_undo_group();
+        self.saved_state = self.state();
+    }
+    /// Which text the buffer holds, as the undo step that made it: unlike `version`, undo
+    /// and redo go back to an earlier state.
+    fn state(&self) -> u64 {
+        self.undo.last().map_or(self.base_state, |t| t.id)
     }
 
     /// Line text without the trailing newline.
@@ -313,6 +369,13 @@ impl Buffer {
     pub fn primary(&self) -> Selection {
         *self.selections.last().unwrap()
     }
+    /// Replace the selections: sorted, overlapping ones and carets at the same place merged.
+    /// Set several selections through this, not by assigning `selections`, so that two
+    /// carets at one place become one.
+    pub fn set_selections(&mut self, mut sels: Vec<Selection>) {
+        normalize(&mut sels, self.len_chars());
+        self.selections = sels;
+    }
     fn char_at(&self, pos: usize) -> Option<char> {
         (pos < self.len_chars()).then(|| self.rope.char(pos))
     }
@@ -335,9 +398,21 @@ impl Buffer {
 
     // --- Low-level edit machinery -------------------------------------------
 
-    /// Apply non-overlapping edits (given in original coordinates, any order).
-    /// `after` computes the new selections from a position-mapping function.
-    fn apply(&mut self, mut edits: Vec<(Range<usize>, String)>, kind: EditKind, after: impl FnOnce(&dyn Fn(usize, bool) -> usize, &Self) -> Vec<Selection>) {
+    /// Apply edits made at the selections (given in original coordinates, any order).
+    /// `after` computes the new selections from a position-mapping function. Two carets at
+    /// the same place make the same edit twice; it is applied once.
+    fn apply(&mut self, edits: Vec<(Range<usize>, String)>, kind: EditKind, after: impl FnOnce(&dyn Fn(usize, bool) -> usize, &Self) -> Vec<Selection>) {
+        self.apply_with(edits, kind, true, after)
+    }
+
+    /// [`Self::apply`]; `dedup` drops an edit identical to the one before it.
+    fn apply_with(
+        &mut self,
+        mut edits: Vec<(Range<usize>, String)>,
+        kind: EditKind,
+        dedup: bool,
+        after: impl FnOnce(&dyn Fn(usize, bool) -> usize, &Self) -> Vec<Selection>,
+    ) {
         if self.read_only {
             return;
         }
@@ -349,10 +424,16 @@ impl Buffer {
             r.end = r.end.min(len);
             r.start = r.start.min(r.end);
         }
-        edits.sort_by_key(|(r, _)| r.start);
+        if dedup {
+            // Equal ranges next to each other, so a duplicate follows its original.
+            edits.sort_by_key(|(r, _)| (r.start, r.end));
+        } else {
+            edits.sort_by_key(|(r, _)| r.start);
+        }
         let mut merged: Vec<(Range<usize>, String)> = Vec::with_capacity(edits.len());
         for (r, s) in edits {
             match merged.last_mut() {
+                Some((pr, ps)) if dedup && r == *pr && s == *ps => {}
                 Some((pr, ps)) if r.start < pr.end => {
                     pr.end = pr.end.max(r.end);
                     ps.push_str(&s);
@@ -418,7 +499,9 @@ impl Buffer {
                 return;
             }
         }
-        self.undo.push(Transaction { edits: records, before, after: self.selections.clone(), kind, at: now });
+        let id = self.next_id;
+        self.next_id += 1;
+        self.undo.push(Transaction { edits: records, before, after: self.selections.clone(), kind, at: now, id });
         self.trim_undo();
     }
 
@@ -430,6 +513,9 @@ impl Buffer {
         while bytes > UNDO_BYTES_LIMIT && drop + 1 < self.undo.len() {
             bytes -= self.undo[drop].bytes();
             drop += 1;
+        }
+        if drop > 0 {
+            self.base_state = self.undo[drop - 1].id;
         }
         self.undo.drain(..drop);
         self.undo_bytes = bytes;
@@ -507,7 +593,7 @@ impl Buffer {
             return;
         }
         let caret = self.primary().head;
-        self.apply(diff_edits(&old, text), EditKind::Other, |map, _| vec![Selection::caret(map(caret, false))]);
+        self.apply_with(diff_edits(&old, text), EditKind::Other, false, |map, _| vec![Selection::caret(map(caret, false))]);
     }
 
     /// Apply non-overlapping replacements (char ranges in the current text) as one undoable
@@ -516,7 +602,7 @@ impl Buffer {
         let len = self.len_chars();
         let edits = edits.into_iter().map(|(r, s)| (r.start.min(len)..r.end.min(len).max(r.start.min(len)), s)).collect();
         let sels = self.selections.clone();
-        self.apply(edits, EditKind::Other, |map, _| {
+        self.apply_with(edits, EditKind::Other, false, |map, _| {
             sels.iter().map(|s| Selection { anchor: map(s.anchor, false), head: map(s.head, false), goal_col: None }).collect()
         });
     }
@@ -548,6 +634,61 @@ impl Buffer {
         let edits: Vec<_> = self.selections.iter().zip(&piece).map(|(s, t)| (s.range(), t.clone())).collect();
         let ends: Vec<(usize, usize)> = self.selections.iter().zip(&piece).map(|(s, t)| (s.range().start, t.chars().count())).collect();
         self.apply(edits, EditKind::Other, |map, _| ends.iter().map(|&(st, n)| Selection::caret(map(st, false) + n)).collect());
+    }
+
+    /// Run `f` as an undo step of its own: not merged with the typing before it, and typing
+    /// after it is not merged into it (Paste, Cut).
+    pub fn own_undo_step<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.break_undo_group();
+        let r = f(self);
+        self.break_undo_group();
+        r
+    }
+
+    /// Ctrl+V with `text` from the clipboard, as its own undo step. A multi-caret copy with
+    /// as many lines as carets gives each caret its line; one whole line (copied with no
+    /// selection) goes above the caret's line, like PyCharm; Python blocks take the indent of
+    /// where they go.
+    pub fn paste(&mut self, text: &str) {
+        let t = text.replace("\r\n", "\n");
+        self.own_undo_step(|b| {
+            let carets_only = b.selections.iter().all(|s| s.is_empty());
+            let line_paste = t.ends_with('\n') && t.matches('\n').count() == 1 && carets_only;
+            let pieces: Vec<String> = t.strip_suffix('\n').unwrap_or(&t).split('\n').map(str::to_string).collect();
+            if b.selections.len() > 1 && pieces.len() == b.selections.len() {
+                if t.ends_with('\n') && carets_only {
+                    // Whole lines from a multi-caret line copy: each above its caret's line.
+                    let starts: Vec<Selection> = b.selections.iter().map(|s| Selection::caret(b.line_start(b.pos_to_line_col(s.head).0))).collect();
+                    b.set_selections(starts);
+                    if b.selections.len() == pieces.len() {
+                        b.insert_each(&pieces.iter().map(|p| format!("{p}\n")).collect::<Vec<_>>());
+                    } else {
+                        // Carets on one line are one: the lines go above it in order.
+                        b.insert(&t);
+                    }
+                } else {
+                    b.insert_each(&pieces);
+                }
+            } else if line_paste {
+                let starts: Vec<Selection> = b.selections.iter().map(|s| Selection::caret(b.line_start(b.pos_to_line_col(s.head).0))).collect();
+                b.set_selections(starts);
+                b.insert(&t);
+            } else {
+                b.paste_python(&t);
+            }
+        });
+    }
+
+    /// Ctrl+X after the text went to the clipboard: the selections, or with no selection the
+    /// carets' lines, as an undo step of its own.
+    pub fn cut(&mut self) {
+        self.own_undo_step(|b| {
+            if b.selections.iter().all(|s| s.is_empty()) {
+                b.delete_lines();
+            } else {
+                b.delete_selections();
+            }
+        });
     }
 
     /// Forget the redo steps (a live preview that was taken back should not be redoable).
@@ -850,8 +991,10 @@ impl Buffer {
     pub fn move_lines(&mut self, up: bool) {
         let s = self.primary();
         let lines = self.selected_lines(&s);
-        let n_lines = self.len_lines();
-        if (up && lines.start == 0) || (!up && lines.end >= n_lines) {
+        // The empty "line" after a final newline is not a line to swap with or move: doing so
+        // would take the file's last newline away.
+        let n_lines = self.text_lines();
+        if (up && lines.start == 0) || (!up && lines.end >= n_lines) || lines.start >= n_lines {
             return;
         }
         // Make sure the last line has a trailing newline to simplify the swap.
@@ -992,7 +1135,8 @@ impl Buffer {
     /// comment lines become one comment; no space after an opening bracket or before a closing
     /// one, a comma or a dot; otherwise one space (`if x:` + `y` → `if x: y`).
     pub fn join_lines(&mut self) {
-        let n = self.len_lines();
+        // Joining with the empty line after a final newline would remove that newline.
+        let n = self.text_lines();
         let mut blocks: Vec<(usize, usize)> = Vec::new();
         for s in &self.selections {
             let r = s.range();
@@ -1042,17 +1186,29 @@ impl Buffer {
 
     /// Ctrl+Shift+U.
     pub fn toggle_case(&mut self) {
-        let ranges: Vec<_> = self.selections.iter().filter(|s| !s.is_empty()).map(|s| s.range()).collect();
-        let edits: Vec<_> = ranges
-            .iter()
-            .map(|r| {
-                let t = self.slice(r.clone());
-                let up = t.chars().any(|c| c.is_lowercase());
-                (r.clone(), if up { t.to_uppercase() } else { t.to_lowercase() })
-            })
-            .collect();
-        let sels = self.selections.clone();
-        self.apply(edits, EditKind::Other, |_, _| sels);
+        // Each selection covers its new text afterwards: `ß` becomes `SS`, so lengths change.
+        let mut edits = Vec::new();
+        let mut sels: Vec<(Selection, usize)> = Vec::with_capacity(self.selections.len());
+        for s in &self.selections {
+            if s.is_empty() {
+                sels.push((*s, 0));
+                continue;
+            }
+            let t = self.slice(s.range());
+            let up = t.chars().any(|c| c.is_lowercase());
+            let t = if up { t.to_uppercase() } else { t.to_lowercase() };
+            sels.push((*s, t.chars().count()));
+            edits.push((s.range(), t));
+        }
+        self.apply(edits, EditKind::Other, |map, _| {
+            sels.iter()
+                .map(|&(s, n)| {
+                    let start = map(s.range().start, false);
+                    let (a, h) = if s.anchor > s.head { (start + n, start) } else { (start, start + n) };
+                    Selection { anchor: a, head: h, goal_col: s.goal_col }
+                })
+                .collect()
+        });
     }
 
     // --- Movement and selection ----------------------------------------------
@@ -1255,14 +1411,21 @@ impl Buffer {
         let needle = self.slice(p.range());
         let text = self.text();
         // Search in char space via byte offsets.
+        // The first occurrence after the primary (then from the top) that overlaps no
+        // selection: in `aaaa` with `aa` at 1..3 the one at 0 would overlap it.
         let from_byte = self.rope.char_to_byte(p.range().end);
-        let found = text[from_byte..].find(&needle).map(|i| from_byte + i).or_else(|| text[..from_byte].find(&needle));
-        if let Some(b) = found {
-            let st = self.rope.byte_to_char(b);
-            let sel = Selection { anchor: st, head: st + needle.chars().count(), goal_col: None };
-            if !self.selections.iter().any(|s| s.range() == sel.range()) {
-                self.selections.push(sel);
-            }
+        let n = needle.chars().count();
+        let after = text[from_byte..].match_indices(&needle).map(|(i, _)| from_byte + i);
+        let before = text[..from_byte].match_indices(&needle).map(|(i, _)| i);
+        let found = after.chain(before).map(|b| self.rope.byte_to_char(b)).find(|&st| {
+            let r = st..st + n;
+            !self.selections.iter().any(|s| {
+                let q = s.range();
+                q == r || (q.start < r.end && r.start < q.end)
+            })
+        });
+        if let Some(st) = found {
+            self.selections.push(Selection { anchor: st, head: st + n, goal_col: None });
         }
     }
 
@@ -1310,7 +1473,10 @@ fn normalize(sels: &mut Vec<Selection>, len: usize) {
             let (lr, sr) = (last.range(), s.range());
             if sr.start < lr.end || (sr.start == lr.end && (s.is_empty() || last.is_empty()) && sr.start == lr.start) {
                 let merged = lr.start.min(sr.start)..lr.end.max(sr.end);
-                *last = Selection { anchor: merged.start, head: merged.end, goal_col: None };
+                // Selections extended upwards stay upwards (Shift+Up keeps moving the top).
+                let backward = [*last, s].iter().any(|x| x.anchor > x.head);
+                let (anchor, head) = if backward { (merged.end, merged.start) } else { (merged.start, merged.end) };
+                *last = Selection { anchor, head, goal_col: last.goal_col.or(s.goal_col) };
                 continue;
             }
         }
