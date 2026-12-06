@@ -37,6 +37,9 @@ pub fn tools_dir() -> PathBuf {
 
 /// The native `tsc` of the project (`node_modules` in the root or a folder above it).
 pub fn in_project(root: &Path) -> Option<PathBuf> {
+    if brisk_platform::trust::restricted() {
+        return None;
+    }
     let pkg = platform_package()?;
     root.ancestors().map(|d| d.join("node_modules").join(&pkg).join("lib").join(exe())).find(|p| p.is_file())
 }

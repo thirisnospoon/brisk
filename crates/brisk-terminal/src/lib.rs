@@ -101,7 +101,9 @@ impl SpawnOptions {
         env.insert("TERM".into(), "xterm-256color".into());
         env.insert("COLORTERM".into(), "truecolor".into());
         env.insert("TERMINAL_EMULATOR".into(), "Brisk".into());
-        for name in [".venv", "venv"] {
+        // Restricted mode (an untrusted project): its virtual environment stays off PATH.
+        let venvs: &[&str] = if brisk_platform::trust::restricted() { &[] } else { &[".venv", "venv"] };
+        for name in venvs {
             let venv = root.join(name);
             let bin = brisk_platform::python::Layout::host().scripts_dir(&venv);
             if bin.is_dir() {

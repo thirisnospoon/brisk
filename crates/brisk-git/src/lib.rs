@@ -158,6 +158,15 @@ fn git_cmd() -> Command {
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0") // no hanging on credential prompts
         .stdin(Stdio::null());
+    if brisk_platform::trust::restricted() {
+        // An untrusted repository's own .git/config must not run programs: no hooks, no
+        // fsmonitor, no external diff. (A clone never carries these; a copied or
+        // downloaded .git folder can.)
+        let no_hooks = brisk_platform::dirs::config_dir().join("no-hooks");
+        c.arg("-c").arg("core.fsmonitor=false");
+        c.arg("-c").arg(format!("core.hooksPath={}", no_hooks.display()));
+        c.arg("-c").arg("diff.external=");
+    }
     brisk_platform::process::no_window(&mut c);
     c
 }

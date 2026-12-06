@@ -752,7 +752,8 @@ fn exe(name: &str) -> String {
 /// A tool installed next to a Python interpreter (`.venv\Scripts\ty.exe`); with `None`, on
 /// PATH, else the copy bundled with Brisk.
 pub fn find_tool(name: &str, python: Option<&Path>) -> Option<PathBuf> {
-    if let Some(dir) = python.and_then(Path::parent) {
+    // Restricted mode: an interpreter folder may be the project's own virtual environment.
+    if let Some(dir) = python.and_then(Path::parent).filter(|_| !brisk_platform::trust::restricted()) {
         if let Some(p) = brisk_platform::python::Layout::host().tool_dirs(dir).into_iter().map(|d| d.join(exe(name))).find(|p| p.is_file()) {
             return Some(p);
         }

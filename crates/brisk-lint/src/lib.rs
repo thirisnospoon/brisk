@@ -171,7 +171,8 @@ pub fn bundled_tool(name: &str) -> Option<PathBuf> {
 /// ruff the way PyCharm's ruff integration finds it: next to the project interpreter (its
 /// virtualenv or Scripts folder), then on `PATH`; `None` also tries the bundled copy.
 pub fn find_ruff(python: Option<&Path>) -> Option<PathBuf> {
-    if let Some(dir) = python.and_then(Path::parent) {
+    // Restricted mode: an interpreter folder may be the project's own virtual environment.
+    if let Some(dir) = python.and_then(Path::parent).filter(|_| !brisk_platform::trust::restricted()) {
         if let Some(p) = Layout::host().tool_dirs(dir).into_iter().map(|d| d.join(exe("ruff"))).find(|p| p.is_file()) {
             return Some(p);
         }

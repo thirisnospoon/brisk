@@ -39,6 +39,9 @@ pub fn supports(path: &Path) -> bool {
 /// Prettier's command-line script in the nearest `node_modules` from the file's folder up
 /// to `root` (Prettier 3's `bin/prettier.cjs`, Prettier 2's `bin-prettier.js`).
 pub fn find(file: &Path, root: &Path) -> Option<PathBuf> {
+    if brisk_platform::trust::restricted() {
+        return None;
+    }
     let dir = file.parent()?;
     dir.ancestors()
         .take_while(|d| d.starts_with(root) || *d == dir)

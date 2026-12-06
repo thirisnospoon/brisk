@@ -24,6 +24,9 @@ pub fn node() -> Option<PathBuf> {
 
 /// A file under the project's `node_modules` (in the root or a folder above it).
 fn in_modules(root: &Path, rel: &str) -> Option<PathBuf> {
+    if brisk_platform::trust::restricted() {
+        return None;
+    }
     root.ancestors().map(|d| d.join("node_modules").join(rel)).find(|p| p.is_file())
 }
 

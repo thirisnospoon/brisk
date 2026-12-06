@@ -19,3 +19,4 @@ pub mod shell;
 pub mod spell;
 pub mod stack;
 pub mod thread;
+pub mod trust;

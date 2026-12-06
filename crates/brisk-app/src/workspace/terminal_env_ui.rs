@@ -33,7 +33,8 @@ async fn wait_text(this: &gpui::WeakEntity<Workspace>, cx: &mut gpui::AsyncWindo
 impl Workspace {
     /// The activation for new shells; `None` while the interpreter is unknown.
     pub(super) fn terminal_activation(&self, cx: &gpui::App) -> Option<Activation> {
-        self.interpreter(cx).map(|i| terminal_env::activation(&i.path, i.kind))
+        // Restricted mode: the project's virtual environment stays off the shell's PATH.
+        self.interpreter(cx).filter(|_| !brisk_platform::trust::restricted()).map(|i| terminal_env::activation(&i.path, i.kind))
     }
 
     /// After the project interpreter changed: shells opened from now on use it.

@@ -522,6 +522,9 @@ impl Workspace {
     /// started, its postCreateCommand run; `rebuild` makes the container anew from a fresh
     /// image), then its Pythons are listed as for a running container.
     pub(super) fn docker_up(&mut self, i: usize, via: Option<String>, rebuild: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         self.popup = None;
         let Some(target) = self.docker.project.get(i).cloned() else { return };
         let place = via.clone().unwrap_or_else(|| "this machine".into());

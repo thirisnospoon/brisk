@@ -251,6 +251,9 @@ impl Workspace {
     }
 
     pub(super) fn run_config(&mut self, cfg: RunConfig, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         if cfg.kind == RunKind::Compound {
             self.run_compound(&cfg, window, cx);
             return;
@@ -315,6 +318,9 @@ impl Workspace {
     /// tree ▶) the way PyCharm does: through the saved configuration of the same target, with
     /// its parameters, environment and interpreter, else a new temporary one from the template.
     pub(super) fn launch_context(&mut self, ctx: RunConfig, debug: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         self.reload_runs(cx);
         let name = self.runs.file.use_for_file(ctx);
         self.save_runs(cx);

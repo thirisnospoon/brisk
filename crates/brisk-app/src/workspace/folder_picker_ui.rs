@@ -235,6 +235,8 @@ impl Workspace {
                     } else {
                         match std::fs::create_dir(&path) {
                             Ok(()) => {
+                                // A folder Brisk just made holds nothing to distrust.
+                                let _ = brisk_platform::trust::trust(&path);
                                 self.picker_close(window, cx);
                                 self.ask_open_where(path, cx);
                                 return;

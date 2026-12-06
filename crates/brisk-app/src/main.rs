@@ -86,6 +86,8 @@ fn main() {
         }
     };
 
+    // Before the project joins the recent list, which the first trust check trusts.
+    workspace::decide_trust(&root);
     workspace::project_ui::remember_project(&root);
     // Read while the window is being set up: Search Everywhere works as the project opens.
     workspace::project_ui::prefetch_symbols(&root);

@@ -225,6 +225,9 @@ impl Workspace {
     }
 
     pub(super) fn refresh_packages(&mut self, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         let (python, remote) = self.packages_python(cx);
         let Some(p) = self.packages.as_mut() else { return };
         let Some(py) = python.clone() else {

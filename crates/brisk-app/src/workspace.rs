@@ -41,6 +41,7 @@ mod companion_ui;
 mod compare_ui;
 mod http_ui;
 pub(crate) use git_ui::fmt_time;
+pub(crate) use trust_ui::decide as decide_trust;
 mod auto_test_ui;
 mod before_launch_ui;
 mod biome_ui;
@@ -81,6 +82,7 @@ mod status_ui;
 mod tabs_ui;
 mod templates_ui;
 mod terminal_env_ui;
+mod trust_ui;
 mod ts_ui;
 mod update_ui;
 mod vcs_model;
@@ -499,6 +501,8 @@ pub struct Workspace {
     cov_pending: Option<coverage_ui::Pending>,
     /// Offer to install a missing package (coverage.py, debugpy), then launch again.
     install_offer: Option<install_offer_ui::InstallOffer>,
+    /// The restricted-mode balloon is up (`trust_ui`).
+    trust_balloon: bool,
     /// Updates: the balloon, the dialog and a download in progress.
     update: update_ui::Update,
     /// The last profile (Run › Profile).
@@ -633,6 +637,8 @@ fn title_button(id: &'static str, icon: &'static str, color: gpui::Hsla, tip: &'
 
 impl Workspace {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Before anything of the project starts (interpreter discovery, Git, linters).
+        let trust_balloon = brisk_platform::trust::restricted();
         budget_probe::mark("workspace_new");
         // The size and state of the window for the next start (see window_state.rs).
         cx.observe_window_bounds(window, |_, window, _| crate::window_state::remember(window)).detach();
@@ -777,6 +783,7 @@ impl Workspace {
             coverage: coverage_ui::Coverage::new(cx),
             cov_pending: None,
             install_offer: None,
+            trust_balloon,
             update: Default::default(),
             profile: profile_ui::Profiler::new(cx),
             prof_pending: None,
@@ -3646,6 +3653,7 @@ impl Render for Workspace {
             .children(self.render_toast().map(|e| fade_in("toast-in", e, Enter::Toast)))
             .children(self.render_venv_offer(cx).map(|e| fade_in("venv-offer-in", e, Enter::Toast)))
             .children(self.render_install_offer(cx).map(|e| fade_in("install-offer-in", e, Enter::Toast)))
+            .children(self.render_trust_balloon(cx).map(|e| fade_in("trust-balloon-in", e, Enter::Toast)))
             .children(self.render_ts_offer(cx).map(|e| fade_in("ts-offer-in", e, Enter::Toast)))
             .children(self.render_biome_offer(cx).map(|e| fade_in("biome-offer-in", e, Enter::Toast)))
             .children(self.render_update_balloon(cx).map(|e| fade_in("update-balloon-in", e, Enter::Toast)))

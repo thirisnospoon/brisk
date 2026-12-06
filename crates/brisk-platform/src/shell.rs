@@ -16,7 +16,7 @@ pub fn shells() -> Vec<Shell> {
         let program = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
         return vec![Shell { label: "Shell", program, args: Vec::new() }];
     }
-    let mut v = vec![Shell { label: "PowerShell", program: "powershell.exe".into(), args: vec!["-NoLogo".into()] }];
+    let mut v = vec![Shell { label: "PowerShell", program: powershell(), args: vec!["-NoLogo".into()] }];
     let pf =
         |sub: &str| ["ProgramFiles", "ProgramW6432"].iter().filter_map(std::env::var_os).map(|d| std::path::PathBuf::from(d).join(sub)).find(|p| p.is_file());
     if let Some(p) = pf(r"PowerShell\7\pwsh.exe") {
@@ -29,11 +29,19 @@ pub fn shells() -> Vec<Shell> {
     v
 }
 
+/// Windows PowerShell by its full path. ConPTY starts a shell through CreateProcess, which
+/// looks in the current folder before PATH, and that folder can be an untrusted project's.
+pub fn powershell() -> String {
+    let system =
+        std::env::var_os("SystemRoot").map(|r| std::path::Path::new(&r).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe"));
+    system.filter(|p| p.is_file()).map(|p| p.display().to_string()).unwrap_or_else(|| "powershell.exe".into())
+}
+
 /// The shell a new terminal starts: Windows PowerShell; `None` elsewhere, where the terminal
 /// takes `$SHELL` or the passwd entry itself.
 pub fn default_shell() -> Option<(String, Vec<String>)> {
     if cfg!(windows) {
-        Some(("powershell.exe".into(), vec!["-NoLogo".into()]))
+        Some((powershell(), vec!["-NoLogo".into()]))
     } else {
         None
     }

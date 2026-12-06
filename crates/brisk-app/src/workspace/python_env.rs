@@ -116,6 +116,10 @@ impl PythonEnv {
 
     /// The project's SSH interpreter, when one is selected.
     pub fn ssh(&self) -> Option<SshInterpreter> {
+        // A host named by the project's run.json is not connected to until it is trusted.
+        if brisk_platform::trust::restricted() {
+            return None;
+        }
         let uri = self.selected.as_deref()?;
         self.ssh_by_uri(uri)
     }
@@ -241,6 +245,9 @@ impl PythonEnv {
     /// `uv sync` / `poetry install` in the background, then make the environment the project
     /// interpreter, as after creating a venv.
     pub fn sync_env(&mut self, m: Manager, cx: &mut Context<Self>) {
+        if brisk_platform::trust::restricted() {
+            return;
+        }
         if self.busy {
             return;
         }
@@ -322,6 +329,9 @@ impl PythonEnv {
 
     /// The balloon's primary button: install the requirements (or sync with uv / Poetry).
     pub fn install_requirements(&mut self, cx: &mut Context<Self>) {
+        if brisk_platform::trust::restricted() {
+            return;
+        }
         let Some(o) = self.offer.as_mut().filter(|o| !o.installing) else { return };
         let req = match &o.what {
             OfferKind::Install(req) => req.clone(),
@@ -369,6 +379,10 @@ impl PythonEnv {
     /// The balloon offering to install requirements into the new environment, drawn by the
     /// workspace over everything.
     pub fn render_offer(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        // Installing or syncing runs the project's build code: not in restricted mode.
+        if brisk_platform::trust::restricted() {
+            return None;
+        }
         let o = self.offer.as_ref()?;
         let button = |id: &'static str, label: &'static str, primary: bool| {
             div()

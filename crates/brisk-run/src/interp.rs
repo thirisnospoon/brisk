@@ -174,7 +174,8 @@ pub fn discover_all(root: &Path) -> Vec<Interpreter> {
     let mut out = project_venvs(root);
     let mut candidates: Vec<PathBuf> = Vec::new();
     // A Poetry project's environment usually lives in Poetry's cache, outside the project.
-    if crate::pyproj::detect(root) == Some(crate::pyproj::Manager::Poetry) {
+    // Not in restricted mode: Poetry reads the project's poetry.toml and may run its Python.
+    if !brisk_platform::trust::restricted() && crate::pyproj::detect(root) == Some(crate::pyproj::Manager::Poetry) {
         if let Some(py) = crate::pyproj::find_tool(crate::pyproj::Manager::Poetry, None).and_then(|p| crate::pyproj::poetry_env_python(&p, root)) {
             candidates.push(py);
         }

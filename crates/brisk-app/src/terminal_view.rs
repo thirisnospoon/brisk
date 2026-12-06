@@ -831,11 +831,11 @@ sys.exit(r)";
             opts.env.remove("VIRTUAL_ENV");
             opts.env.extend(a.env.clone());
             if let (true, Some(p)) = (cfg!(windows), &a.prompt) {
-                opts.shell = Some(("powershell.exe".into(), brisk_run::env::terminal::powershell_args(p)));
+                opts.shell = Some((brisk_platform::shell::powershell(), brisk_run::env::terminal::powershell_args(p)));
             }
         }
         // Another shell than the default PowerShell: its own program; the environment stays.
-        if let Some(sh) = shell.as_ref().filter(|sh| sh.program != "powershell.exe") {
+        if let Some(sh) = shell.as_ref().filter(|sh| !sh.program.eq_ignore_ascii_case("powershell.exe") && sh.program != brisk_platform::shell::powershell()) {
             opts.shell = Some((sh.program.clone(), sh.args.clone()));
         }
         let mut command_label = None;

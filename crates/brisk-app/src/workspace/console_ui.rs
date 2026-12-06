@@ -231,6 +231,9 @@ impl Workspace {
     }
 
     fn start_python_console(&mut self, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         let python = self.console_python(cx);
         let remote = self.env.read(cx).ssh();
         let root = self.root.clone();
