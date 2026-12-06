@@ -73,6 +73,8 @@ pub struct RebaseRange {
     pub dirty: bool,
     /// The branch being rebased; `None` on a detached HEAD.
     pub branch: Option<String>,
+    /// HEAD when the range was read: the rebase does not start if it has moved since.
+    pub head: String,
 }
 
 /// One line of the prepared todo list.
@@ -182,7 +184,7 @@ fn sh_path(p: &std::path::Path) -> String {
 
 impl Repo {
     /// The git directory (per worktree), without starting git when it is known.
-    fn rebase_git_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn rebase_git_dir(&self) -> Option<PathBuf> {
         self.git_dir.clone().or_else(|| self.git(&["rev-parse", "--absolute-git-dir"]).ok().map(|s| PathBuf::from(s.trim())))
     }
 
@@ -217,9 +219,11 @@ impl Repo {
             return Err(GitError("The commit is not in the history of the current branch".into()));
         }
         let parent = self.git(&["rev-parse", "-q", "--verify", &format!("{from}^")]).ok().map(|s| s.trim().to_string());
+        // One HEAD for everything read here, and for the check at Start.
+        let head = self.git(&["rev-parse", "HEAD"])?.trim().to_string();
         let range = match &parent {
-            Some(p) => format!("{p}..HEAD"),
-            None => "HEAD".to_string(),
+            Some(p) => format!("{p}..{head}"),
+            None => head.clone(),
         };
         let merges = self.git(&["rev-list", "--merges", "--count", &range])?;
         if merges.trim() != "0" {
@@ -250,13 +254,33 @@ impl Repo {
             .collect();
         let dirty = !self.git(&["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty();
         let branch = self.git(&["symbolic-ref", "-q", "--short", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        Ok(RebaseRange { base: parent, commits, dirty, branch })
+        Ok(RebaseRange { base: parent, commits, dirty, branch, head })
     }
 
     /// Runs the prepared rebase. `autostash` stashes uncommitted changes first and puts them
-    /// back at the end (`--autostash`).
-    pub fn rebase_interactive(&self, base: Option<&str>, steps: &[RebaseStep], autostash: bool) -> Result<RebaseOutcome> {
+    /// back at the end (`--autostash`). `head` and `branch` are what the steps were prepared
+    /// from ([`RebaseRange`]): if HEAD or the branch moved since, the rebase does not start,
+    /// as the steps would leave out the new commits or rewrite another branch.
+    pub fn rebase_interactive(&self, base: Option<&str>, head: &str, branch: Option<&str>, steps: &[RebaseStep], autostash: bool) -> Result<RebaseOutcome> {
         let (todo, files) = rebase_todo(steps)?;
+        if self.rebase_state().is_some() {
+            return Err(GitError("A rebase is already in progress: continue or abort it first".into()));
+        }
+        let now_branch = self.git(&["symbolic-ref", "-q", "--short", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        if now_branch.as_deref() != branch {
+            let name = |b: Option<&str>| b.map_or_else(|| "a detached HEAD".to_string(), |b| format!("branch {b}"));
+            return Err(GitError(format!(
+                "The rebase was prepared on {}, but {} is checked out now: open Interactively Rebase from Here again",
+                name(branch),
+                name(now_branch.as_deref())
+            )));
+        }
+        let now_head = self.git(&["rev-parse", "-q", "--verify", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
+        if now_head != head {
+            return Err(GitError(
+                "HEAD has moved since the rebase was prepared (a new commit, a reset or a pull): open Interactively Rebase from Here again".into(),
+            ));
+        }
         let git_dir = self.rebase_git_dir().ok_or_else(|| GitError("Cannot find the git directory".into()))?;
         let work = git_dir.join(WORK_DIR);
         let _ = std::fs::remove_dir_all(&work);
@@ -267,7 +291,9 @@ impl Repo {
         for (name, text) in &files {
             write(work.join(name), text)?;
         }
-        let mut args = vec!["rebase", "-i"];
+        // A commit of the range missing from the todo stops the rebase instead of being
+        // dropped without a word (git's default is `ignore`); dropped commits have `drop` lines.
+        let mut args = vec!["-c", "rebase.missingCommitsCheck=error", "rebase", "-i"];
         if autostash {
             args.push("--autostash");
         }
@@ -283,6 +309,12 @@ impl Repo {
             .env("GIT_SEQUENCE_EDITOR", "cp \"$BRISK_REBASE_TODO\"")
             .env("GIT_EDITOR", ":")
             .output()?;
+        // A commit came in between the check above and git reading HEAD: nothing has been
+        // replayed yet, so put the branch back as it was.
+        if self.rebase_state().is_some() && String::from_utf8_lossy(&out.stderr).contains("may have been dropped") {
+            let _ = self.git(&["rebase", "--abort"]);
+            return Err(GitError("HEAD has moved since the rebase was prepared: open Interactively Rebase from Here again".into()));
+        }
         let kept = steps.iter().filter(|s| s.action != RebaseAction::Drop).count();
         let melded = steps.iter().filter(|s| s.action.melds()).count();
         self.after_rebase_step(out, || {
@@ -393,6 +425,51 @@ mod tests {
         RebaseStep { hash: hash.to_string(), action, message: None }
     }
 
+    /// The rebase as the dialog starts it: prepared on the current HEAD of `main`.
+    fn start(repo: &Repo, base: Option<&str>, steps: &[RebaseStep], autostash: bool) -> Result<RebaseOutcome> {
+        let head = repo.git(&["rev-parse", "HEAD"]).unwrap();
+        repo.rebase_interactive(base, head.trim(), Some("main"), steps, autostash)
+    }
+
+    #[test]
+    fn refuses_to_start_when_head_or_branch_moved() {
+        let (d, repo, h) = repo_with("moved", 3);
+        let range = repo.rebase_range(&h[1]).unwrap();
+        assert_eq!(range.head, h[2]);
+        let steps: Vec<RebaseStep> = range.commits.iter().rev().map(|c| step(&c.hash, RebaseAction::Pick)).collect();
+        let run = |r: &RebaseRange| repo.rebase_interactive(r.base.as_deref(), &r.head, r.branch.as_deref(), &steps, false);
+
+        // A commit made while the dialog is open would be left out of the todo.
+        std::fs::write(d.join("late.txt"), "late\n").unwrap();
+        sh(&d, &["add", "late.txt"]);
+        sh(&d, &["commit", "-q", "-m", "late"]);
+        let e = run(&range).unwrap_err();
+        assert!(e.0.contains("HEAD has moved"), "{e}");
+        assert_eq!(subjects(&d), ["late", "c3", "c2", "c1"]);
+        assert!(repo.rebase_state().is_none());
+        let main = sh(&d, &["rev-parse", "main"]);
+
+        // Another branch checked out meanwhile (at the very commit HEAD was) is not rewritten.
+        sh(&d, &["switch", "-q", "-c", "other", &h[2]]);
+        let e = run(&range).unwrap_err();
+        assert!(e.0.contains("branch main") && e.0.contains("branch other"), "{e}");
+        assert_eq!(subjects(&d), ["c3", "c2", "c1"]);
+        assert_eq!(sh(&d, &["rev-parse", "main"]), main);
+        assert!(repo.rebase_state().is_none());
+    }
+
+    #[test]
+    fn a_commit_missing_from_the_todo_is_not_dropped() {
+        let (d, repo, h) = repo_with("missing", 4);
+        let before = sh(&d, &["rev-parse", "HEAD"]);
+        // c4 is in the range but has no line: git must not drop it.
+        let e = start(&repo, Some(&h[0]), &[step(&h[2], RebaseAction::Pick), step(&h[1], RebaseAction::Pick)], false).unwrap_err();
+        assert!(e.0.contains("HEAD has moved"), "{e}");
+        assert!(repo.rebase_state().is_none());
+        assert_eq!(sh(&d, &["rev-parse", "main"]), before);
+        assert_eq!(subjects(&d), ["c4", "c3", "c2", "c1"]);
+    }
+
     #[test]
     fn todo_lines() {
         let steps = vec![
@@ -465,7 +542,7 @@ mod tests {
     fn reorder_and_drop() {
         let (d, repo, h) = repo_with("reorder", 4);
         let steps = vec![step(&h[3], RebaseAction::Pick), step(&h[2], RebaseAction::Drop), step(&h[1], RebaseAction::Pick)];
-        let out = repo.rebase_interactive(Some(&h[0]), &steps, false).unwrap();
+        let out = start(&repo, Some(&h[0]), &steps, false).unwrap();
         assert_eq!(out, RebaseOutcome::Done("Rebased 2 commits, 1 dropped".into()));
         assert_eq!(subjects(&d), ["c2", "c4", "c1"]);
         assert!(!d.join("f3.txt").exists());
@@ -480,7 +557,7 @@ mod tests {
             step(&h[2], RebaseAction::Squash),
             RebaseStep { hash: h[3].clone(), action: RebaseAction::Reword, message: Some("fourth, reworded\n\n# not a comment".into()) },
         ];
-        let out = repo.rebase_interactive(Some(&h[0]), &steps, false).unwrap();
+        let out = start(&repo, Some(&h[0]), &steps, false).unwrap();
         assert_eq!(out, RebaseOutcome::Done("Rebased 2 commits, 1 melded".into()));
         assert_eq!(subjects(&d), ["fourth, reworded", "c2 and c3", "c1"]);
         assert_eq!(sh(&d, &["log", "-1", "--format=%B", "HEAD~1"]), "c2 and c3\n\nmelded");
@@ -498,10 +575,10 @@ mod tests {
             step(&h[1], RebaseAction::Fixup),
             step(&h[2], RebaseAction::Pick),
         ];
-        repo.rebase_interactive(None, &steps, false).unwrap();
+        start(&repo, None, &steps, false).unwrap();
         assert_eq!(subjects(&d), ["c3", "first"]);
         let (d, repo, h) = repo_with("fixup", 3);
-        repo.rebase_interactive(Some(&h[0]), &[step(&h[1], RebaseAction::Pick), step(&h[2], RebaseAction::Fixup)], false).unwrap();
+        start(&repo, Some(&h[0]), &[step(&h[1], RebaseAction::Pick), step(&h[2], RebaseAction::Fixup)], false).unwrap();
         assert_eq!(subjects(&d), ["c2", "c1"]);
         assert_eq!(sh(&d, &["log", "-1", "--format=%B"]), "c2\n\nbody 2");
     }
@@ -509,7 +586,7 @@ mod tests {
     #[test]
     fn edit_stops_then_continues() {
         let (d, repo, h) = repo_with("edit", 3);
-        let out = repo.rebase_interactive(Some(&h[0]), &[step(&h[1], RebaseAction::Edit), step(&h[2], RebaseAction::Pick)], false).unwrap();
+        let out = start(&repo, Some(&h[0]), &[step(&h[1], RebaseAction::Edit), step(&h[2], RebaseAction::Pick)], false).unwrap();
         match out {
             RebaseOutcome::Stopped(m) => assert!(m.contains("for editing"), "{m}"),
             o => panic!("{o:?}"),
@@ -539,7 +616,7 @@ mod tests {
         let before = sh(&d, &["rev-parse", "HEAD"]);
         // a2 before a1: a2 changes a file a1 has not added yet.
         let steps = [step(&h[2], RebaseAction::Pick), step(&h[1], RebaseAction::Pick)];
-        match repo.rebase_interactive(Some(&h[0]), &steps, false).unwrap() {
+        match start(&repo, Some(&h[0]), &steps, false).unwrap() {
             RebaseOutcome::Stopped(m) => assert!(m.contains("conflicts in 1 file"), "{m}"),
             o => panic!("{o:?}"),
         }
@@ -555,7 +632,7 @@ mod tests {
         assert!(repo.rebase_abort().is_err());
 
         // The same stop, then Skip Commit drops a2.
-        repo.rebase_interactive(Some(&h[0]), &steps, false).unwrap();
+        start(&repo, Some(&h[0]), &steps, false).unwrap();
         let out = repo.rebase_skip().unwrap();
         assert!(matches!(out, RebaseOutcome::Done(_)), "{out:?}");
         assert_eq!(subjects(&d), ["a1", "c1"]);
@@ -566,9 +643,9 @@ mod tests {
         let (d, repo, h) = repo_with("autostash", 3);
         std::fs::write(d.join("f1.txt"), "local\n").unwrap();
         let steps = [step(&h[2], RebaseAction::Pick), step(&h[1], RebaseAction::Pick)];
-        assert!(repo.rebase_interactive(Some(&h[0]), &steps, false).is_err());
+        assert!(start(&repo, Some(&h[0]), &steps, false).is_err());
         assert!(repo.rebase_state().is_none());
-        repo.rebase_interactive(Some(&h[0]), &steps, true).unwrap();
+        start(&repo, Some(&h[0]), &steps, true).unwrap();
         assert_eq!(subjects(&d), ["c2", "c3", "c1"]);
         assert_eq!(std::fs::read_to_string(d.join("f1.txt")).unwrap(), "local\n");
     }
