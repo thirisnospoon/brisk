@@ -64,6 +64,7 @@ mod profile_ui;
 pub(crate) mod project_ui;
 mod python_env;
 mod quickfix_ui;
+mod recovery_ui;
 mod refactor_ui;
 mod run_anything_ui;
 mod run_config_ui;
@@ -715,6 +716,10 @@ impl Workspace {
         let debug = debug::create(&root, window, cx);
         budget_probe::mark("bookmarks_debug");
         cx.defer_in(window, |this: &mut Self, window, cx| this.start_disk_poll(window, cx));
+        cx.defer_in(window, |this: &mut Self, window, cx| this.start_recovery(window, cx));
+        if !crate::smoke::active() {
+            cx.defer_in(window, |this: &mut Self, window, cx| this.recover_on_start(window, cx));
+        }
         cx.defer_in(window, |this: &mut Self, window, cx| this.start_memory_trim(window, cx));
         cx.defer_in(window, |this: &mut Self, _, cx| this.update_on_start(cx));
         // Closing the window saves everything first (PyCharm never asks).

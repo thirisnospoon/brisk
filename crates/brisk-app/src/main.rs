@@ -19,6 +19,7 @@ mod keys;
 mod markdown_view;
 mod merge_view;
 mod paint_now;
+mod recovery;
 mod scrollbar;
 mod smoke;
 mod stall;

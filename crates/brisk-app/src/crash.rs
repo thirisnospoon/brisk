@@ -24,7 +24,14 @@ pub fn install() {
             let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let thread = std::thread::current().name().unwrap_or("<unnamed>").to_string();
             let bt = std::backtrace::Backtrace::force_capture();
-            let _ = writeln!(f, "=== Brisk {} panic at unix {when}, thread '{thread}'\n{info}\n{bt}\n", env!("CARGO_PKG_VERSION"));
+            // Release builds are stripped, so the frames are bare addresses. The address of a
+            // known function lets the build's PDB resolve them despite ASLR.
+            let anchor = install as *const () as usize;
+            let _ = writeln!(
+                f,
+                "=== Brisk {} panic at unix {when}, thread '{thread}'\n{info}\nanchor crash::install = {anchor:#x}\n{bt}\n",
+                env!("CARGO_PKG_VERSION")
+            );
         }
         default(info);
     }));
