@@ -71,7 +71,7 @@ impl Query {
         if o.whole_words {
             pat = format!(r"\b(?:{pat})\b");
         }
-        let re = RegexBuilder::new(&pat).case_insensitive(!o.case_sensitive).multi_line(true).size_limit(1 << 22).build().map_err(|e| match e {
+        let re = RegexBuilder::new(&pat).case_insensitive(!o.case_sensitive).multi_line(true).crlf(true).size_limit(1 << 22).build().map_err(|e| match e {
             regex::Error::Syntax(s) => s.lines().last().unwrap_or("bad regex").trim().to_string(),
             e => e.to_string(),
         })?;
@@ -79,6 +79,7 @@ impl Query {
         let bytes_re = regex::bytes::RegexBuilder::new(&pat)
             .case_insensitive(!o.case_sensitive)
             .multi_line(true)
+            .crlf(true)
             .size_limit(1 << 22)
             .build()
             .map_err(|e| e.to_string())?;
@@ -308,6 +309,16 @@ mod tests {
 
     fn opts(q: &str) -> Options {
         Options { query: q.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn line_anchors_on_crlf_files() {
+        let text = "def f():\r\n    pass\r\nx = 1\r\n";
+        let q = Query::new(&Options { regex: true, ..opts("pass$") }).unwrap();
+        assert_eq!(q.ranges(text, 100), vec![14..18]);
+        let q = Query::new(&Options { regex: true, ..opts(r"^x.*$") }).unwrap();
+        assert_eq!(q.ranges(text, 100), vec![20..25], "`.` stops before the CR");
+        assert!(q.bytes_re.is_match(text.as_bytes()));
     }
 
     #[test]
