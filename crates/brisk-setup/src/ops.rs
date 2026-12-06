@@ -53,7 +53,7 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
     report(0.1, "Removing the Windows integration");
     install::unregister()?;
     report(0.35, "Deleting files");
-    let left = remove_dir(dir);
+    let (left, kept) = remove_install(dir);
     if settings {
         report(0.85, "Deleting settings");
         let cfg = brisk_platform::dirs::config_dir();
@@ -62,11 +62,84 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
             let _ = remove_dir(&cfg);
         }
     }
-    report(1.0, "Done");
+    if kept > 0 {
+        report(1.0, &format!("Done; {kept} item(s) in {} that Brisk did not install were kept", dir.display()));
+    } else {
+        report(1.0, "Done");
+    }
     if left > 0 {
         return Err(format!("{left} file(s) were in use; Windows removes them at the next restart"));
     }
     Ok(())
+}
+
+/// What the Brisk package and this setup put at the top of the install folder.
+const TOP: &[&str] = &[
+    "brisk.exe",
+    "uninstall.exe",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "THIRD-PARTY-NOTICES.txt",
+    "portable",
+    "lib",
+    ".brisk-update",
+    ".brisk-download",
+    ".brisk-setup.zip",
+];
+
+/// What the package puts in `lib`: debugpy, ty and ruff.
+fn lib_entry(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    matches!(n.as_str(), "debugpy" | "ty.exe" | "ruff.exe" | "ty.license.txt" | "ruff.license.txt")
+        || (n.starts_with("debugpy-") && n.ends_with(".dist-info"))
+        || n.ends_with(".brisk-old")
+}
+
+fn top_entry(name: &str) -> bool {
+    TOP.iter().any(|t| t.eq_ignore_ascii_case(name)) || name.to_ascii_lowercase().ends_with(".brisk-old")
+}
+
+/// Deletes what Brisk installed in `dir`, and `dir` itself when nothing else is left. The
+/// folder may have been an existing one (`--dir`), so anything Brisk did not put there
+/// stays; when such things are there, only the known files in `lib` go too. Returns how
+/// many files are left for the next restart and how many foreign items were kept.
+fn remove_install(dir: &Path) -> (usize, usize) {
+    let entries: Vec<(PathBuf, String)> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.path(), e.file_name().to_string_lossy().into_owned())).collect();
+    let mut kept = entries.iter().filter(|(_, n)| !top_entry(n)).count();
+    let mut left = 0;
+    for (p, name) in entries.iter().filter(|(_, n)| top_entry(n)) {
+        if name.eq_ignore_ascii_case("lib") && kept > 0 && p.is_dir() {
+            // Someone else's folder: only the package's own tools.
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                if lib_entry(&e.file_name().to_string_lossy()) {
+                    left += remove_any(&e.path());
+                } else {
+                    kept += 1;
+                }
+            }
+            let _ = std::fs::remove_dir(p);
+        } else {
+            left += remove_any(p);
+        }
+    }
+    if kept == 0 && std::fs::remove_dir(dir).is_err() && dir.exists() {
+        install::delete_on_reboot(dir);
+    }
+    (left, kept)
+}
+
+/// A file, or a folder with everything in it.
+fn remove_any(p: &Path) -> usize {
+    if p.is_dir() {
+        return remove_dir(p);
+    }
+    if std::fs::remove_file(p).is_ok() || !p.exists() {
+        return 0;
+    }
+    install::delete_on_reboot(p);
+    1
 }
 
 /// Deletes `dir`; what cannot go now goes at the next restart. Returns how many were left.
@@ -123,4 +196,60 @@ pub fn launch(dir: &Path) {
     // recent one, and the install folder is not a project.
     let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_else(|| dir.to_path_buf());
     let _ = std::process::Command::new(dir.join("brisk.exe")).current_dir(home).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, "x").unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("brisk-setup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    const PACKAGE: &[&str] = &[
+        "brisk.exe",
+        "brisk.exe.brisk-old",
+        "uninstall.exe",
+        "README.md",
+        "LICENSE-MIT",
+        "lib/ty.exe",
+        "lib/ruff.LICENSE.txt",
+        "lib/debugpy/__init__.py",
+        "lib/debugpy-1.8.22.dist-info/METADATA",
+    ];
+
+    #[test]
+    fn a_folder_of_its_own_goes_whole() {
+        let d = scratch("own");
+        for f in PACKAGE {
+            write(&d.join(f));
+        }
+        assert_eq!(remove_install(&d), (0, 0));
+        assert!(!d.exists());
+    }
+
+    /// Installed into a folder that held other files (`--dir`): those stay.
+    #[test]
+    fn foreign_files_stay() {
+        let d = scratch("foreign");
+        let foreign = ["notes.txt", "projects/app/main.py", "lib/mine.dll", "data/settings.json"];
+        for f in PACKAGE.iter().chain(&foreign) {
+            write(&d.join(f));
+        }
+        assert_eq!(remove_install(&d), (0, foreign.len()));
+        for f in PACKAGE {
+            assert!(!d.join(f).exists(), "{f} is deleted");
+        }
+        for f in foreign {
+            assert!(d.join(f).is_file(), "{f} is kept");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
