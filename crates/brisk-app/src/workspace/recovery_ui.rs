@@ -1,9 +1,9 @@
 //! Keeping copies of unsaved edits (`crate::recovery`) and putting them back after a crash,
 //! and telling the user when the last session ended in one.
 
-use super::{Tab, Workspace};
-use crate::editor::Editor;
-use gpui::{Context, Entity, Window};
+use super::Workspace;
+
+use gpui::{Context, Window};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -15,13 +15,6 @@ const EVERY: Duration = Duration::from_secs(2);
 type Changes = (Vec<(PathBuf, u64, String)>, Vec<PathBuf>);
 
 impl Workspace {
-    /// Editors with a file, the ones live diffs own included.
-    fn file_editors(&self, cx: &gpui::App) -> Vec<Entity<Editor>> {
-        let mut eds: Vec<_> = self.editors().cloned().collect();
-        eds.extend(self.all_tabs().filter_map(|t| if let Tab::Diff(d) = t { d.read(cx).owned_editor() } else { None }));
-        eds
-    }
-
     /// What changed since the copies in `kept` (path -> buffer version) were written.
     fn recovery_changes(&self, kept: &HashMap<PathBuf, u64>, cx: &gpui::App) -> Changes {
         let mut write = Vec::new();
