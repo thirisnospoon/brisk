@@ -1380,8 +1380,9 @@ impl Workspace {
                 if handled {
                     cx.stop_propagation();
                 }
-                // Otherwise the platform turns it into text for the focused editor.
-                let _ = keys::is_text_input(&e.keystroke);
+                // Otherwise the key goes on to the focused view, and the platform turns it into
+                // text for an input handler (control characters, as from an unbound Ctrl+key,
+                // are dropped there).
             }
         }
     }
