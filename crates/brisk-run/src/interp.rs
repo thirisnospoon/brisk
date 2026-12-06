@@ -114,9 +114,10 @@ fn output_within(cmd: &mut Command, limit: Duration) -> Option<String> {
     let mut child = hidden(cmd).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut stdout, &mut s);
-        s
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut b);
+        // One line that is not UTF-8 (a path in `py -0p`'s list) must not cost the others.
+        String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
     });
     let t0 = Instant::now();
     loop {
@@ -134,13 +135,18 @@ fn output_within(cmd: &mut Command, limit: Duration) -> Option<String> {
     }
 }
 
+/// Prints the executable, the version, whether it is a venv and whether it is a conda
+/// environment, one per line. `-I` makes Python ignore `PYTHONIOENCODING`, so a pipe would get
+/// the ANSI code page and a path such as `C:\Users\Иван\.venv` would fail to print; the
+/// script writes UTF-8 bytes itself (`-X utf8` does the same from 3.7 on).
+const PROBE: &str = "import sys,os\n\
+o=[sys.executable,'%d.%d.%d'%sys.version_info[:3],str(sys.prefix!=sys.base_prefix),str('conda-meta' in os.listdir(sys.prefix))]\n\
+sys.stdout.buffer.write(('\\n'.join(o)+'\\n').encode('utf-8','surrogateescape'))\n";
+
 /// Ask an interpreter for its real executable and version. Resolves launcher stubs such as
 /// `WindowsApps\python.exe`; returns `None` for stubs that only open the Store.
 pub fn probe(python: &Path) -> Option<Interpreter> {
-    let out = output_within(
-        Command::new(python).args(["-I", "-c", "import sys;print(sys.executable);print('%d.%d.%d'%sys.version_info[:3]);print(sys.prefix!=sys.base_prefix);print('conda-meta' in __import__('os').listdir(sys.prefix))"]),
-        Duration::from_secs(3),
-    )?;
+    let out = output_within(Command::new(python).args(["-I", "-X", "utf8", "-c", PROBE]), Duration::from_secs(3))?;
     let mut lines = out.lines().map(str::trim);
     let exe = PathBuf::from(lines.next().filter(|l| !l.is_empty())?);
     let version = lines.next().unwrap_or("").to_string();
@@ -262,6 +268,36 @@ mod tests {
         let got: Vec<_> = out.iter().map(|i| i.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(got, ["a.exe", "b.exe"]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A venv in a folder whose name is not in the ANSI code page is still found.
+    #[test]
+    fn probes_a_venv_in_a_non_ascii_folder() {
+        let names = Layout::host().python_names();
+        let base = std::env::var_os("PATH")
+            .into_iter()
+            .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+            .flat_map(|d| names.iter().map(move |n| d.join(n)))
+            .filter(|p| p.is_file())
+            .find_map(|p| probe(&p));
+        let Some(base) = base else {
+            eprintln!("no python found, skipping");
+            return;
+        };
+        let d = std::env::temp_dir().join(format!("brisk-probe-utf8-{}", std::process::id())).join("venv тест ü");
+        let _ = std::fs::remove_dir_all(&d);
+        let made = Command::new(&base.path).args(["-m", "venv", "--without-pip"]).arg(&d).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("python -m venv failed, skipping");
+            return;
+        }
+        let py = venv_python(&d).expect("venv python");
+        let got = probe(&py).expect("the venv is probed");
+        assert_eq!(got.kind, InterpKind::Venv);
+        assert!(got.path.to_string_lossy().contains("venv тест ü"), "{}", got.path.display());
+        assert!(got.path.is_file(), "{}", got.path.display());
+        assert_eq!(got.version, base.version);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 
     #[test]
