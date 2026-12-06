@@ -68,13 +68,25 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return Err(e);
     }
     drop(f);
-    match replace_atomic(&tmp, &path) {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            // E.g. another program holds the file open without delete sharing.
-            let _ = std::fs::remove_file(&tmp);
-            std::fs::write(&path, bytes)
+    // Another program (a virus scanner, an indexer) may hold the file open without delete
+    // sharing for a moment: try again before giving up on the swap.
+    for wait in [0, 20, 80] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        if replace_atomic(&tmp, &path).is_ok() {
+            return Ok(());
         }
+    }
+    // Still held: write over it in place, which such a program usually allows. The finished
+    // temp file stays until that write is on disk, so a crash halfway through leaves a whole
+    // copy next to the file, not only a truncated one.
+    let in_place =
+        std::fs::OpenOptions::new().write(true).truncate(true).create(true).open(&path).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
+    match in_place {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&tmp);
+            Ok(())
+        }
+        Err(e) => Err(std::io::Error::new(e.kind(), format!("{e} (the new contents are in {})", tmp.display()))),
     }
 }
 
@@ -131,6 +143,36 @@ mod tests {
         assert!(e.to_string().contains("read-only"), "{e}");
         assert_eq!(std::fs::read(&f).unwrap(), b"second");
         std::fs::set_permissions(&f, original).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file another program holds open without delete sharing cannot be swapped: it is
+    /// written in place; held without write sharing too, the error says where the new
+    /// contents are, and that copy is kept.
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_to_a_held_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ: u32 = 1;
+        const SHARE_WRITE: u32 = 2;
+        let dir = std::env::temp_dir().join(format!("brisk-atomic-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.txt");
+        std::fs::write(&f, b"old").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ | SHARE_WRITE).open(&f).unwrap();
+        write_atomic(&f, b"new").unwrap();
+        drop(held);
+        assert_eq!(std::fs::read(&f).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file left");
+        let held = std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(&f).unwrap();
+        let e = write_atomic(&f, b"newer").unwrap_err();
+        drop(held);
+        assert!(e.to_string().contains("brisk-tmp"), "{e}");
+        assert_eq!(std::fs::read(&f).unwrap(), b"new");
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".brisk-tmp")).collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(kept[0].path()).unwrap(), b"newer");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

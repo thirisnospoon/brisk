@@ -90,9 +90,14 @@ impl Saved {
     }
 }
 
+/// The file is written whole or not at all: a temp file, flushed to disk before it is renamed
+/// over the old one (unflushed, a crash after the rename could leave an empty index).
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(data).and_then(|_| f.sync_all())?;
+    drop(f);
     std::fs::rename(&tmp, path)
 }
 
