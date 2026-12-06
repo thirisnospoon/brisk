@@ -87,6 +87,8 @@ pub enum RunEvent {
     OpenAt(PathBuf, usize, usize),
     /// An `http(s)://` link was clicked (a server's address).
     OpenUrl(String),
+    /// An HTML report Brisk wrote (exported test results): open it in the browser.
+    OpenReport(PathBuf),
     Finished {
         name: String,
         code: Option<i32>,
@@ -645,6 +647,11 @@ sys.exit(r)";
 
     /// Resolve a console link against the run's working directory.
     fn link_target(&self, path: &str, line: usize) -> Option<(PathBuf, usize)> {
+        // A network path printed by a program is not looked at: that alone connects to the
+        // host with the user's credentials.
+        if !crate::links::local_path(path) {
+            return None;
+        }
         let run_cmd = self.tabs.get(self.active).and_then(|t| t.run.as_ref()).map(|r| &r.cmd);
         // A path printed on an SSH host is the project's file.
         if let Some(p) = run_cmd.and_then(|c| brisk_run::ssh::to_local(&c.env, path)) {
@@ -711,7 +718,10 @@ sys.exit(r)";
                 _ => (path, 1),
             };
             let path = brisk_lsp::uri_to_path(&format!("file://{path}")).unwrap_or_else(|| PathBuf::from(path));
-            return RunEvent::Open(path, line);
+            // A network path is not opened (the workspace refuses it as a link).
+            if crate::links::local_path(&path.to_string_lossy()) {
+                return RunEvent::Open(path, line);
+            }
         }
         RunEvent::OpenUrl(uri.to_string())
     }
@@ -1665,5 +1675,26 @@ mod tests {
         assert_eq!(line, 12);
         let expected = if cfg!(windows) { r"C:\a b\ж.py" } else { "/C:/a b/ж.py" };
         assert_eq!(p, PathBuf::from(expected));
+    }
+
+    /// OSC 8 links name their own target: programs, shares and shell schemes are never
+    /// opened, only web links.
+    #[test]
+    fn hyperlinks_open_only_web_links() {
+        for uri in [
+            r"C:\Windows\System32\calc.exe",
+            r"\\attacker\share\x.exe",
+            "search-ms:query=x",
+            "file:////attacker/share/x.py",
+            "file:///%5C%5Cattacker/share/x.py",
+        ] {
+            match TerminalPanel::hyperlink_event(uri) {
+                RunEvent::OpenUrl(u) => assert_eq!(crate::links::external_url(&u), None, "{uri}"),
+                RunEvent::Open(p, _) => assert!(crate::links::local_path(&p.to_string_lossy()), "{uri} -> {p:?}"),
+                _ => panic!("{uri}"),
+            }
+        }
+        let RunEvent::OpenUrl(u) = TerminalPanel::hyperlink_event("https://example.com/") else { panic!("a web link") };
+        assert_eq!(crate::links::external_url(&u).as_deref(), Some("https://example.com/"));
     }
 }

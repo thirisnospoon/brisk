@@ -62,6 +62,38 @@ impl gpui::EventEmitter<MdEvent> for MarkdownView {}
 /// Highlight spans of each code block, in document order.
 type CodeSpans = Vec<Vec<(Range<usize>, Highlight)>>;
 
+/// The local image files of a document that exist, by the image's `src` (trimmed).
+type Images = std::collections::HashMap<String, PathBuf>;
+
+/// The file a relative or local link or image `path` (already percent-decoded) names, from
+/// the document's folder `dir`. None for a network path, a device, or a URL of another
+/// scheme: the preview never reaches out to another machine on its own (a `\\host\share`
+/// image would hand the host the user's NTLM hash, and stall until it times out).
+fn local_file(dir: &Path, path: &str) -> Option<PathBuf> {
+    if !crate::links::local_path(path) {
+        return None;
+    }
+    let p = Path::new(path);
+    Some(if p.is_absolute() { p.to_path_buf() } else { dir.join(p) })
+}
+
+/// Where each local image of `doc` is, for those that exist. Runs with the parse, off the
+/// UI thread.
+fn image_files(doc: &Document, dir: &Path) -> Images {
+    let mut out = Images::new();
+    for im in doc.images() {
+        let src = im.src.trim();
+        if src.is_empty() || out.contains_key(src) {
+            continue;
+        }
+        let path = percent_decode(src.split(['?', '#']).next().unwrap_or(src));
+        if let Some(p) = local_file(dir, &path).filter(|p| p.is_file()) {
+            out.insert(src.to_string(), p);
+        }
+    }
+    out
+}
+
 /// Typing pauses this long before the preview is rebuilt; longer for long files.
 const DEBOUNCE: Duration = Duration::from_millis(120);
 const DEBOUNCE_LONG: Duration = Duration::from_millis(400);
@@ -74,6 +106,9 @@ pub struct MarkdownView {
     dir: PathBuf,
     doc: Arc<Document>,
     code: Arc<CodeSpans>,
+    /// The local image files of `doc` that exist, by their `src`: looked up with the parse,
+    /// on its thread, so drawing never touches the disk.
+    images: Arc<Images>,
     /// Buffer version of `doc` (`u64::MAX`: none yet).
     parsed: u64,
     /// A parse is scheduled or running for this version.
@@ -102,6 +137,7 @@ impl MarkdownView {
             dir,
             doc: Arc::new(Document::default()),
             code: Arc::new(Vec::new()),
+            images: Arc::new(Images::new()),
             parsed: u64::MAX,
             pending: None,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
@@ -179,6 +215,7 @@ impl MarkdownView {
         self.pending = Some(version);
         let long = ed.read(cx).buffer.len_chars() > LONG_TEXT;
         let weak = ed.downgrade();
+        let dir = self.dir.clone();
         cx.spawn(async move |this, cx| {
             if debounce {
                 cx.background_executor().timer(if long { DEBOUNCE_LONG } else { DEBOUNCE }).await;
@@ -190,27 +227,28 @@ impl MarkdownView {
             }) else {
                 return;
             };
-            let (doc, code, ms) = cx
+            let (doc, code, images, ms) = cx
                 .background_executor()
                 .spawn(async move {
                     let t = std::time::Instant::now();
                     let doc = brisk_markdown::parse(&text);
                     let code = highlight_code(&doc);
-                    (doc, code, t.elapsed().as_secs_f32() * 1000.)
+                    let images = image_files(&doc, &dir);
+                    (doc, code, images, t.elapsed().as_secs_f32() * 1000.)
                 })
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if v.pending == Some(version) {
                     v.pending = None;
                 }
-                v.apply(doc, code, version, ms);
+                v.apply(doc, code, images, version, ms);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn apply(&mut self, doc: Document, code: CodeSpans, version: u64, ms: f32) {
+    fn apply(&mut self, doc: Document, code: CodeSpans, images: Images, version: u64, ms: f32) {
         let top = self.list.logical_scroll_top();
         let old = self.list.item_count();
         self.list.splice(0..old, doc.blocks.len());
@@ -219,6 +257,7 @@ impl MarkdownView {
         }
         self.doc = Arc::new(doc);
         self.code = Arc::new(code);
+        self.images = Arc::new(images);
         self.parsed = version;
         self.parse_ms = ms;
         self.parses += 1;
@@ -279,12 +318,10 @@ impl MarkdownView {
             cx.notify();
             return;
         }
-        let lower = url.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") || lower.starts_with("www.") {
-            let url = if lower.starts_with("www.") { format!("https://{url}") } else { url.to_string() };
+        if let Some(url) = crate::links::external_url(url) {
             cx.emit(MdEvent::Status(format!("Opening {url}")));
             if !crate::smoke::active() {
-                cx.open_url(&url);
+                let _ = crate::links::open_url(cx, &url);
             }
             return;
         }
@@ -292,8 +329,13 @@ impl MarkdownView {
             Some((p, a)) => (p, Some(a.to_string())),
             None => (url, None),
         };
-        let path = percent_decode(path.strip_prefix("file://").unwrap_or(path));
-        let full = if Path::new(&path).is_absolute() { PathBuf::from(&path) } else { self.dir.join(&path) };
+        // Any other link is a file of the project, opened in Brisk; a network path or
+        // another scheme is not followed (see `links::local_path`).
+        let path = percent_decode(path);
+        let Some(full) = local_file(&self.dir, &path) else {
+            cx.emit(MdEvent::Status(crate::links::refused(&path)));
+            return;
+        };
         if full.is_file() {
             cx.emit(MdEvent::OpenFile(full, anchor));
         } else if full.is_dir() {
@@ -324,7 +366,7 @@ impl MarkdownView {
     fn render_preview(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let doc = self.doc.clone();
         let code = self.code.clone();
-        let dir = self.dir.clone();
+        let images = self.images.clone();
         let weak = cx.entity().downgrade();
         // Each code block's index in document order, for its highlights.
         let code_ix = Arc::new(code_starts(&doc));
@@ -335,7 +377,7 @@ impl MarkdownView {
             list(self.list.clone(), move |ix, _, _| {
                 let Some(b) = doc.blocks.get(ix) else { return div().into_any_element() };
                 let _s = crate::stall::span("markdown.block");
-                let mut r = Render { dir: &dir, code: &code, code_ix: code_ix[ix], weak: weak.clone(), block: ix, seq: 0 };
+                let mut r = Render { images: &images, code: &code, code_ix: code_ix[ix], weak: weak.clone(), block: ix, seq: 0 };
                 div().w_full().px(px(28.)).pb(px(12.)).when(ix == 0, |d| d.pt(px(18.))).child(r.block(b, 0)).into_any_element()
             })
             .size_full()
@@ -515,7 +557,7 @@ fn style_of(s: &Style) -> HighlightStyle {
 
 /// Draws one top-level block and what is inside it.
 struct Render<'a> {
-    dir: &'a Path,
+    images: &'a Images,
     code: &'a CodeSpans,
     /// The next code block's index in document order.
     code_ix: usize,
@@ -565,19 +607,11 @@ impl Render<'_> {
                     .into_any_element()
             }
         };
-        let src = im.src.trim();
-        let lower = src.to_ascii_lowercase();
-        let el = if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("data:") || src.is_empty() {
-            // GPUI has no HTTP client here: remote images (badges) show their alt text.
-            placeholder()
-        } else {
-            let p = percent_decode(src.split(['?', '#']).next().unwrap_or(src));
-            let p = if Path::new(&p).is_absolute() { PathBuf::from(p) } else { self.dir.join(p) };
-            if p.is_file() {
-                img(p).max_w_full().with_fallback(placeholder).into_any_element()
-            } else {
-                placeholder()
-            }
+        // Remote images (badges) show their alt text: GPUI has no HTTP client here. Local
+        // ones were found with the parse (`image_files`).
+        let el = match self.images.get(im.src.trim()) {
+            Some(p) => img(p.clone()).max_w_full().with_fallback(placeholder).into_any_element(),
+            None => placeholder(),
         };
         match &im.link {
             Some(url) => {
@@ -820,5 +854,24 @@ mod tests {
         let spans = highlight_code(&d);
         assert_eq!(spans.len(), 3);
         assert!(!spans[2].is_empty(), "sql is highlighted");
+    }
+
+    /// Images are looked up with the parse: local files that exist; never a network share
+    /// (looking at one hands the host the user's NTLM hash) or a URL.
+    #[test]
+    fn only_local_images_are_looked_up() {
+        let dir = std::env::temp_dir().join(format!("brisk-md-img-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/logo.png"), b"png").unwrap();
+        let md = "![a](docs/logo.png) ![b](docs/missing.png) ![c](\\\\\\\\host\\\\share\\\\c.png) ![d](//host/share/d.png) ![e](https://x/e.png)\n\n\
+                  <p>\n<img src=\"&#92;&#92;host&#92;share&#92;f.png\">\n<img src=\"file://host/share/g.png\">\n</p>\n";
+        let doc = brisk_markdown::parse(md);
+        assert_eq!(doc.images().len(), 7, "{:?}", doc.images());
+        let found = image_files(&doc, &dir);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found.get("docs/logo.png"), Some(&dir.join("docs/logo.png")));
+        assert_eq!(local_file(&dir, r"\\host\share\a.md"), None);
+        assert_eq!(local_file(&dir, "README.md"), Some(dir.join("README.md")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

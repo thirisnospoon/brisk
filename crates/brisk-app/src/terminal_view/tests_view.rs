@@ -534,7 +534,7 @@ impl TerminalPanel {
                         match this.export_tests() {
                             Ok(p) => {
                                 this.error = None;
-                                cx.emit(RunEvent::OpenUrl(format!("file:///{}", p.display().to_string().replace('\\', "/"))));
+                                cx.emit(RunEvent::OpenReport(p));
                             }
                             Err(e) => this.error = Some(e),
                         }

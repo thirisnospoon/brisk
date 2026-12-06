@@ -111,14 +111,25 @@ impl Workspace {
                 }
             }
             RunEvent::OpenUrl(url) => {
+                // The program's output chose this link (OSC 8 can name any target): only web
+                // and mail links are opened.
+                let Some(url) = crate::links::external_url(url) else {
+                    this.status = crate::links::refused(url);
+                    return;
+                };
                 // A server bound to all interfaces is reached through localhost.
                 let url = url.replacen("://0.0.0.0", "://127.0.0.1", 1);
                 this.status = format!("Opening {url}");
                 // Smokes record the address instead of opening a browser.
                 if !crate::smoke::active() {
-                    cx.open_url(&url);
+                    let _ = crate::links::open_url(cx, &url);
                 }
                 this.last_url = Some(url);
+            }
+            RunEvent::OpenReport(path) => {
+                if let Err(e) = crate::links::open_report(cx, path) {
+                    this.status = e;
+                }
             }
             RunEvent::Finished { name, code, tests } => {
                 if let Some(t) = tests {

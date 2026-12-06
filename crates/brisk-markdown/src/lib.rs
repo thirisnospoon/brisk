@@ -126,6 +126,24 @@ impl Document {
         let name = name.trim_start_matches('#').to_lowercase();
         self.anchors.iter().find(|(a, _)| *a == name).map(|(_, i)| *i)
     }
+
+    /// Every image, at any depth, in document order.
+    pub fn images(&self) -> Vec<&Image> {
+        let mut out = Vec::new();
+        let mut stack: Vec<&Block> = self.blocks.iter().rev().collect();
+        while let Some(b) = stack.pop() {
+            match &b.kind {
+                BlockKind::Paragraph(pieces) => out.extend(pieces.iter().filter_map(|p| match p {
+                    Piece::Image(i) => Some(i),
+                    Piece::Text(_) => None,
+                })),
+                BlockKind::Quote(bs) => stack.extend(bs.iter().rev()),
+                BlockKind::List { items, .. } => stack.extend(items.iter().rev().flat_map(|i| i.blocks.iter().rev())),
+                _ => {}
+            }
+        }
+        out
+    }
 }
 
 /// GitHub's heading anchor: lower case, spaces to `-`, punctuation other than `-` and `_` gone.
@@ -648,13 +666,55 @@ fn attr(tag: &str, name: &str) -> Option<String> {
             Some(q) => body.find(q).unwrap_or(body.len()),
             None => body.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(body.len()),
         };
-        return Some(body[..end].to_string());
+        // As a browser reads it: `&#92;&#92;host` is `\\host` (the preview checks the
+        // decoded value).
+        return Some(decode_entities(&body[..end]));
     }
     None
 }
 
+/// HTML character references in one pass: the common named ones and every numeric one
+/// (`&#92;`, `&#x5C;`). Unknown ones stay as written.
 fn decode_entities(s: &str) -> String {
-    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let end = rest.char_indices().take(12).find(|&(_, c)| c == ';').map(|(j, _)| j);
+        let decoded = end.and_then(|e| {
+            let name = &rest[1..e];
+            let c = match name {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                "nbsp" => ' ',
+                _ => {
+                    let num = name.strip_prefix('#')?;
+                    let n = match num.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                        None => num.parse().ok()?,
+                    };
+                    char::from_u32(n).filter(|c| *c != '\0')?
+                }
+            };
+            Some((c, e + 1))
+        });
+        match decoded {
+            Some((c, len)) => {
+                out.push(c);
+                rest = &rest[len..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Parse Markdown text into the preview's blocks.
@@ -757,6 +817,20 @@ mod tests {
         let BlockKind::Paragraph(p) = &d.blocks[0].kind else { panic!("{:?}", d.blocks) };
         assert_eq!(p[0], Piece::Image(Image { src: "docs/logo.svg".into(), alt: "Logo".into(), link: None }));
         assert!(matches!(&p[1], Piece::Text(r) if r.text == "Fast & small"));
+    }
+
+    /// Attribute values are read as a browser reads them, so the preview's checks see the
+    /// real path (here a network share written with character references).
+    #[test]
+    fn html_attributes_are_decoded() {
+        let d = parse("<p>\n<a href=\"https://x/?a=1&amp;b=2\"><img src=\"&#92;&#x5C;host&#92;share&#92;a.png\" alt=\"a &lt; b\"></a>\n</p>\n");
+        let BlockKind::Paragraph(p) = &d.blocks[0].kind else { panic!("{:?}", d.blocks) };
+        assert_eq!(p[0], Piece::Image(Image { src: r"\\host\share\a.png".into(), alt: "a < b".into(), link: Some("https://x/?a=1&b=2".into()) }));
+        assert_eq!(decode_entities("&amp;lt; &unknown; & &#0; &#x110000; caf&#233;"), "&lt; &unknown; & &#0; &#x110000; café");
+        assert_eq!(d.images().len(), 1);
+        let d = parse("- item\n\n  > ![a](one.png)\n\n![b](two.png)\n");
+        let srcs: Vec<&str> = d.images().iter().map(|i| i.src.as_str()).collect();
+        assert_eq!(srcs, ["one.png", "two.png"]);
     }
 
     #[test]
