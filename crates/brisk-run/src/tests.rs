@@ -55,6 +55,55 @@ fn shell_line_for_the_terminal() {
     );
 }
 
+/// PowerShell also ends a single-quoted string at ‘ ’ ‚ ‛: those are doubled like '.
+#[test]
+fn shell_line_doubles_typographic_quotes() {
+    let evil = "x\u{2019}; Write-Output INJECTED; \u{2018}";
+    let cmd = Command {
+        program: PathBuf::from("Write-Output"),
+        args: vec![evil.into(), "a\u{201A}b\u{201B}c'd".into()],
+        cwd: std::env::temp_dir(),
+        env: [("V".to_string(), evil.to_string())].into_iter().collect(),
+    };
+    let line = cmd.shell_line(true);
+    assert!(line.contains("'x\u{2019}\u{2019}; Write-Output INJECTED; \u{2018}\u{2018}'"), "{line}");
+    assert!(line.contains("'a\u{201A}\u{201A}b\u{201B}\u{201B}c''d'"), "{line}");
+    // PowerShell's rule: a single-quoted string runs to a lone quote character; a doubled
+    // one stays inside. Every quoted part must end exactly where the quoting put its end.
+    let is_q = |c: char| matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}');
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    let mut outside = String::new();
+    while i < chars.len() {
+        if is_q(chars[i]) {
+            i += 1;
+            loop {
+                assert!(i < chars.len(), "unterminated string in {line}");
+                if is_q(chars[i]) {
+                    if i + 1 < chars.len() && is_q(chars[i + 1]) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+        } else {
+            outside.push(chars[i]);
+        }
+        i += 1;
+    }
+    assert!(!outside.contains("INJECTED"), "code outside the strings: {outside}");
+    // And the real PowerShell prints each value as one piece.
+    if cfg!(windows) {
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &line]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].starts_with('x') && lines[0].contains("INJECTED"), "{text}");
+    }
+}
+
 /// A cmd.exe line reaches cmd unchanged: inner quotes are not MSVC-escaped to `\"`.
 #[test]
 fn cmd_line_is_passed_raw() {
