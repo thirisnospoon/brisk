@@ -74,12 +74,14 @@ pub struct Revision {
 }
 
 impl Revision {
-    pub fn text(&self) -> String {
-        let Ok(bytes) = std::fs::read(&self.file) else { return String::new() };
+    /// The revision's text. An error, never an empty text, when the file cannot be read or
+    /// unpacked: reverting to "" would empty the file.
+    pub fn text(&self) -> Result<String, String> {
+        let bytes = std::fs::read(&self.file).map_err(|e| format!("Cannot read the revision: {e}"))?;
         if self.file.extension().is_some_and(|e| e == "gz") {
-            gunzip(&bytes).unwrap_or_default()
+            gunzip(&bytes).ok_or_else(|| "The revision is damaged (it does not unpack)".to_string())
         } else {
-            String::from_utf8_lossy(&bytes).into_owned()
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
         }
     }
 
@@ -130,13 +132,17 @@ fn key(file: &Path) -> String {
 
 /// FNV-1a of the lowercased path: one folder per file.
 fn dir_for(file: &Path) -> PathBuf {
+    dir_in(&root(), file)
+}
+
+fn dir_in(root: &Path, file: &Path) -> PathBuf {
     let key = key(file);
     let mut h: u64 = 0xcbf29ce484222325;
     for b in key.bytes() {
         h ^= b as u64;
         h = h.wrapping_mul(0x100000001b3);
     }
-    root().join(format!("{h:016x}"))
+    root.join(format!("{h:016x}"))
 }
 
 /// Revisions of `file`, newest first.
@@ -181,33 +187,55 @@ pub fn record_later(file: PathBuf, text: String, label: Label) {
 }
 
 /// Keep `text` (with '\n' line ends) as a revision of `file`, unless it equals the newest one.
+/// Calls from several threads (the save worker, the UI thread) take turns: each reads the
+/// newest revision and writes the next one as a whole.
 pub fn record(file: &Path, text: &str, label: Label) {
     if text.len() > MAX_BYTES || std::env::var_os("BRISK_NO_LOCAL_HISTORY").is_some() {
         return;
     }
-    let revs = revisions(file);
-    if revs.first().is_some_and(|r| r.text() == text) {
+    record_in(&root(), file, text, label, MAX_TOTAL, CHECK_EVERY);
+}
+
+/// Bytes of revisions written since the last check of the [`MAX_TOTAL`] budget.
+static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// How much may be written between two checks of the budget (it is checked at startup too).
+const CHECK_EVERY: u64 = 16 * 1024 * 1024;
+
+fn record_in(root: &Path, file: &Path, text: &str, label: Label, max_total: u64, check_every: u64) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = dir_in(root, file);
+    let revs = revisions_in(&dir);
+    if revs.first().is_some_and(|r| r.text().is_ok_and(|t| t == text)) {
         // Same text: a delete still marks it, so the folder history shows the file as gone.
         if label != Label::Deleted {
             return;
         }
     }
-    let dir = dir_for(file);
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let _ = std::fs::write(dir.join("path.txt"), file.to_string_lossy().as_bytes());
+    // Each file is written whole or not at all (a temp file swapped in): a crash halfway
+    // leaves no truncated revision behind.
+    let path_file = dir.join("path.txt");
+    if std::fs::read(&path_file).ok().as_deref() != Some(file.to_string_lossy().as_bytes()) {
+        let _ = brisk_platform::fs::write_atomic(&path_file, file.to_string_lossy().as_bytes());
+    }
     let mut at = now_ms();
     if let Some(r) = revs.first() {
         at = at.max(r.at + 1);
     }
     // Gzip: source text shrinks 3-5 times, so 200 revisions of a file cost little disk.
-    match gzip(text) {
-        Ok(gz) => {
-            let _ = std::fs::write(dir.join(format!("{at}-{}.txt.gz", label.slug())), gz);
-        }
-        Err(_) => {
-            let _ = std::fs::write(dir.join(format!("{at}-{}.txt", label.slug())), text);
+    let (name, bytes) = match gzip(text) {
+        Ok(gz) => (format!("{at}-{}.txt.gz", label.slug()), gz),
+        Err(_) => (format!("{at}-{}.txt", label.slug()), text.as_bytes().to_vec()),
+    };
+    if brisk_platform::fs::write_atomic(&dir.join(name), &bytes).is_ok() {
+        use std::sync::atomic::Ordering;
+        // The budget for all files, checked as revisions add up, not only at startup.
+        if WRITTEN.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64 >= check_every {
+            WRITTEN.store(0, Ordering::Relaxed);
+            cleanup_in(root, now_ms().saturating_sub(KEEP.as_millis() as u64), max_total);
         }
     }
     // Old revisions go (always keeping the newest).
@@ -378,7 +406,7 @@ fn cleanup_in(root: &Path, cutoff: u64, max_total: u64) -> (usize, u64) {
     if let Ok(text) = std::fs::read_to_string(&labels) {
         let keep: Vec<&str> = text.lines().filter(|l| l.split('\t').next().and_then(|a| a.parse::<u64>().ok()).is_some_and(|a| a >= cutoff)).collect();
         if keep.len() != text.lines().count() {
-            let _ = std::fs::write(&labels, keep.iter().map(|l| format!("{l}\n")).collect::<String>());
+            let _ = brisk_platform::fs::write_atomic(&labels, keep.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes());
         }
     }
     (removed, total)
@@ -448,10 +476,56 @@ mod tests {
         std::fs::write(dir.join("5-opened.txt"), "plain").unwrap();
         let revs = revisions_in(&dir);
         assert_eq!(revs.iter().map(|r| (r.at, r.label)).collect::<Vec<_>>(), vec![(7, Label::Saved), (5, Label::Opened)]);
-        assert_eq!(revs[0].text(), text);
-        assert_eq!(revs[1].text(), "plain");
+        assert_eq!(revs[0].text().unwrap(), text);
+        assert_eq!(revs[1].text().unwrap(), "plain");
         assert!(std::fs::metadata(dir.join("7-saved.txt.gz")).unwrap().len() < text.len() as u64 / 5);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_revision_is_an_error_not_an_empty_text() {
+        let dir = std::env::temp_dir().join(format!("brisk-lh-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gz = gzip("some text").unwrap();
+        std::fs::write(dir.join("9-saved.txt.gz"), &gz[..gz.len() / 2]).unwrap();
+        assert!(revisions_in(&dir)[0].text().is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Threads that record at once each get their own revision (none overwrites another),
+    /// and the size budget holds as revisions are added, not only at startup.
+    #[test]
+    fn record_from_many_threads_within_budget() {
+        let root = std::env::temp_dir().join(format!("brisk-lh-threads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = Path::new("c:/p/a.py");
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let root = root.clone();
+                std::thread::spawn(move || {
+                    for i in 0..5 {
+                        record_in(&root, file, &format!("thread {t} edit {i}\n"), Label::Saved, u64::MAX, u64::MAX);
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let revs = revisions_in(&dir_in(&root, file));
+        assert_eq!(revs.len(), 40);
+        let texts: std::collections::HashSet<String> = revs.iter().map(|r| r.text().unwrap()).collect();
+        assert_eq!(texts.len(), 40);
+        let _ = std::fs::remove_dir_all(&root);
+        // A budget of a few revisions, checked after every write.
+        let other = Path::new("c:/p/b.py");
+        for i in 0..20 {
+            record_in(&root, other, &format!("{i} {}", "x".repeat(4000 + i)), Label::Saved, 200, 0);
+        }
+        let revs = revisions_in(&dir_in(&root, other));
+        let total: u64 = revs.iter().map(|r| std::fs::metadata(&r.file).unwrap().len()).sum();
+        assert!(total <= 200 && revs.len() < 20, "{total} bytes in {} revisions", revs.len());
+        assert!(revs[0].text().unwrap().starts_with("19 "), "the newest stays");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
