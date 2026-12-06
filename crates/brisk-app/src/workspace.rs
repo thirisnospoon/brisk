@@ -3039,6 +3039,7 @@ impl Workspace {
             .text_color(Theme::text_muted())
             .when(!crate::theme::islands(), |d| d.child(div().child(crumbs)))
             .child(div().flex_1())
+            .children(self.render_replace_progress(cx))
             .child(div().px(px(8.)).min_w_0().child(self.status_message(cx)))
             .when(!pos.is_empty(), |d| {
                 d.child(item(pos)).child(item(eol.into())).child(item(enc)).child(item(indent)).when(lang != "Python", |d| d.child(item(lang.into())))

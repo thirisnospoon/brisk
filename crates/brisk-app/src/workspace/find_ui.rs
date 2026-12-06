@@ -5,7 +5,7 @@
 use super::*;
 use crate::theme::ui_px;
 use brisk_search::{Match, Options, Query, Results};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod tree;
@@ -70,6 +70,93 @@ pub struct Find {
     /// Find in Directory: only files under this folder (relative, '/' separators, ending in
     /// '/'); None searches the whole project.
     dir: Option<String>,
+    /// Replace All writing files without an editor in the background.
+    replacing: Option<Replacing>,
+}
+
+/// A running Replace All in Files: the files without an editor, handled off the UI thread.
+struct Replacing {
+    /// Files handled so far, of `total`.
+    done: Arc<AtomicUsize>,
+    total: usize,
+    /// Set by Cancel: the files not reached yet are left alone.
+    cancel: Arc<AtomicBool>,
+}
+
+/// What Replace All in Files did.
+#[derive(Debug, Default, PartialEq)]
+struct ReplaceOutcome {
+    occurrences: usize,
+    files: usize,
+    /// Files that could not be read or written (or, open in an editor, saved).
+    failed: Vec<String>,
+    /// Files left alone because the replace was cancelled first.
+    skipped: usize,
+}
+
+impl ReplaceOutcome {
+    fn add(&mut self, o: ReplaceOutcome) {
+        self.occurrences += o.occurrences;
+        self.files += o.files;
+        self.failed.extend(o.failed);
+        self.skipped += o.skipped;
+    }
+
+    /// The summary, and whether it reports a problem.
+    fn message(&self) -> (String, bool) {
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        let mut msg = format!("Replaced {} occurrence{} in {} file{}", self.occurrences, s(self.occurrences), self.files, s(self.files));
+        if self.skipped > 0 {
+            msg.push_str(&format!("; cancelled, {} file{} left unchanged", self.skipped, s(self.skipped)));
+        }
+        if !self.failed.is_empty() {
+            const SHOWN: usize = 5;
+            let mut names = self.failed.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+            if self.failed.len() > SHOWN {
+                names.push_str(&format!(" and {} more", self.failed.len() - SHOWN));
+            }
+            msg.push_str(&format!("; could not change: {names}"));
+        }
+        (msg, self.skipped > 0 || !self.failed.is_empty())
+    }
+}
+
+/// Replace `q` by `with` in each file of `targets` (path, name to report), reading and
+/// writing it directly. `before` keeps a file's old text (in Local History) before it is
+/// written. Checks `cancel` between files and counts the files handled in `done`.
+fn replace_in_files(
+    targets: &[(PathBuf, String)],
+    q: &Query,
+    with: &str,
+    cancel: &AtomicBool,
+    done: &AtomicUsize,
+    before: impl Fn(&Path, &str),
+) -> ReplaceOutcome {
+    let mut out = ReplaceOutcome::default();
+    for (i, (path, name)) in targets.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            out.skipped = targets.len() - i;
+            break;
+        }
+        match brisk_search::read_text(path) {
+            Some(text) => {
+                let (new, n) = q.replace(&text, with);
+                if n > 0 {
+                    before(path, &text);
+                    if crate::editor::write_atomic(path, new.as_bytes()).is_ok() {
+                        out.occurrences += n;
+                        out.files += 1;
+                    } else {
+                        out.failed.push(name.clone());
+                    }
+                }
+            }
+            // It had matches when searched: since gone, or no longer text.
+            None => out.failed.push(name.clone()),
+        }
+        done.fetch_add(1, Ordering::Relaxed);
+    }
+    out
 }
 
 impl FindWindow {
@@ -109,6 +196,7 @@ impl Find {
             confirm_replace: false,
             dir: None,
             window: None,
+            replacing: None,
         }
     }
 
@@ -506,62 +594,122 @@ impl Workspace {
             Ok(q) => q,
             Err(e) => return self.show_toast(e, true, cx),
         };
+        if self.find.replacing.is_some() {
+            return self.show_toast("Replace All is still running: wait for it, or cancel it in the status bar".into(), true, cx);
+        }
         let with = f.replace.clone();
-        let (mut total, mut nfiles, mut failed) = (0usize, 0usize, Vec::new());
+        let mut out = ReplaceOutcome::default();
+        // Open documents are changed through the editor, on this thread, so the replacement
+        // can be undone; there are few of them. The rest is read and written in the background.
+        let open_editors = self.file_editors(cx);
+        let mut closed = Vec::new();
         for fi in targets {
             let path = files.root.join(&files.files[fi]);
-            // Open documents are changed through the editor so the replacement can be undone.
-            let open = self.editors().find(|e| e.read(cx).path.as_deref() == Some(path.as_path())).cloned();
-            let n = match open {
-                Some(ed) => ed.update(cx, |e, cx| {
-                    let (new, n) = q.replace(&e.buffer.text(), &with);
-                    if n > 0 {
-                        e.buffer.set_text(&new);
-                        cx.notify();
-                        // Not written (changed on disk, or an error): the edit stays in the
-                        // editor, and the file is reported rather than counted as done.
-                        if !matches!(e.save(), Ok(true)) {
-                            failed.push(files.files[fi].clone());
-                            return 0;
-                        }
-                    }
-                    n
-                }),
-                None => match brisk_search::read_text(&path) {
-                    Some(text) => {
-                        let (new, n) = q.replace(&text, &with);
-                        if n > 0 {
-                            // Closed files have no undo: Local History keeps the old text.
-                            brisk_history::record(&path, &text, brisk_history::Label::BeforeRefactor);
-                        }
-                        if n > 0 && crate::editor::write_atomic(&path, new.as_bytes()).is_err() {
-                            failed.push(files.files[fi].clone());
-                            0
-                        } else {
-                            n
-                        }
-                    }
-                    None => 0,
-                },
+            let name = files.files[fi].clone();
+            let Some(ed) = open_editors.iter().find(|e| e.read(cx).path.as_deref() == Some(path.as_path())) else {
+                closed.push((path, name));
+                continue;
             };
-            if n > 0 {
-                total += n;
-                nfiles += 1;
-            }
-        }
-        if failed.is_empty() {
-            self.show_toast(
-                format!("Replaced {total} occurrence{} in {nfiles} file{}", if total == 1 { "" } else { "s" }, if nfiles == 1 { "" } else { "s" }),
-                false,
-                cx,
-            );
-        } else {
-            self.show_toast(format!("Replaced {total} occurrences; could not write: {}", failed.join(", ")), true, cx);
+            ed.update(cx, |e, cx| {
+                let (new, n) = q.replace(&e.buffer.text(), &with);
+                if n == 0 {
+                    return;
+                }
+                e.buffer.set_text(&new);
+                cx.notify();
+                // Not written (changed on disk, or an error): the edit stays in the editor, and
+                // the file is reported rather than counted as done.
+                if matches!(e.save(), Ok(true)) {
+                    out.occurrences += n;
+                    out.files += 1;
+                } else {
+                    out.failed.push(name);
+                }
+            });
         }
         self.find.open = false;
         self.focus_editor(window, cx);
+        if closed.is_empty() {
+            return self.replace_finished(out, cx);
+        }
+        let job = Replacing { done: Arc::new(AtomicUsize::new(0)), total: closed.len(), cancel: Arc::new(AtomicBool::new(false)) };
+        let (done, cancel) = (job.done.clone(), job.cancel.clone());
+        self.find.replacing = Some(job);
+        self.status = "Replacing in files…".into();
+        let bg = cx.background_executor().clone();
+        let work = bg.spawn(async move {
+            // Closed files have no undo: Local History keeps the old text.
+            let bg_out = replace_in_files(&closed, &q, &with, &cancel, &done, |p, t| brisk_history::record(p, t, brisk_history::Label::BeforeRefactor));
+            out.add(bg_out);
+            out
+        });
+        cx.spawn(async move |this, cx| {
+            // Progress in the status bar while the files are written.
+            let mut work = std::pin::pin!(work);
+            loop {
+                let tick = bg.timer(Duration::from_millis(150));
+                match futures::future::select(work.as_mut(), std::pin::pin!(tick)).await {
+                    futures::future::Either::Left((out, _)) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.find.replacing = None;
+                            this.replace_finished(out, cx);
+                        });
+                        return;
+                    }
+                    futures::future::Either::Right(_) => {
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn replace_finished(&mut self, out: ReplaceOutcome, cx: &mut Context<Self>) {
+        let (msg, error) = out.message();
+        self.status = msg.clone();
+        self.show_toast(msg, error, cx);
         self.refresh_git(cx);
         self.schedule_search(cx);
+        cx.notify();
+    }
+
+    /// Replace All in Files while it runs in the background: "Replacing 12 / 340" and Cancel,
+    /// for the status bar.
+    pub(super) fn render_replace_progress(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let r = self.find.replacing.as_ref()?;
+        let done = r.done.load(Ordering::Relaxed).min(r.total);
+        let cancelled = r.cancel.load(Ordering::Relaxed);
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(6.))
+                .child(if cancelled { "Cancelling Replace All…".to_string() } else { format!("Replacing in files {done} / {}", r.total) })
+                .when(!cancelled, |d| {
+                    d.child(
+                        div()
+                            .id("sb-replace-cancel")
+                            .px(px(6.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .text_color(Theme::accent())
+                            .hover(|s| s.bg(Theme::hover_row()))
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(r) = &this.find.replacing {
+                                    r.cancel.store(true, Ordering::Relaxed);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     /// All keys while the popup is open.
@@ -1146,5 +1294,64 @@ impl Workspace {
             )
             .child(list)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query(q: &str) -> Query {
+        Query::new(&Options { query: q.into(), case_sensitive: true, ..Options::default() }).unwrap()
+    }
+
+    #[test]
+    fn replace_in_files_reports_partial_failures_and_keeps_old_text() {
+        let dir = std::env::temp_dir().join(format!("brisk-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, gone) = (dir.join("a.py"), dir.join("b.py"), dir.join("gone.py"));
+        std::fs::write(&a, "old = 1\r\nprint(old)\r\n").unwrap();
+        std::fs::write(&b, "nothing here\n").unwrap();
+        let targets: Vec<(PathBuf, String)> =
+            [&a, &b, &gone].iter().map(|p| (p.to_path_buf(), p.file_name().unwrap().to_string_lossy().into_owned())).collect();
+        let (cancel, done) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let kept = std::cell::RefCell::new(Vec::new());
+        let out = replace_in_files(&targets, &query("old"), "new", &cancel, &done, |p, t| kept.borrow_mut().push((p.to_path_buf(), t.to_string())));
+        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 1, failed: vec!["gone.py".into()], skipped: 0 });
+        assert_eq!(done.load(Ordering::Relaxed), 3);
+        // Line endings as they were; the old text went to Local History first.
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new = 1\r\nprint(new)\r\n");
+        assert_eq!(kept.into_inner(), vec![(a.clone(), "old = 1\r\nprint(old)\r\n".to_string())]);
+        let (msg, problem) = out.message();
+        assert!(problem && msg.contains("could not change: gone.py"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelled_replace_leaves_the_rest_alone() {
+        let dir = std::env::temp_dir().join(format!("brisk-replace-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let targets: Vec<(PathBuf, String)> = (0..4)
+            .map(|i| {
+                let p = dir.join(format!("f{i}.txt"));
+                std::fs::write(&p, "old").unwrap();
+                (p, format!("f{i}.txt"))
+            })
+            .collect();
+        let (cancel, done) = (AtomicBool::new(false), AtomicUsize::new(0));
+        // Cancel arrives while the second file is written.
+        let out = replace_in_files(&targets, &query("old"), "new", &cancel, &done, |p, _| {
+            if p.ends_with("f1.txt") {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 2, failed: vec![], skipped: 2 });
+        let texts: Vec<String> = targets.iter().map(|(p, _)| std::fs::read_to_string(p).unwrap()).collect();
+        assert_eq!(texts, ["new", "new", "old", "old"]);
+        let (msg, problem) = out.message();
+        assert!(problem && msg.contains("cancelled, 2 files left unchanged"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
