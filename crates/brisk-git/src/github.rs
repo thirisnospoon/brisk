@@ -304,18 +304,75 @@ pub fn threads(comments: &[ReviewComment]) -> Vec<Vec<ReviewComment>> {
 /// line). The path is the new one (the old one for a deleted file).
 pub fn split_diff(diff: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
+    // In a file's header (before its first `@@`): its lines name the path exactly.
+    let mut header = false;
     for line in diff.split_inclusive('\n') {
         if let Some(rest) = line.strip_prefix("diff --git ") {
-            // `a/old b/new`; paths with spaces are not quoted by git unless they need it.
+            // `a/old b/new` is ambiguous when a name has " b/" in it: only a first guess.
             let rest = rest.trim_end();
             let path = rest.rfind(" b/").map(|i| &rest[i + 3..]).unwrap_or(rest).trim_matches('"').to_string();
             out.push((path, String::new()));
+            header = true;
+        } else if line.starts_with("@@") {
+            header = false;
+        } else if let (true, Some(last)) = (header, out.last_mut()) {
+            let l = line.trim_end_matches(['\n', '\r']);
+            let named = if let Some(p) = l.strip_prefix("+++ ").filter(|p| *p != "/dev/null") {
+                unquote_path(p).strip_prefix("b/").map(str::to_string)
+            } else if let Some(p) = l.strip_prefix("--- ").filter(|p| *p != "/dev/null") {
+                // A deleted file has no `+++ b/` line; a later one overrides this.
+                unquote_path(p).strip_prefix("a/").map(str::to_string)
+            } else {
+                l.strip_prefix("rename to ").map(unquote_path)
+            };
+            if let Some(p) = named {
+                last.0 = p;
+            }
         }
         if let Some(last) = out.last_mut() {
             last.1.push_str(line);
         }
     }
     out
+}
+
+/// A path as a diff writes it: C-quoted (`"\321\216.py"`, `"a\"b"`) when it has special or
+/// non-ASCII bytes, else as is.
+fn unquote_path(s: &str) -> String {
+    let Some(inner) = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else { return s.to_string() };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut it = inner.bytes().peekable();
+    while let Some(b) = it.next() {
+        if b != b'\\' {
+            bytes.push(b);
+            continue;
+        }
+        match it.next() {
+            Some(d @ b'0'..=b'7') => {
+                let mut v = u32::from(d - b'0');
+                for _ in 0..2 {
+                    match it.peek() {
+                        Some(&n @ b'0'..=b'7') => {
+                            v = v * 8 + u32::from(n - b'0');
+                            it.next();
+                        }
+                        _ => break,
+                    }
+                }
+                bytes.push(v as u8);
+            }
+            Some(b'a') => bytes.push(7),
+            Some(b'b') => bytes.push(8),
+            Some(b't') => bytes.push(b'\t'),
+            Some(b'n') => bytes.push(b'\n'),
+            Some(b'v') => bytes.push(11),
+            Some(b'f') => bytes.push(12),
+            Some(b'r') => bytes.push(b'\r'),
+            Some(o) => bytes.push(o),
+            None => {}
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// A row of one file's diff as the Files tab shows it.
@@ -813,6 +870,21 @@ pub struct NewPr {
     pub draft: bool,
 }
 
+impl NewPr {
+    /// `gh pr create` for it. The body goes through standard input: the command line has a
+    /// length limit and is visible to other processes.
+    pub fn call(&self) -> Call {
+        let mut args = vec!["pr", "create", "--title", &self.title, "--body-file", "-"];
+        if !self.base.trim().is_empty() {
+            args.extend(["--base", self.base.trim()]);
+        }
+        if self.draft {
+            args.push("--draft");
+        }
+        call(&args, Some(self.body.clone()))
+    }
+}
+
 /// A repository of the signed-in user, for Get from Version Control.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GhRepo {
@@ -974,14 +1046,7 @@ impl Gh {
 
     /// Creates a pull request from the current branch (which must be pushed); returns its URL.
     pub fn create(&self, pr: &NewPr) -> Result<String, String> {
-        let mut args = vec!["pr", "create", "--title", &pr.title, "--body", &pr.body];
-        if !pr.base.trim().is_empty() {
-            args.extend(["--base", pr.base.trim()]);
-        }
-        if pr.draft {
-            args.push("--draft");
-        }
-        let out = self.run(&args)?;
+        let out = self.run_call(&pr.call())?;
         Ok(out.lines().rev().find(|l| l.starts_with("https://")).unwrap_or(out.trim()).to_string())
     }
 }
@@ -1091,6 +1156,19 @@ mod tests {
         assert!(f[0].1.starts_with("diff --git") && f[0].1.ends_with("+y\n"));
         assert_eq!(f[1].0, "new name.txt");
         assert!(split_diff("").is_empty());
+    }
+
+    #[test]
+    fn diff_paths_with_b_slash_quotes_and_deletions() {
+        // A name with " b/" in it: the header alone reads it as "c.txt".
+        let diff = "diff --git a/x b/c.txt b/x b/c.txt\nindex 1..2 100644\n--- a/x b/c.txt\n+++ b/x b/c.txt\n@@ -1 +1 @@\n-x\n+y\n\
+                    diff --git \"a/\\321\\216.py\" \"b/\\321\\216.py\"\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ \"b/\\321\\216.py\"\n@@ -0,0 +1 @@\n+++ not a header\n\
+                    diff --git a/gone.py b/gone.py\ndeleted file mode 100644\nindex 1..0\n--- a/gone.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n\
+                    diff --git a/old b/new dir/f.py b/new dir/f.py\nsimilarity index 50%\nrename from old b/new\nrename to new dir/f.py\nindex 1..2\n--- a/old b/new\n+++ b/new dir/f.py\n@@ -1 +1 @@\n-x\n+y\n";
+        let paths: Vec<String> = split_diff(diff).into_iter().map(|f| f.0).collect();
+        assert_eq!(paths, ["x b/c.txt", "ю.py", "gone.py", "new dir/f.py"]);
+        assert_eq!(unquote_path("\"a\\\"b\\\\c\\tq\""), "a\"b\\c\tq");
+        assert_eq!(unquote_path("plain"), "plain");
     }
 
     #[test]
@@ -1219,6 +1297,17 @@ mod tests {
         assert!(m.call().input.is_none());
         assert_eq!(m.question(), "Squash and merge #7 and delete its branch?");
         assert_eq!(args(&Write::Merge { number: 7, method: MergeMethod::Rebase, delete_branch: false }), "pr merge 7 --rebase");
+    }
+
+    #[test]
+    fn create_sends_the_body_on_stdin() {
+        let body = "Fixes the parser.\n\n".to_string() + &"x".repeat(40_000);
+        let pr = NewPr { title: "Parser fix".into(), body: body.clone(), base: " main ".into(), draft: true };
+        let c = pr.call();
+        assert_eq!(c.args, ["pr", "create", "--title", "Parser fix", "--body-file", "-", "--base", "main", "--draft"]);
+        assert_eq!(c.input, Some(body));
+        let c = NewPr { title: "t".into(), ..Default::default() }.call();
+        assert_eq!(c.args, ["pr", "create", "--title", "t", "--body-file", "-"]);
     }
 
     #[test]

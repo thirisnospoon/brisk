@@ -45,7 +45,8 @@ pub fn parse_blame(out: &str) -> Vec<BlameLine> {
         let mut parts = l.splitn(2, ' ');
         let key = parts.next().unwrap_or("");
         let val = parts.next().unwrap_or("");
-        if key.len() == 40 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        // A commit header: a SHA-1 (40) or SHA-256 (64) hash.
+        if matches!(key.len(), 40 | 64) && key.bytes().all(|b| b.is_ascii_hexdigit()) {
             infos.entry(key.to_string()).or_default();
             cur = Some(key.to_string());
             continue;
@@ -159,5 +160,22 @@ impl Repo {
                 Some((c, patch.trim_start_matches('\n').to_string()))
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_hashes() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let out = format!(
+            "{a} 1 1 1\nauthor Ann\nauthor-mail <ann@example.com>\nauthor-time 100\nsummary First\nfilename f.py\n\tx = 1\n\
+             {b} 2 2 1\nauthor Bob\nauthor-mail <bob@example.com>\nauthor-time 200\nsummary Second\nprevious {a} f.py\nfilename f.py\n\ty = 2\n"
+        );
+        let lines = parse_blame(&out);
+        assert_eq!(lines.iter().map(|l| (l.hash.as_str(), l.author.as_str())).collect::<Vec<_>>(), [(a.as_str(), "Ann"), (b.as_str(), "Bob")]);
+        assert_eq!(lines[1].summary, "Second");
     }
 }
