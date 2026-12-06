@@ -306,6 +306,9 @@ impl Editor {
 
     /// Replace the selected match and go to the next one.
     pub fn replace_current(&mut self, cx: &mut Context<Self>) {
+        if self.edits_blocked() {
+            return;
+        }
         self.refresh_find(false, cx);
         let Some(f) = self.find.as_ref() else { return };
         let sel = self.buffer.primary().range();
@@ -330,6 +333,9 @@ impl Editor {
     /// Replace every match in scope as one undoable step: all of them, not only the
     /// [`MAX_MATCHES`] that are highlighted. The query is compiled and the text copied once.
     pub fn replace_all(&mut self, cx: &mut Context<Self>) -> usize {
+        if self.edits_blocked() {
+            return 0;
+        }
         self.refresh_find(false, cx);
         let Some(f) = self.find.as_ref() else { return 0 };
         if f.opts.query.is_empty() {

@@ -231,11 +231,9 @@ impl Editor {
         }
         // Carets inside move to the header so the fold stays closed.
         let head_ok = |p: usize| p <= r.0 || p > r.1;
-        for s in &mut self.buffer.selections {
-            if !head_ok(s.head) || !head_ok(s.anchor) {
-                *s = brisk_text::Selection::caret(r.0);
-            }
-        }
+        // Several carets inside become one.
+        let sels = self.buffer.selections.iter().map(|&s| if head_ok(s.head) && head_ok(s.anchor) { s } else { brisk_text::Selection::caret(r.0) }).collect();
+        self.buffer.set_selections(sels);
         self.rebuild_hidden();
     }
 
@@ -325,19 +323,21 @@ impl Editor {
         }
         let hidden = self.folds.hidden.clone();
         let n = self.buffer.len_lines();
-        for i in 0..self.buffer.selections.len() {
-            let s = self.buffer.selections[i];
+        let mut sels = self.buffer.selections.clone();
+        for sel in &mut sels {
+            let s = *sel;
             let (line, col) = self.buffer.pos_to_line_col(s.head);
             let Some(&(a, z)) = hidden.iter().find(|&&(a, z)| a <= line && line <= z) else { continue };
             let target = if down && z + 1 < n { z + 1 } else { a - 1 };
             let col = s.goal_col.unwrap_or(col).min(self.buffer.line_len(target));
             let pos = self.buffer.line_col_to_pos(target, col);
-            let sel = &mut self.buffer.selections[i];
             sel.head = pos;
             if s.is_empty() {
                 sel.anchor = pos;
             }
         }
+        // Carets that jumped to the same place are one.
+        self.buffer.set_selections(sels);
     }
 
     /// Smoke checks: (collapsed regions as line pairs, display rows).
