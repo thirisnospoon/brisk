@@ -44,14 +44,14 @@ impl Workspace {
     pub(super) fn ensure_ts(&mut self, cx: &mut Context<Self>) {
         if self.lsp.ts.state == TyState::Ready {
             if self.lsp.servers.get(TS).is_none() {
-                self.lsp.servers.remove(TS);
-                self.lsp.ts.synced.clear();
-                self.lsp.ts.state = TyState::Failed("TypeScript exited".into());
-                self.status = "TypeScript language server exited; reopen the project to restart it".into();
+                // Crashed: started again after a pause, unless it keeps crashing.
+                if let Some(stop) = self.lsp.servers.take_exited(TS) {
+                    self.insight_server_stopped(&stop, cx);
+                }
             }
             return;
         }
-        if self.lsp.ts.state != TyState::Unknown {
+        if self.lsp.ts.state != TyState::Unknown || !self.lsp.servers.may_start(TS) {
             return;
         }
         let Some(tsc) = typescript::find(&self.root) else {

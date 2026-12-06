@@ -74,6 +74,44 @@ fn bad_message_is_skipped() {
     assert_eq!(got.map(|v| v["uri"].clone()), Some(json!("file:///a.py")), "the message after the bad one was not read");
 }
 
+#[test]
+fn answers_to_server_requests() {
+    let config = Mutex::new(json!({"x": 1}));
+    // `workspace/applyEdit` must say whether it was applied.
+    assert_eq!(answer_server("workspace/applyEdit", &json!({"edit": {}}), &config)["applied"], false);
+    let items = json!({"items": [{"section": "ty"}, {"section": "python.analysis"}]});
+    assert_eq!(answer_server("workspace/configuration", &items, &config), json!([{"x": 1}, null]));
+    assert_eq!(answer_server("window/workDoneProgress/create", &Value::Null, &config), Value::Null);
+}
+
+/// A server that never answers is given up on instead of being waited for forever.
+#[test]
+fn reply_wait_has_a_limit() {
+    let (_tx, rx) = oneshot::channel::<Reply>();
+    let t = std::time::Instant::now();
+    assert!(wait_reply(rx, std::time::Duration::from_millis(100)).is_none());
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    let (tx, rx) = oneshot::channel::<Reply>();
+    tx.send(Ok(json!(1))).unwrap();
+    assert_eq!(wait_reply(rx, std::time::Duration::from_secs(1)), Some(Ok(json!(1))));
+    let (tx, rx) = oneshot::channel::<Reply>();
+    drop(tx);
+    assert!(matches!(wait_reply(rx, std::time::Duration::from_secs(1)), Some(Err(_))));
+}
+
+/// A server that dies says why: its stderr is kept and goes into the error.
+#[test]
+fn crash_reason_from_stderr() {
+    let dir = std::env::temp_dir();
+    let res = if cfg!(windows) {
+        Server::launch("Fake", Path::new("cmd"), &["/c", "echo", "fatal: no memory", "1>&2"], &dir, &[], Value::Null)
+    } else {
+        Server::launch("Fake", Path::new("sh"), &["-c", "echo 'fatal: no memory' >&2"], &dir, &[], Value::Null)
+    };
+    let err = res.err().expect("the fake server cannot initialize");
+    assert!(err.starts_with("Fake exited during startup") && err.contains("fatal: no memory"), "{err}");
+}
+
 /// The real ty server: set BRISK_TEST_TY to ty.exe, or have ty on PATH.
 #[test]
 fn real_ty() {

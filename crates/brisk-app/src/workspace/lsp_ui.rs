@@ -5,7 +5,7 @@ use super::ts_ui::is_ts_path;
 use super::Workspace;
 use crate::editor::{DiagSource, Editor};
 use brisk_lint::Pos;
-use brisk_lsp::manager::{Manager, Policy, Reason};
+use brisk_lsp::manager::{Manager, Policy, Reason, Restart, Stop};
 use brisk_lsp::Ty;
 use gpui::{Context, Entity, Window};
 use std::collections::HashMap;
@@ -86,14 +86,15 @@ impl Workspace {
     pub(super) fn ensure_ty(&mut self, cx: &mut Context<Self>) {
         if self.lsp.state == TyState::Ready {
             if self.lsp.ty().is_none() {
-                self.lsp.servers.remove(TY);
-                self.lsp.synced.clear();
-                self.lsp.state = TyState::Failed("ty exited".into());
-                self.status = "ty language server exited; type checks are off until the interpreter changes".into();
+                // Crashed: started again after a pause, unless it keeps crashing. (One the
+                // sweep found first is handled where its stop arrives.)
+                if let Some(stop) = self.lsp.servers.take_exited(TY) {
+                    self.insight_server_stopped(&stop, cx);
+                }
             }
             return;
         }
-        if self.lsp.state != TyState::Unknown {
+        if self.lsp.state != TyState::Unknown || !self.lsp.servers.may_start(TY) {
             return;
         }
         // The project interpreter is known before every Python on the machine has been probed
@@ -188,10 +189,16 @@ impl Workspace {
             let stops = cx.background_executor().spawn(async move { s.sweep() }).await;
             let Ok(()) = this.update(cx, |this, cx| {
                 for stop in stops {
-                    // An exit is noticed by the server's ensure_* (it does not restart one
-                    // that crashed); the rest start again on the next need.
-                    if stop.reason == Reason::Exited {
-                        continue;
+                    match (stop.key.as_str(), &stop.reason) {
+                        // ty and TypeScript start again after a crash or the memory cap, with
+                        // a pause, until they fail too often.
+                        (TY | TS, Reason::Exited | Reason::Memory(_)) => {
+                            this.insight_server_stopped(&stop, cx);
+                            continue;
+                        }
+                        // Other servers notice an exit in their own ensure_*.
+                        (_, Reason::Exited) => continue,
+                        _ => {}
                     }
                     match stop.key.as_str() {
                         TY => {
@@ -218,9 +225,47 @@ impl Workspace {
         .detach();
     }
 
+    /// ty or TypeScript crashed or was stopped at its memory cap: forget what it was sent and
+    /// say why (with the end of its stderr). It starts again after the manager's pause, or
+    /// stays off after failing too often.
+    pub(super) fn insight_server_stopped(&mut self, stop: &Stop, cx: &mut Context<Self>) {
+        let state = match stop.restart {
+            Some(Restart::GiveUp) => TyState::Failed(stop.message()),
+            _ => TyState::Unknown,
+        };
+        match stop.key.as_str() {
+            TY => {
+                self.lsp.epoch += 1;
+                self.lsp.synced.clear();
+                self.lsp.state = state;
+            }
+            TS => {
+                self.lsp.ts.synced.clear();
+                self.lsp.ts.state = state;
+            }
+            _ => return,
+        }
+        self.status = stop.message();
+        match stop.restart {
+            Some(Restart::GiveUp) => self.show_toast(stop.message(), true, cx),
+            Some(Restart::After(delay)) => {
+                let key = stop.key.clone();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| if key == TY { this.ensure_ty(cx) } else { this.ensure_ts(cx) });
+                })
+                .detach();
+            }
+            None => {}
+        }
+        cx.notify();
+    }
+
     /// The project interpreter changed: ty resolves imports from it, so start a new server.
     pub(super) fn restart_ty(&mut self, cx: &mut Context<Self>) {
         self.lsp.epoch += 1;
+        // A new setup may well work: earlier crashes no longer hold it back.
+        self.lsp.servers.reset(TY);
         self.lsp.servers.remove(TY);
         self.lsp.synced.clear();
         self.lsp.state = TyState::Unknown;
