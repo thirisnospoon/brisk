@@ -11,6 +11,11 @@ pub fn adopt_pid(_: u32) {}
 /// `Child::kill`, which the caller does next, is all there is for now.
 pub fn kill_tree(_: &mut Child) {}
 
+/// The child of a terminal is a session leader on its PTY: signal the whole group.
+pub fn kill_pid_tree(pid: u32) {
+    let _ = Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status();
+}
+
 pub fn memory() -> Option<(u64, u64)> {
     None
 }

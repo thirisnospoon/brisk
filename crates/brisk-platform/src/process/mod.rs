@@ -40,10 +40,21 @@ pub fn adopt_pid(pid: u32) {
 
 /// Kill a child and every process it started (`Child::kill` stops only the child, leaving
 /// e.g. debugpy's launcher or a console's subprocesses running). The caller holds the
-/// child's handle, so its pid cannot have been reused yet.
+/// child's handle, so its pid cannot have been reused yet. The rest of the tree goes too
+/// when the child itself has already exited (a launcher that left its program running).
+///
+/// On Windows an adopted child has a job of its own and the whole tree ends in one call;
+/// for any other child the tree is found by parent pid. Nothing waits for another process,
+/// so this is cheap enough for the UI thread.
 pub fn kill_tree(child: &mut Child) {
     sys::kill_tree(child);
     let _ = child.kill();
+}
+
+/// [`kill_tree`] for a child known only by pid (the ConPTY shell of a terminal). The caller
+/// must know the process is still running, or its pid may belong to someone else by now.
+pub fn kill_pid_tree(pid: u32) {
+    sys::kill_pid_tree(pid);
 }
 
 /// Number of live processes in the group (for the memory/handle smoke). `None` where it is
@@ -273,6 +284,45 @@ mod tests {
             let mut sink = Vec::new();
             let _ = out.read_to_end(&mut sink);
             assert!(t.elapsed() < std::time::Duration::from_secs(10), "grandchild survived");
+        }
+    }
+
+    /// A child that started a grandchild and exited: the grandchild still ends with the tree,
+    /// adopted (its own job) or not (found by parent pid).
+    #[test]
+    fn kill_tree_after_the_child_exited() {
+        #[cfg(windows)]
+        for adopt in [true, false] {
+            use std::io::Read;
+            let mut c = std::process::Command::new("cmd").args(["/C", "start /B ping -n 30 127.0.0.1"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            if adopt {
+                super::adopt(&c);
+            }
+            let _ = c.wait();
+            let mut out = c.stdout.take().unwrap();
+            let t = std::time::Instant::now();
+            super::kill_tree(&mut c);
+            let mut sink = Vec::new();
+            let _ = out.read_to_end(&mut sink);
+            assert!(t.elapsed() < std::time::Duration::from_secs(10), "grandchild survived (adopted: {adopt})");
+        }
+    }
+
+    #[test]
+    fn kill_pid_tree_takes_the_tree() {
+        #[cfg(windows)]
+        {
+            use std::io::Read;
+            let mut c = std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            super::adopt_pid(c.id());
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let mut out = c.stdout.take().unwrap();
+            let t = std::time::Instant::now();
+            super::kill_pid_tree(c.id());
+            let _ = c.wait();
+            let mut sink = Vec::new();
+            let _ = out.read_to_end(&mut sink);
+            assert!(t.elapsed() < std::time::Duration::from_secs(10), "tree survived");
         }
     }
 

@@ -919,21 +919,7 @@ fn unsafe_bright(n: NamedColor) -> NamedColor {
 
 /// Ends process `pid` and its children.
 fn kill_tree(pid: u32) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .status();
-    }
-    #[cfg(unix)]
-    {
-        // The child is a session leader on its PTY: signal the whole group.
-        let _ = std::process::Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status();
-    }
+    brisk_platform::process::kill_pid_tree(pid);
 }
 
 #[cfg(test)]
