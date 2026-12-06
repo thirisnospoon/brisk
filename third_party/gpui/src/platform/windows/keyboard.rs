@@ -111,37 +111,59 @@ impl WindowsKeyboardLayout {
         }
     }
 
-    pub(crate) fn uses_altgr(&self) -> bool {
-        // Check if this is a known AltGr layout by examining the layout ID
-        // The layout ID is a hex string like "00000409" (US) or "00000407" (German)
-        // Extract the language ID (last 4 bytes)
-        let id_bytes = self.id.as_bytes();
-        if id_bytes.len() >= 4 {
-            let lang_id = &id_bytes[id_bytes.len() - 4..];
-            // List of keyboard layouts that use AltGr (non-exhaustive)
-            matches!(
-                lang_id,
-                b"0407" | // German
-                b"040C" | // French
-                b"040A" | // Spanish
-                b"0415" | // Polish
-                b"0413" | // Dutch
-                b"0816" | // Portuguese
-                b"041D" | // Swedish
-                b"0414" | // Norwegian
-                b"040B" | // Finnish
-                b"041F" | // Turkish
-                b"0419" | // Russian
-                b"0405" | // Czech
-                b"040E" | // Hungarian
-                b"0424" | // Slovenian
-                b"041B" | // Slovak
-                b"0418" // Romanian
-            )
-        } else {
-            false
+}
+
+// brisk: whether a layout has AltGr is asked of the layout itself (does Ctrl+Alt with some key
+// type a character?) instead of a list of 16 languages, which left out Croatian, Ukrainian,
+// Danish, Italian, Swiss and many more: there AltGr+key arrived as a Ctrl+Alt shortcut. The
+// answer is kept per layout handle, so a key press no longer reads the registry.
+/// Whether the current thread's keyboard layout types characters with AltGr (Ctrl+Alt).
+pub(crate) fn current_layout_uses_altgr() -> bool {
+    use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    static LAYOUT: AtomicIsize = AtomicIsize::new(0);
+    // 0: not known yet, 1: no AltGr, 2: AltGr.
+    static ALTGR: AtomicU8 = AtomicU8::new(0);
+    let hkl = unsafe { GetKeyboardLayout(0) };
+    let id = hkl.0 as isize;
+    let known = ALTGR.load(Ordering::Relaxed);
+    if known != 0 && LAYOUT.load(Ordering::Relaxed) == id {
+        return known == 2;
+    }
+    let uses = layout_uses_altgr(hkl);
+    LAYOUT.store(id, Ordering::Relaxed);
+    ALTGR.store(if uses { 2 } else { 1 }, Ordering::Relaxed);
+    uses
+}
+
+/// Whether some character key of layout `hkl` gives a character (or a dead key) with Ctrl+Alt
+/// held, as AltGr sends it.
+pub(crate) fn layout_uses_altgr(hkl: windows::Win32::UI::Input::KeyboardAndMouse::HKL) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        MapVirtualKeyExW, ToUnicodeEx, VK_LCONTROL, VK_RMENU,
+    };
+    let mut state = [0u8; 256];
+    for vk in [VK_CONTROL, VK_MENU, VK_LCONTROL, VK_RMENU] {
+        state[vk.0 as usize] = 0x80;
+    }
+    // Letters, then digits and the OEM punctuation keys.
+    let keys = (0x41u16..=0x5A).chain(CANDIDATE_VKEYS.iter().map(|k| k.0));
+    for vk in keys {
+        let scan = unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_VSC, Some(hkl)) };
+        if scan == 0 {
+            continue;
+        }
+        let mut buf = [0u16; 8];
+        // Flag 4: leave the keyboard's dead-key state alone.
+        let n = unsafe { ToUnicodeEx(vk as u32, scan, &state, &mut buf, 4, Some(hkl)) };
+        if n < 0 {
+            return true;
+        }
+        if n > 0 && String::from_utf16_lossy(&buf[..n as usize]).chars().any(|c| !c.is_control()) {
+            return true;
         }
     }
+    false
 }
 
 impl WindowsKeyboardMapper {
@@ -351,6 +373,28 @@ const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
 #[cfg(test)]
 mod tests {
     use crate::{Keystroke, Modifiers, PlatformKeyboardMapper, WindowsKeyboardMapper};
+
+    // brisk: AltGr found from the layout itself, for the layouts this machine has.
+    #[test]
+    fn altgr_layouts() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
+        let n = unsafe { GetKeyboardLayoutList(None) };
+        let mut list = vec![HKL::default(); n.max(0) as usize];
+        let n = unsafe { GetKeyboardLayoutList(Some(&mut list)) };
+        for hkl in &list[..n.max(0) as usize] {
+            let id = hkl.0 as usize;
+            let uses = super::layout_uses_altgr(*hkl);
+            match id & 0xffff {
+                // US English (the plain US layout, not US-International): no AltGr.
+                0x0409 if id >> 16 & 0xffff == 0x0409 => assert!(!uses, "{id:x}"),
+                // German, French, Polish, Croatian, Danish, Italian: AltGr.
+                0x0407 | 0x040C | 0x0415 | 0x041A | 0x0406 | 0x0410 => {
+                    assert!(uses, "{id:x}")
+                }
+                _ => {}
+            }
+        }
+    }
 
     #[test]
     fn test_keyboard_mapper() {
