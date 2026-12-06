@@ -2,7 +2,6 @@
 //! and telling the user when the last session ended in one.
 
 use super::Workspace;
-
 use gpui::{Context, Window};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
