@@ -53,6 +53,12 @@ pub fn format(kind: Kind, text: &str, indent: &str) -> Result<String, String> {
     Ok(if text.trim().is_empty() { text.to_string() } else { out })
 }
 
+/// The byte length of the character that starts at byte `i` of `text` (1 when `i` is not at
+/// one), so a scan over bytes steps over whole characters and never slices inside one.
+pub(crate) fn char_len(text: &str, i: usize) -> usize {
+    text.get(i..).and_then(|t| t.chars().next()).map_or(1, char::len_utf8)
+}
+
 /// The output being built: lines at a depth, no trailing spaces.
 pub(crate) struct Out<'a> {
     pub s: String,

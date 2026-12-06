@@ -4,6 +4,8 @@
 //! spread over lines gets one extra level for its attribute lines. `<pre>`, `<textarea>`,
 //! `<script>`, `<style>`, comments and CDATA keep their text as written.
 
+use crate::char_len;
+
 const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
 const RAW: &[&str] = &["script", "style", "pre", "textarea"];
 /// Elements whose end tag HTML lets you leave out: a new one closes the open one.
@@ -170,7 +172,9 @@ fn indent(text: &str, unit: &str, html: bool) -> Result<String, String> {
                 }
                 State::Tag(q) => {
                     let c = b[i];
-                    tag_buf.push(c as char);
+                    // The whole character: a byte pushed as a char would garble a non-ASCII name.
+                    let len = char_len(line, i);
+                    tag_buf.push_str(&line[i..i + len]);
                     match (q, c) {
                         (Some(x), c) if c == x => state = State::Tag(None),
                         (Some(_), _) => {}
@@ -213,7 +217,7 @@ fn indent(text: &str, unit: &str, html: bool) -> Result<String, String> {
                         }
                         _ => {}
                     }
-                    i += 1;
+                    i += len;
                     continue;
                 }
                 State::Text => {
@@ -237,7 +241,7 @@ fn indent(text: &str, unit: &str, html: bool) -> Result<String, String> {
                     } else if !c.is_ascii_whitespace() {
                         leading = false;
                     }
-                    i += 1;
+                    i += char_len(line, i);
                     continue;
                 }
             }
@@ -293,6 +297,13 @@ mod tests {
         assert_eq!(got, want);
         assert_eq!(format(&got, "    ", false).unwrap(), got);
         assert!(format("<a><b></a>", "  ", false).is_err());
+    }
+
+    #[test]
+    fn non_ascii_tag_names() {
+        let t = "<таблица><строка>é</строка></таблица>";
+        assert_eq!(format(t, "  ", false).unwrap(), "<таблица>\n  <строка>é</строка>\n</таблица>\n");
+        assert!(format("<таблица></б>", "  ", false).unwrap_err().ends_with("</б> closes <таблица>"));
     }
 
     #[test]
