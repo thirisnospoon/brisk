@@ -13,12 +13,75 @@ use std::time::SystemTime;
 /// What we last saw on disk: modification time and size.
 pub type Stamp = Option<(SystemTime, u64)>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Conflict {
     /// Changed on disk while the editor has unsaved edits.
     Changed,
     /// Deleted on disk while the editor has unsaved edits.
     Deleted,
+    /// Changed on disk, and the new contents cannot be read as text (too large, binary, locked
+    /// by another program). The editor keeps the text it had and does not save over the file.
+    /// `at` is the version that failed: the poll does not read it again.
+    Unreadable { at: Stamp, reason: String },
+    /// Save Again (or Keep Mine) failed with this error.
+    SaveFailed(String),
+}
+
+/// What a disk check does once it knows the file's current stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Same,
+    /// Gone, nothing unsaved: the tab can close.
+    Close,
+    /// Gone under unsaved edits.
+    ConflictDeleted,
+    /// Changed under unsaved edits.
+    ConflictChanged,
+    /// Read the file again.
+    Reload,
+}
+
+/// The stamp to compare with: the poll's, unless it differs from the one the editor knows.
+/// The poll stats files off the UI thread, so a save or reload made meanwhile makes its stamp
+/// stale; `stat` looks again (one metadata call, only when something seems to have changed).
+fn current_stamp(polled: Stamp, known: Stamp, stat: impl FnOnce() -> Stamp) -> Stamp {
+    if polled == known {
+        polled
+    } else {
+        stat()
+    }
+}
+
+fn step(now: Stamp, known: Stamp, dirty: bool, read_only: bool, conflict: Option<&Conflict>) -> Step {
+    if now == known {
+        return Step::Same;
+    }
+    // The version that could not be read last time: wait for another one, or for Retry.
+    if matches!(conflict, Some(Conflict::Unreadable { at, .. }) if *at == now) {
+        return Step::Same;
+    }
+    match (now, dirty) {
+        (None, false) => Step::Close,
+        // Read-only text cannot be saved, so there is nothing to keep.
+        (None, true) if read_only => Step::Close,
+        (None, true) => Step::ConflictDeleted,
+        // Binary, too large or undecodable: not read again on every change (a database file
+        // being written would be re-read each poll). The banner's Retry reads it.
+        (Some(_), _) if read_only => Step::Same,
+        (Some(_), false) => Step::Reload,
+        (Some(_), true) => Step::ConflictChanged,
+    }
+}
+
+/// The line ending to save with after reading `raw` from disk: `.editorconfig`'s, else the
+/// one the file uses now (another program may have converted it), else the current one.
+fn line_ending_after_reload(raw: &str, editorconfig_crlf: Option<bool>, current: brisk_text::LineEnding) -> brisk_text::LineEnding {
+    match editorconfig_crlf {
+        Some(true) => brisk_text::LineEnding::CrLf,
+        Some(false) => brisk_text::LineEnding::Lf,
+        None if raw.contains('\n') => brisk_text::detect_line_ending(raw),
+        None => current,
+    }
 }
 
 /// Result of a periodic check.
@@ -106,18 +169,28 @@ impl Editor {
         Ok(true)
     }
 
-    /// Replace the buffer with the file's current contents (one undoable step).
+    /// Replace the buffer with the file's current contents (one undoable step); true when the
+    /// text changed. When the file cannot be read as text now, an editable buffer is left
+    /// alone under a [`Conflict::Unreadable`] banner, and a read-only one (`read_error`) takes
+    /// whatever was read with the new reason.
     fn load_from_disk(&mut self) -> bool {
         let Some(p) = self.path.clone() else { return false };
-        let (text, enc, err) = load(&p);
-        if err.is_some() {
+        // Before reading: a write between the two is then seen by the next check.
+        let at = stamp(&p);
+        let (raw, enc, err) = load(&p);
+        if let Some(reason) = err.clone().filter(|_| self.read_error.is_none()) {
+            self.disk_conflict = Some(Conflict::Unreadable { at, reason });
             return false;
         }
+        self.read_error = err;
         self.encoding = enc;
-        self.disk_stamp = stamp(&p);
+        self.disk_stamp = at;
         self.disk_conflict = None;
-        let text = text.replace("\r\n", "\n");
-        brisk_history::record_later(p.clone(), text.clone(), brisk_history::Label::External);
+        self.buffer.line_ending = line_ending_after_reload(&raw, self.editorconfig.crlf, self.buffer.line_ending);
+        let text = raw.replace("\r\n", "\n");
+        if self.read_error.is_none() {
+            brisk_history::record_later(p.clone(), text.clone(), brisk_history::Label::External);
+        }
         if text == self.buffer.text() {
             self.buffer.mark_saved();
             return false;
@@ -126,6 +199,13 @@ impl Editor {
         self.buffer.set_text(&text);
         self.buffer.mark_saved();
         true
+    }
+
+    /// The read-only banner's Retry: read the file again (it may have been locked by another
+    /// program, or not downloaded yet, when the tab opened).
+    pub fn retry_read(&mut self, cx: &mut Context<Self>) {
+        self.load_from_disk();
+        cx.notify();
     }
 
     /// Pick up changes made outside the editor. Unsaved edits always win (a banner asks).
@@ -141,31 +221,31 @@ impl Editor {
 
     /// `disk_check` with the file's stamp taken already (off the UI thread by the disk poll).
     pub fn disk_check_at(&mut self, now: Stamp) -> DiskCheck {
-        if self.path.is_none() || self.read_error.is_some() {
-            return DiskCheck::Same;
-        }
-        if now == self.disk_stamp {
-            return DiskCheck::Same;
-        }
-        match (now, self.buffer.is_dirty()) {
-            (None, false) => DiskCheck::Deleted,
-            (None, true) => {
+        let Some(p) = self.path.clone() else { return DiskCheck::Same };
+        let now = current_stamp(now, self.disk_stamp, || stamp(&p));
+        match step(now, self.disk_stamp, self.buffer.is_dirty(), self.read_error.is_some(), self.disk_conflict.as_ref()) {
+            Step::Same => DiskCheck::Same,
+            Step::Close => DiskCheck::Deleted,
+            Step::ConflictDeleted => {
                 self.disk_conflict = Some(Conflict::Deleted);
                 DiskCheck::Conflict
             }
-            (Some(_), false) => {
-                if self.load_from_disk() {
-                    DiskCheck::Reloaded
-                } else {
-                    DiskCheck::Same
-                }
-            }
-            (Some(_), true) => {
+            Step::ConflictChanged => {
                 if self.disk_conflict != Some(Conflict::Changed) {
                     self.disk_conflict = Some(Conflict::Changed);
                     return DiskCheck::Conflict;
                 }
                 DiskCheck::Same
+            }
+            Step::Reload => {
+                let changed = self.load_from_disk();
+                if matches!(self.disk_conflict, Some(Conflict::Unreadable { .. })) {
+                    DiskCheck::Conflict
+                } else if changed {
+                    DiskCheck::Reloaded
+                } else {
+                    DiskCheck::Same
+                }
             }
         }
     }
@@ -174,22 +254,83 @@ impl Editor {
     pub fn resolve_conflict(&mut self, take_disk: bool, cx: &mut Context<Self>) {
         let Some(p) = self.path.clone() else { return };
         if take_disk && p.exists() {
+            // When it still cannot be read, the banner says why.
             self.load_from_disk();
         } else {
-            self.disk_stamp = stamp(&p);
             self.disk_conflict = None;
-            let _ = self.save();
+            self.disk_stamp = stamp(&p);
+            if let Err(e) = self.save() {
+                // E.g. the file's folder was deleted too: the banner stays, with the reason,
+                // and Discard is the way out.
+                self.disk_conflict = Some(Conflict::SaveFailed(e.to_string()));
+            }
         }
         cx.notify();
     }
 
+    /// `save` for closing the tab or the window: a write error also puts up the banner, whose
+    /// Save Again and Discard let the user decide instead of being stuck.
+    pub fn save_for_close(&mut self) -> std::io::Result<bool> {
+        let r = self.save();
+        if let Err(e) = &r {
+            self.disk_conflict = Some(Conflict::SaveFailed(e.to_string()));
+        }
+        r
+    }
+
+    /// The banner's Discard: drop the unsaved edits that cannot be written, so the tab and the
+    /// window can close. The text goes back to the file's when there is one (an undoable
+    /// step); with the file gone it stays on screen, no longer counted as unsaved.
+    pub fn discard_unsaved(&mut self, cx: &mut Context<Self>) {
+        let exists = self.path.as_deref().is_some_and(Path::exists);
+        if !(exists && self.load_from_disk()) {
+            self.buffer.mark_saved();
+            if !matches!(self.disk_conflict, Some(Conflict::Unreadable { .. })) {
+                self.disk_conflict = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// What the banner asks the user to choose, for a message about a tab that cannot close.
+    pub fn conflict_hint(&self) -> Option<&'static str> {
+        Some(match self.disk_conflict.as_ref()? {
+            Conflict::Changed | Conflict::Unreadable { .. } => "it changed on disk: choose Reload or Keep Mine first",
+            Conflict::Deleted => "it was deleted on disk: choose Save Again or Discard first",
+            Conflict::SaveFailed(_) => "it cannot be saved: choose Save Again or Discard first",
+        })
+    }
+
     pub(super) fn render_disk_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let c = self.disk_conflict?;
-        let (msg, keep) = match c {
-            Conflict::Changed => ("The file was changed on disk, and this editor has unsaved changes.", "Keep Mine"),
-            Conflict::Deleted => ("The file was deleted on disk. Your text is still here.", "Save Again"),
+        /// What a banner button does.
+        #[derive(Clone, Copy)]
+        enum Act {
+            TakeDisk,
+            KeepMine,
+            Retry,
+            Discard,
+        }
+        let (msg, buttons): (String, Vec<(&'static str, &'static str, Act)>) = match (&self.disk_conflict, &self.read_error) {
+            (Some(Conflict::Changed), _) => (
+                "The file was changed on disk, and this editor has unsaved changes.".into(),
+                vec![("disk-reload", "Reload from Disk", Act::TakeDisk), ("disk-keep", "Keep Mine", Act::KeepMine)],
+            ),
+            (Some(Conflict::Deleted), _) => (
+                "The file was deleted on disk. Your text is still here.".into(),
+                vec![("disk-keep", "Save Again", Act::KeepMine), ("disk-discard", "Discard", Act::Discard)],
+            ),
+            (Some(Conflict::SaveFailed(err)), _) => (
+                format!("Cannot save the file: {err}. Your text is still here."),
+                vec![("disk-keep", "Save Again", Act::KeepMine), ("disk-discard", "Discard", Act::Discard)],
+            ),
+            (Some(Conflict::Unreadable { reason, .. }), _) => (
+                format!("The file was changed on disk and cannot be shown: {reason}. This editor keeps the previous text."),
+                vec![("disk-reload", "Retry", Act::TakeDisk), ("disk-keep", "Keep Mine", Act::KeepMine)],
+            ),
+            (None, Some(err)) => (format!("Read-only: {err}"), vec![("disk-retry", "Retry", Act::Retry)]),
+            (None, None) => return None,
         };
-        let button = |id: &'static str, label: &'static str, take_disk: bool, cx: &mut Context<Self>| {
+        let button = |id: &'static str, label: &'static str, act: Act, cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .px(px(10.))
@@ -201,9 +342,15 @@ impl Editor {
                 .border_color(Theme::divider())
                 .cursor_pointer()
                 .hover(|s| s.bg(Theme::hover_row()))
-                .on_click(cx.listener(move |this, _, _, cx| this.resolve_conflict(take_disk, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| match act {
+                    Act::TakeDisk => this.resolve_conflict(true, cx),
+                    Act::KeepMine => this.resolve_conflict(false, cx),
+                    Act::Retry => this.retry_read(cx),
+                    Act::Discard => this.discard_unsaved(cx),
+                }))
                 .child(label)
         };
+        let buttons: Vec<_> = buttons.into_iter().map(|(id, label, act)| button(id, label, act, cx)).collect();
         Some(
             div()
                 .id("disk-banner")
@@ -220,9 +367,59 @@ impl Editor {
                 .cursor(gpui::CursorStyle::Arrow)
                 .child(crate::icons::icon("triangle-alert", 14., Theme::warning()))
                 .child(div().flex_1().child(msg))
-                .when(c == Conflict::Changed, |d| d.child(button("disk-reload", "Reload from Disk", true, cx)))
-                .child(button("disk-keep", keep, false, cx))
+                .children(buttons)
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use brisk_text::LineEnding;
+    use std::time::Duration;
+
+    fn at(secs: u64, len: u64) -> Stamp {
+        Some((SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len))
+    }
+
+    #[test]
+    fn a_stale_poll_stamp_is_checked_again() {
+        // The poll read the stamp before a save; the editor knows the newer one.
+        let (old, saved) = (at(1, 10), at(2, 12));
+        assert_eq!(current_stamp(old, saved, || saved), saved);
+        assert_eq!(step(current_stamp(old, saved, || saved), saved, true, false, None), Step::Same);
+        // A file briefly missing to the poll (replaced through a temporary file) is not closed.
+        assert_eq!(step(current_stamp(None, saved, || saved), saved, false, false, None), Step::Same);
+        // Equal stamps need no second look.
+        assert_eq!(current_stamp(saved, saved, || panic!("no stat")), saved);
+    }
+
+    #[test]
+    fn steps() {
+        let (known, newer) = (at(1, 10), at(2, 10));
+        assert_eq!(step(newer, known, false, false, None), Step::Reload);
+        assert_eq!(step(newer, known, true, false, None), Step::ConflictChanged);
+        assert_eq!(step(None, known, false, false, None), Step::Close);
+        assert_eq!(step(None, known, true, false, None), Step::ConflictDeleted);
+        // A read-only tab (binary, too large, locked when opened) waits for Retry, and closes
+        // when the file is deleted.
+        assert_eq!(step(newer, known, false, true, None), Step::Same);
+        assert_eq!(step(None, known, true, true, None), Step::Close);
+        // The version that failed to load is not read again on every poll; a newer one is.
+        let failed = Conflict::Unreadable { at: newer, reason: "locked".into() };
+        assert_eq!(step(newer, known, false, false, Some(&failed)), Step::Same);
+        assert_eq!(step(at(3, 10), known, false, false, Some(&failed)), Step::Reload);
+    }
+
+    #[test]
+    fn reload_takes_the_files_new_line_ending() {
+        // dos2unix run on a CRLF file: the next save writes LF.
+        assert_eq!(line_ending_after_reload("a\nb\n", None, LineEnding::CrLf), LineEnding::Lf);
+        assert_eq!(line_ending_after_reload("a\r\nb\r\n", None, LineEnding::Lf), LineEnding::CrLf);
+        // No line break to tell: unchanged. `.editorconfig` wins.
+        assert_eq!(line_ending_after_reload("a", None, LineEnding::CrLf), LineEnding::CrLf);
+        assert_eq!(line_ending_after_reload("a\nb\n", Some(true), LineEnding::CrLf), LineEnding::CrLf);
+        assert_eq!(line_ending_after_reload("a\r\n", Some(false), LineEnding::CrLf), LineEnding::Lf);
     }
 }

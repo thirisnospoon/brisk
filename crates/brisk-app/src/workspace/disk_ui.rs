@@ -135,7 +135,8 @@ impl Workspace {
     }
 
     fn disk_snapshot(&mut self, cx: &mut Context<Self>) -> Snapshot {
-        let editors = self.editors().filter_map(|e| Some((e.clone(), e.read(cx).path.clone()?))).collect();
+        // Live diffs' own editors too: a file changed under one gets its banner in the diff.
+        let editors = self.file_editors(cx).into_iter().filter_map(|e| Some((e.clone(), e.read(cx).path.clone()?))).collect();
         let dirs = self.tree.expanded_dirs().into_iter().map(|i| self.tree.nodes[i].path.clone()).collect();
         Snapshot { editors, dirs, stamps: self.dir_stamps.0.clone(), all_dirs: false }
     }
@@ -176,6 +177,8 @@ impl Workspace {
                 DiskCheck::Conflict | DiskCheck::Same => {}
             }
         }
+        // A live diff's own editor stays with its diff.
+        gone.retain(|e| self.editors().any(|t| t == e));
         for e in gone {
             let name = e.read(cx).title();
             self.close_editor(&e, window, cx);
@@ -244,7 +247,7 @@ impl Workspace {
             });
             let _ = std::fs::write(&a, "a = 3  # theirs\n");
             wait(2000).await;
-            let conflict = ed.read_with(cx, |e, _| e.disk_conflict).ok().flatten();
+            let conflict = ed.read_with(cx, |e, _| e.disk_conflict.clone()).ok().flatten();
             let _ = this.update(cx, |this, cx| this.save_all(cx));
             let disk = std::fs::read_to_string(&a).unwrap_or_default();
             eprintln!("smoke-disk: external write, dirty editor -> conflict={conflict:?}, after save_all disk={disk:?}");

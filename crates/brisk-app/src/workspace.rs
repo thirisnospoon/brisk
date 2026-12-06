@@ -838,6 +838,26 @@ impl Workspace {
         })
     }
 
+    /// Every editor that holds a file: the editor tabs, and the editors live diffs opened for
+    /// files without a tab (the diff saves those). Saving, quitting and the disk poll cover all.
+    fn file_editors(&self, cx: &App) -> Vec<Entity<Editor>> {
+        let owned = self.all_tabs().filter_map(|t| if let Tab::Diff(d) = t { d.read(cx).owned_editor() } else { None });
+        self.editors().cloned().chain(owned).collect()
+    }
+
+    /// Why closing `ed` now would lose edits, after `saved` was its attempt to save: a write
+    /// error or a conflict with the disk. None when nothing would be lost.
+    fn unsaved_reason(ed: &Editor, saved: &std::io::Result<bool>) -> Option<String> {
+        if !(ed.buffer.is_dirty() && ed.read_error.is_none() && ed.path.is_some()) {
+            return None;
+        }
+        Some(match (saved, ed.conflict_hint()) {
+            (Err(err), _) => format!("Cannot save {}: {err}", ed.title()),
+            (Ok(_), Some(hint)) => format!("{} has unsaved changes, and {hint}", ed.title()),
+            (Ok(_), None) => format!("{} could not be saved", ed.title()),
+        })
+    }
+
     /// The editor that has keyboard focus: the active tab or the commit message field.
     fn focused_editor(&self, window: &Window, cx: &App) -> Option<Entity<Editor>> {
         if let Some(e) = self.active_editor() {
@@ -876,15 +896,16 @@ impl Workspace {
     /// would lose them, as closing that tab would.
     pub(crate) fn save_all_for_quit(&mut self, cx: &mut Context<Self>) -> bool {
         self.save_all(cx);
-        let stuck = self.editors().find_map(|e| {
+        let stuck = self.file_editors(cx).into_iter().find(|e| {
             let ed = e.read(cx);
-            (ed.buffer.is_dirty() && ed.read_error.is_none() && ed.path.is_some()).then(|| (ed.title(), ed.disk_conflict.is_some()))
+            ed.buffer.is_dirty() && ed.read_error.is_none() && ed.path.is_some()
         });
-        let Some((title, conflict)) = stuck else { return true };
-        let msg = if conflict {
-            format!("{title} changed on disk: choose Reload or Keep Mine before closing")
-        } else {
-            format!("{title} could not be saved: its edits would be lost on close")
+        let Some(e) = stuck else { return true };
+        // A write error gets the banner too (Save Again or Discard).
+        let saved = if e.read(cx).disk_conflict.is_none() { e.update(cx, |e, _| e.save_for_close()) } else { Ok(false) };
+        let Some(msg) = Self::unsaved_reason(e.read(cx), &saved) else {
+            // Written this time: look at the others.
+            return self.save_all_for_quit(cx);
         };
         self.show_toast(msg, true, cx);
         cx.notify();
@@ -896,10 +917,7 @@ impl Workspace {
         let mut saved = 0;
         let mut saved_paths = Vec::new();
         let mut problem = None;
-        let mut eds: Vec<_> = self.editors().cloned().collect();
-        // Editors that live diffs opened for files without a tab.
-        eds.extend(self.all_tabs().filter_map(|t| if let Tab::Diff(d) = t { d.read(cx).owned_editor() } else { None }));
-        for t in eds {
+        for t in self.file_editors(cx) {
             t.update(cx, |e, cx| {
                 match e.save() {
                     Ok(true) => {
@@ -941,8 +959,7 @@ impl Workspace {
     }
 
     fn reload_editors(&mut self, cx: &mut Context<Self>) {
-        let eds: Vec<_> = self.editors().cloned().collect();
-        for e in eds {
+        for e in self.file_editors(cx) {
             e.update(cx, |e, cx| {
                 if e.reload_from_disk() {
                     cx.notify();
@@ -999,34 +1016,28 @@ impl Workspace {
         if i >= self.tabs.len() {
             return;
         }
-        // A live diff's own editor is written when the diff closes, like a tab's.
-        if let Tab::Diff(d) = self.tabs[i].clone() {
-            if let Some(e) = d.read(cx).owned_editor() {
-                if let Err(err) = e.update(cx, |e, _| e.save()) {
-                    let msg = format!("Cannot save {}: {err}", e.read(cx).title());
-                    self.show_toast(msg, true, cx);
-                }
-            }
-        }
-        if let Tab::Editor(e) = self.tabs[i].clone() {
-            let saved = e.update(cx, |e, _| e.save());
-            let ed = e.read(cx);
-            if ed.buffer.is_dirty() && ed.read_error.is_none() && ed.path.is_some() {
+        // A live diff's own editor is written when the diff closes, like a tab's, and the diff
+        // stays open when it cannot be (its banner offers Reload or Keep Mine).
+        let own = match &self.tabs[i] {
+            Tab::Diff(d) => d.read(cx).owned_editor(),
+            Tab::Editor(e) => Some(e.clone()),
+            _ => None,
+        };
+        if let Some(e) = own {
+            let saved = e.update(cx, |e, _| e.save_for_close());
+            if let Some(msg) = Self::unsaved_reason(e.read(cx), &saved) {
                 // Not written (conflict with the disk, or an error): closing would lose the edits.
-                let msg = match saved {
-                    Err(err) => format!("Cannot save {}: {err}", ed.title()),
-                    Ok(_) => format!("{} changed on disk: choose Reload or Keep Mine first", ed.title()),
-                };
                 self.active = Some(i);
                 self.show_toast(msg, true, cx);
                 cx.notify();
                 return;
             }
+        }
+        if let Tab::Editor(e) = self.tabs[i].clone() {
             if let Some(p) = e.read(cx).path.clone() {
                 self.ty_close(&p);
                 self.remember_closed(p);
             }
-            let e = e.clone();
             self.stash_bookmarks(&e, cx);
             self.stash_breakpoints(&e, cx);
         }
