@@ -31,13 +31,23 @@ pub const FORWARD_ENV: &str = "BRISK_REMOTE_FORWARD";
 /// Runs next to a server in a container: listens on the relay port on all of the container's
 /// addresses and passes each connection to the server's port on the container's loopback,
 /// where dev servers listen by default. Ends when the server does (its parent changes).
+///
+/// The forward reaches the relay at the container's own address (docker's port publishing
+/// and ssh `-L` on the engine's host both connect to it there), so in a container with its
+/// own network the relay cannot listen on loopback only; that network is the engine's
+/// private bridge. A container on the host's network shares the host's interfaces, where
+/// all addresses would put the server on the LAN: there (a bridge of the engine is among
+/// the interfaces) it listens on loopback only, which is where the forward then connects.
 pub(crate) const RELAY: &str = r#"import os,socket,sys,threading,time
 p,r=int(sys.argv[1]),int(sys.argv[2])
 pp=os.getppid()
+h="0.0.0.0"
+if any(os.path.exists("/sys/class/net/"+n) for n in ("docker0","podman0","cni-podman0")):
+    h="127.0.0.1"
 s=socket.socket()
 s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 try:
-    s.bind(("0.0.0.0",r))
+    s.bind((h,r))
 except OSError as e:
     sys.stderr.write("Brisk cannot forward port %d: %s\n"%(p,e))
     sys.exit()
@@ -1099,6 +1109,24 @@ mod tests {
         tar_entry(&mut Vec::new(), &path, b"x", 0).unwrap();
         let path = format!("{}/{}", "я".repeat(100), "f".repeat(20));
         assert!(tar_entry(&mut Vec::new(), &path, b"x", 0).is_err());
+    }
+
+    /// The relay is valid Python, and on the host's network it listens on loopback only.
+    #[test]
+    fn relay_script() {
+        assert!(RELAY.contains("h=\"127.0.0.1\"") && RELAY.contains("s.bind((h,r))"));
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        if !std::process::Command::new(python).args(["-c", "pass"]).output().is_ok_and(|o| o.status.success()) {
+            return;
+        }
+        let check = std::process::Command::new(python)
+            .args(["-c", "import sys; compile(sys.argv[1], 'relay', 'exec')", RELAY])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output();
+        if let Ok(out) = check {
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        }
     }
 
     #[test]

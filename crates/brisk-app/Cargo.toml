@@ -47,4 +47,4 @@ embed-resource = "3"
 
 [features]
 # Smoke tests and screenshot helpers (docs/testing.md). Off in release builds.
-smoke = []
+smoke = ["brisk-update/test-feed"]

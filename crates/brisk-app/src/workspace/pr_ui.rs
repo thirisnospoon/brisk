@@ -671,7 +671,11 @@ impl PrModel {
                         ui_kit::header_action("pr-open-web")
                             .child(crate::icons::ui_icon("external-link", 14., Theme::text_muted()))
                             .tooltip(|_, cx| cx.new(|_| super::Tip("Open on GitHub".into())).into())
-                            .when(!url.is_empty(), |d| d.on_click(move |_, _, cx| cx.open_url(&url))),
+                            .when(!url.is_empty(), |d| {
+                                d.on_click(move |_, _, cx| {
+                                    let _ = crate::links::open_url(cx, &url);
+                                })
+                            }),
                     ),
             )
             .child(
@@ -948,7 +952,11 @@ impl PrModel {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(!url.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(Theme::hover_row())).on_click(move |_, _, cx| cx.open_url(&url)))
+                    .when(!url.is_empty(), |d| {
+                        d.cursor_pointer().hover(|s| s.bg(Theme::hover_row())).on_click(move |_, _, cx| {
+                            let _ = crate::links::open_url(cx, &url);
+                        })
+                    })
                     .child(div().flex_none().w(px(12.)).text_color(color).child(mark))
                     .child(div().flex_1().min_w_0().one_line().text_color(Theme::text()).child(c.name.clone()))
                     .when(!c.workflow.is_empty(), |d| {

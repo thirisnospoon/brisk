@@ -339,7 +339,7 @@ Checks the folder browser of Open… and New Project…: the listing (the hidden
 
 ### `BRISK_SMOKE_UPDATE=1`
 
-Folder: any. The exe must run from a copy of a portable install (a `portable` file next to it), and `BRISK_UPDATE_FEED` must point at a release JSON (`file:///…/feed.json`, GitHub's `/releases/latest` format) whose `.zip` asset is a `file://` URL. Without the feed the smoke never reaches the network: the check stays off under smokes.
+Folder: any. The exe must run from a copy of a portable install (a `portable` file next to it), and `BRISK_UPDATE_FEED` must point at a release JSON (`file:///…/feed.json`, GitHub's `/releases/latest` format) whose `.zip` asset is a `file://` URL with its `"digest": "sha256:<hex>"` (the update refuses a zip without a matching digest). Only debug builds and the smoke build (the `smoke` feature turns on `brisk-update/test-feed`) read `BRISK_UPDATE_FEED`; a release build ignores it. Without the feed the smoke never reaches the network: the check stays off under smokes.
 
 Checks the update flow end to end: the startup check shows the balloon for the newer version, the dialog parses the release notes, Update downloads the zip, swaps its files into the install folder and reaches Restart Now, and the running `brisk.exe` was renamed to `brisk.exe.brisk-old`. `=balloon`, `=dialog` and `=ready` stop at those points, for screenshots. Exits with code 1 on a failure.
 

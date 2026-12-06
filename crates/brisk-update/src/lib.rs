@@ -12,8 +12,21 @@
 //! updated in place; [`install_dir`] says where that is.
 //!
 //! HTTP goes through the system's `curl` and unpacking through its `tar` (both ship with
-//! Windows 10 and 11), so the IDE carries no HTTP or TLS code for this. `BRISK_UPDATE_FEED`
-//! replaces the GitHub URL, for tests: curl also reads `file://` URLs.
+//! Windows 10 and 11), so the IDE carries no HTTP or TLS code for this. curl may use HTTPS
+//! only, redirects included.
+//!
+//! What is installed is checked: the zip must match the SHA-256 digest GitHub publishes for
+//! the asset (a release without one is not installed in place), and when the running exe
+//! is signed, the new brisk.exe must carry a valid signature of the same publisher
+//! ([`sign`]).
+//!
+//! `BRISK_UPDATE_FEED` replaces the GitHub URL, for tests and smokes; curl then also reads
+//! `file://` URLs. Release builds ignore it (the smoke build turns it on with the
+//! `test-feed` feature).
+
+mod sign;
+
+pub use sign::{signature, Signature};
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -37,6 +50,26 @@ pub struct Asset {
     pub url: String,
     /// Bytes; 0 when GitHub did not say.
     pub size: u64,
+    /// The SHA-256 of the file in lowercase hex, from GitHub's `digest`; empty when the
+    /// release has none.
+    pub sha256: String,
+}
+
+/// Whether `name` is a plain file name: no folders, no `..`, nothing Windows would read as
+/// a device or a stream.
+pub fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && name != "."
+        && name != ".."
+        && !name.ends_with(['.', ' '])
+        && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
+/// `sha256:<64 hex digits>` as GitHub writes an asset's `digest`: the hex, lowercase.
+fn parse_digest(d: &str) -> Option<String> {
+    let hex = d.trim().strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,13 +111,14 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|list| {
         list.iter().find_map(|a| {
             let name = a.get("name")?.as_str()?;
-            if !suffix.is_some_and(|s| name.ends_with(s)) {
+            if !suffix.is_some_and(|s| name.ends_with(s)) || !safe_name(name) {
                 return None;
             }
             Some(Asset {
                 name: name.to_string(),
                 url: a.get("browser_download_url")?.as_str()?.to_string(),
                 size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+                sha256: a.get("digest").and_then(|x| x.as_str()).and_then(parse_digest).unwrap_or_default(),
             })
         })
     });
@@ -121,14 +155,35 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// The feed to ask: `BRISK_UPDATE_FEED` if set, else GitHub.
+/// Whether this build lets `BRISK_UPDATE_FEED` replace GitHub and lets curl read `file://`
+/// URLs: debug builds, tests and the smoke build. A release build always asks GitHub over
+/// HTTPS, whatever the environment says.
+const TEST_FEEDS: bool = cfg!(any(debug_assertions, test, feature = "test-feed"));
+
+fn feed_override() -> Option<String> {
+    if !TEST_FEEDS {
+        return None;
+    }
+    std::env::var("BRISK_UPDATE_FEED").ok().filter(|s| !s.is_empty())
+}
+
+/// The feed to ask: `BRISK_UPDATE_FEED` if set and this build honours it, else GitHub.
 pub fn feed_url() -> String {
-    std::env::var("BRISK_UPDATE_FEED").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| FEED.to_string())
+    feed_override().unwrap_or_else(|| FEED.to_string())
 }
 
 /// Whether the feed was replaced (tests and smokes).
 pub fn feed_overridden() -> bool {
-    std::env::var_os("BRISK_UPDATE_FEED").is_some_and(|s| !s.is_empty())
+    feed_override().is_some()
+}
+
+/// The protocols curl may use, for the first request and for redirects.
+fn protocols() -> &'static str {
+    if TEST_FEEDS {
+        "=https,file"
+    } else {
+        "=https"
+    }
 }
 
 /// A system tool: `%SystemRoot%\System32\<name>.exe` on Windows (not whatever is first on
@@ -148,6 +203,7 @@ fn system_tool(name: &str) -> PathBuf {
 fn curl(url: &str) -> std::process::Command {
     let mut c = brisk_platform::process::command(system_tool("curl"));
     c.args(["--silent", "--show-error", "--fail", "--location", "--connect-timeout", "10"])
+        .args(["--proto", protocols(), "--proto-redir", protocols()])
         .args(["-H", &format!("User-Agent: Brisk/{CURRENT}")])
         .args(["-H", "Accept: application/vnd.github+json"])
         .arg(url)
@@ -238,6 +294,26 @@ pub fn download(asset: &Asset, dest: &Path, got: &AtomicU64, cancel: &AtomicBool
         let _ = std::fs::remove_file(dest);
         return Err(format!("the download is incomplete ({len} of {} bytes)", asset.size));
     }
+    if let Err(e) = check_sha256(asset, dest) {
+        let _ = std::fs::remove_file(dest);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// The file must match the asset's published SHA-256; an asset without one is refused.
+fn check_sha256(asset: &Asset, file: &Path) -> Result<(), String> {
+    use sha2::Digest;
+    if asset.sha256.is_empty() {
+        return Err(format!("GitHub gives no SHA-256 checksum for {}, so it cannot be checked; download it from the release page", asset.name));
+    }
+    let mut f = std::fs::File::open(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let mut h = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut h).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != asset.sha256 {
+        return Err(format!("the download of {} does not match its SHA-256 checksum", asset.name));
+    }
     Ok(())
 }
 
@@ -251,8 +327,23 @@ pub fn install_dir() -> Option<PathBuf> {
 }
 
 /// Unpacks the release zip into `dir` and swaps its files in. Returns how many files were
-/// replaced or added. On a failure the files already swapped are put back.
+/// replaced or added. On a failure the files already swapped are put back. For the setup,
+/// whose zip comes inside its own signed exe; the in-app update uses [`install_update`].
 pub fn install(zip: &Path, dir: &Path) -> Result<usize, String> {
+    install_with(zip, dir, |_| Ok(()))
+}
+
+/// [`install`] for a downloaded update: when the running exe is signed, the package's
+/// brisk.exe must carry a valid signature of the same publisher, or nothing is swapped in.
+pub fn install_update(zip: &Path, dir: &Path) -> Result<usize, String> {
+    let running = std::env::current_exe().map(|e| signature(&e)).unwrap_or(Signature::Unsigned);
+    install_with(zip, dir, |root| {
+        let exe = if cfg!(windows) { "brisk.exe" } else { "brisk" };
+        sign::check(&running, &signature(&root.join(exe))).map_err(|e| format!("not installed: {e}"))
+    })
+}
+
+fn install_with(zip: &Path, dir: &Path, check: impl Fn(&Path) -> Result<(), String>) -> Result<usize, String> {
     let staging = dir.join(".brisk-update");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
@@ -271,6 +362,7 @@ pub fn install(zip: &Path, dir: &Path) -> Result<usize, String> {
     // An installed Brisk stays installed: the zip's `portable` marker is not copied in.
     let installed = !dir.join("portable").exists();
     let res = package_root(&staging).and_then(|root| {
+        check(&root)?;
         if installed {
             let _ = std::fs::remove_file(root.join("portable"));
         }
@@ -438,7 +530,7 @@ pub struct State {
 fn release_json(r: &Release) -> serde_json::Value {
     let mut v = serde_json::json!({ "version": r.version, "title": r.title, "notes": r.notes, "date": r.date, "page": r.page });
     if let Some(a) = &r.asset {
-        v["asset"] = serde_json::json!({ "name": a.name, "url": a.url, "size": a.size });
+        v["asset"] = serde_json::json!({ "name": a.name, "url": a.url, "size": a.size, "sha256": a.sha256 });
     }
     v
 }
@@ -449,7 +541,10 @@ fn release_from(v: &serde_json::Value) -> Option<Release> {
     if version.is_empty() {
         return None;
     }
-    let asset = v.get("asset").map(|a| Asset { name: s(a, "name"), url: s(a, "url"), size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0) });
+    let asset = v
+        .get("asset")
+        .map(|a| Asset { name: s(a, "name"), url: s(a, "url"), size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0), sha256: s(a, "sha256") })
+        .filter(|a| safe_name(&a.name));
     Some(Release { version, title: s(v, "title"), notes: s(v, "notes"), date: s(v, "date"), page: s(v, "page"), asset })
 }
 
@@ -531,7 +626,8 @@ mod tests {
             "published_at": "2026-12-01T10:00:00Z", "body": "## Highlights\r\n\r\n- One",
             "assets": [
                 {"name": "Brisk-0.5.0-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 1},
-                {"name": "Brisk-0.5.0-windows-x64.zip", "browser_download_url": "https://x/w", "size": 39224176}
+                {"name": "Brisk-0.5.0-windows-x64.zip", "browser_download_url": "https://x/w", "size": 39224176,
+                 "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"}
             ]
         }"###;
         let r = parse_release(json).unwrap();
@@ -540,10 +636,25 @@ mod tests {
         assert_eq!(r.date, "2026-12-01");
         assert_eq!(r.notes, "## Highlights\n\n- One");
         if cfg!(all(windows, target_arch = "x86_64")) {
-            assert_eq!(r.asset, Some(Asset { name: "Brisk-0.5.0-windows-x64.zip".into(), url: "https://x/w".into(), size: 39224176 }));
+            let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_string();
+            assert_eq!(r.asset, Some(Asset { name: "Brisk-0.5.0-windows-x64.zip".into(), url: "https://x/w".into(), size: 39224176, sha256 }));
         } else {
             assert_eq!(r.asset, None);
         }
+    }
+
+    /// An asset name is used as a file name: one with folders in it is not an asset.
+    #[test]
+    fn asset_names_are_plain_file_names() {
+        for bad in ["../../x-windows-x64.zip", "..\\x-windows-x64.zip", "C:x-windows-x64.zip", "a/b-windows-x64.zip", "..", "", "x-windows-x64.zip."] {
+            assert!(!safe_name(bad), "{bad}");
+        }
+        assert!(safe_name("Brisk-0.7.2-windows-x64.zip"));
+        let json = r#"{"tag_name": "v1.0.0", "assets": [{"name": "../../../Brisk-windows-x64.zip", "browser_download_url": "https://x/w", "size": 1}]}"#;
+        assert_eq!(parse_release(json).unwrap().asset, None);
+        // A digest that is not SHA-256 hex is no digest.
+        assert_eq!(parse_digest("sha256:abc"), None);
+        assert_eq!(parse_digest("sha512:abc"), None);
     }
 
     #[test]
@@ -574,7 +685,7 @@ mod tests {
         let d = temp("state");
         let p = d.join("update.json");
         assert_eq!(State::load(&p), State::default());
-        let asset = Some(Asset { name: "brisk-0.5.0-windows-x64.zip".into(), url: "https://x/y.zip".into(), size: 42 });
+        let asset = Some(Asset { name: "brisk-0.5.0-windows-x64.zip".into(), url: "https://x/y.zip".into(), size: 42, sha256: "ab".repeat(32) });
         let available = Some(Release {
             version: "0.5.1".into(),
             title: "Brisk 0.5.1".into(),
@@ -664,19 +775,31 @@ mod tests {
         // file:// through curl, as the smoke feed does.
         let size = std::fs::metadata(&zip).unwrap().len();
         let url = format!("file:///{}", zip.to_string_lossy().replace('\\', "/"));
-        let asset = Asset { name: "Brisk-9.9.9-windows-x64.zip".into(), url, size };
+        let sha256 = {
+            use sha2::Digest;
+            sha2::Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect::<String>()
+        };
+        let asset = Asset { name: "Brisk-9.9.9-windows-x64.zip".into(), url, size, sha256 };
         let got = AtomicU64::new(0);
         let dl = d.join("dl/update.zip");
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
         assert_eq!(got.load(Ordering::Relaxed), size);
         let short = Asset { size: size + 1, ..asset.clone() };
         assert!(download(&short, &dl, &got, &AtomicBool::new(false)).unwrap_err().contains("incomplete"));
+        // A changed file, or a release without a digest, is not kept.
+        let changed = Asset { sha256: "0".repeat(64), ..asset.clone() };
+        assert!(download(&changed, &dl, &got, &AtomicBool::new(false)).unwrap_err().contains("does not match"));
+        assert!(!dl.exists());
+        let unknown = Asset { sha256: String::new(), ..asset.clone() };
+        assert!(download(&unknown, &dl, &got, &AtomicBool::new(false)).unwrap_err().contains("no SHA-256"));
+        assert!(!dl.exists());
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
 
         let dir = d.join("install");
         write(&dir.join("brisk.exe"), "old exe");
         write(&dir.join("portable"), "");
-        assert_eq!(install(&dl, &dir).unwrap(), 2);
+        // The test exe is unsigned, so an unsigned package may replace it.
+        assert_eq!(install_update(&dl, &dir).unwrap(), 2);
         assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
         assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
         assert!(!dir.join(".brisk-update").exists());

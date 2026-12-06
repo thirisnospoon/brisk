@@ -87,8 +87,68 @@ pub(crate) fn run_tool(c: &mut std::process::Command, what: &str) -> Result<Vec<
 
 pub(crate) fn curl(url: &str) -> std::process::Command {
     let mut c = brisk_platform::process::command(system_tool("curl"));
-    c.args(["--silent", "--show-error", "--fail", "--location", "--connect-timeout", "10", "--max-time", "600"]).arg(url);
+    // HTTPS only, redirects included.
+    c.args([
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "600",
+    ])
+    .arg(url);
     c
+}
+
+/// An npm version that is safe as a folder name under the tools folder: starts with a
+/// digit, only letters, digits, `.`, `-` and `+`, no `..`, and no trailing dot (Windows
+/// drops it, so `7.` would name the folder `7`).
+pub(crate) fn valid_version(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 64
+        && v.starts_with(|c: char| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+        && !v.contains("..")
+        && !v.ends_with('.')
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Checks a downloaded npm tarball against the `dist.integrity` (`sha512-<base64>`) of the
+/// registry's metadata. A package without a SHA-512 integrity is refused.
+pub(crate) fn check_integrity(meta: &serde_json::Value, file: &Path) -> Result<(), String> {
+    use sha2::Digest;
+    let want = meta.pointer("/dist/integrity").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(want) = want.split_whitespace().find_map(|s| s.strip_prefix("sha512-")) else {
+        return Err("npm registry: the package has no SHA-512 integrity".into());
+    };
+    let mut f = std::fs::File::open(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let mut h = sha2::Sha512::new();
+    std::io::copy(&mut f, &mut h).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    if base64(&h.finalize()) != want {
+        return Err("the download does not match the npm registry's checksum".into());
+    }
+    Ok(())
 }
 
 /// Downloads the latest TypeScript 7 for this platform into [`tools_dir`] (blocking: run it
@@ -99,7 +159,7 @@ pub fn download() -> Result<PathBuf, String> {
     let meta: serde_json::Value = serde_json::from_slice(&meta).map_err(|e| format!("npm registry: {e}"))?;
     let version = meta["version"].as_str().ok_or("npm registry: no version")?.to_string();
     let tarball = meta.pointer("/dist/tarball").and_then(|v| v.as_str()).ok_or("npm registry: no tarball")?;
-    if !version.starts_with(|c: char| c.is_ascii_digit()) || version.split('.').next().and_then(|m| m.parse::<u32>().ok()).is_none_or(|m| m < 7) {
+    if !valid_version(&version) || version.split('.').next().and_then(|m| m.parse::<u32>().ok()).is_none_or(|m| m < 7) {
         return Err(format!("unexpected TypeScript version {version}"));
     }
     let dir = tools_dir().join(&version);
@@ -112,6 +172,10 @@ pub fn download() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
     let archive = tmp.join("package.tgz");
     run_tool(curl(tarball).arg("--output").arg(&archive), "download")?;
+    if let Err(e) = check_integrity(&meta, &archive) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
     // npm tarballs hold everything under `package/`.
     run_tool(brisk_platform::process::command(system_tool("tar")).arg("-xzf").arg(&archive).arg("-C").arg(&tmp).args(["--strip-components", "1"]), "tar")?;
     let _ = std::fs::remove_file(&archive);
@@ -127,6 +191,36 @@ pub fn download() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_stay_inside_the_tools_folder() {
+        for ok in ["7.0.0", "7.0.0-dev.20251201.1", "7.1.0+build"] {
+            assert!(valid_version(ok), "{ok}");
+        }
+        for bad in ["", "..", "7/../../x", "7\\..\\x", "7..", "7.", "x7", "7.0.0 ", "7:0", "7.0.0/..", "../7"] {
+            assert!(!valid_version(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn integrity_is_checked() {
+        let d = std::env::temp_dir().join(format!("brisk-tsc-integrity-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("package.tgz");
+        std::fs::write(&f, b"abc").unwrap();
+        // SHA-512 of "abc", base64.
+        let good = "sha512-3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==";
+        assert!(check_integrity(&serde_json::json!({"dist": {"integrity": good}}), &f).is_ok());
+        let bad = serde_json::json!({"dist": {"integrity": good.replace("3a81", "3a82")}});
+        assert!(check_integrity(&bad, &f).unwrap_err().contains("does not match"));
+        assert!(check_integrity(&serde_json::json!({"dist": {"shasum": "x"}}), &f).is_err());
+        assert!(check_integrity(&serde_json::json!({"dist": {"integrity": "sha1-qZk+NkcGgWq6PiVxeFDCbJzQ2J0="}}), &f).is_err());
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn finds_the_project_copy() {

@@ -117,9 +117,17 @@ pub fn load(dir: &Path, id: u64) -> Result<Saved, String> {
     Saved::from_json(&v).ok_or_else(|| "The saved response is damaged".to_string())
 }
 
+/// Keeps the folder out of git: saved requests carry the secrets substituted from
+/// `http-client.private.env.json` and the responses may hold tokens.
+const GITIGNORE: &str = "# Saved HTTP responses: they can hold secrets. Never commit them.\n*\n";
+
 /// Save a response and drop the oldest past [`KEEP`].
 pub fn save(dir: &Path, s: &Saved) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    let ignore = dir.join(".gitignore");
+    if std::fs::read_to_string(&ignore).ok().as_deref() != Some(GITIGNORE) {
+        std::fs::write(&ignore, GITIGNORE)?;
+    }
     let full = serde_json::to_vec(&s.full()).map_err(std::io::Error::other)?;
     write_atomic(&entry_path(dir, s.id), &full)?;
     let mut list = index(dir);
@@ -170,6 +178,9 @@ mod tests {
         save(&dir, &e).unwrap();
         assert_eq!(load(&dir, 5).unwrap().error.as_deref(), Some("Cannot connect"));
         assert!(load(&dir, 6).is_err());
+        // Saved secrets stay out of git.
+        assert_eq!(std::fs::read_to_string(dir.join(".gitignore")).unwrap(), GITIGNORE);
+        assert!(GITIGNORE.lines().any(|l| l == "*"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

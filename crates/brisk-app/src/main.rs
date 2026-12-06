@@ -16,6 +16,7 @@ mod http_view;
 mod icons;
 mod keymap_store;
 mod keys;
+mod links;
 mod markdown_view;
 mod merge_view;
 mod paint_now;

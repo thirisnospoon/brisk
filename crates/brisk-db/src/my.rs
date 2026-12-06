@@ -23,7 +23,8 @@ pub struct My {
     opts: Opts,
 }
 
-fn opts(ds: &DataSource, password: &str, ssl: bool) -> Opts {
+/// `ssl`: None for a plain connection, else the mode whose checks the TLS connection makes.
+fn opts(ds: &DataSource, password: &str, ssl: Option<Ssl>) -> Opts {
     let mut b = OptsBuilder::new()
         .ip_or_hostname(Some(if ds.host.is_empty() { "localhost".to_string() } else { ds.host.clone() }))
         .tcp_port(if ds.port == 0 { 3306 } else { ds.port })
@@ -32,24 +33,33 @@ fn opts(ds: &DataSource, password: &str, ssl: bool) -> Opts {
         .db_name((!ds.database.is_empty()).then(|| ds.database.clone()))
         .tcp_connect_timeout(Some(Duration::from_secs(10)))
         .prefer_socket(false);
-    if ssl {
-        b = b.ssl_opts(Some(SslOpts::default().with_danger_accept_invalid_certs(true).with_danger_skip_domain_validation(true)));
+    if let Some(ssl) = ssl {
+        b = b.ssl_opts(Some(ssl_opts(ssl)));
     }
     b.into()
 }
 
+/// The TLS checks of a mode, as in libpq: `prefer`/`require` encrypt without checking the
+/// certificate, `verify-ca` checks its chain, `verify-full` its chain and host name.
+fn ssl_opts(ssl: Ssl) -> SslOpts {
+    SslOpts::default().with_danger_accept_invalid_certs(!ssl.verify_cert()).with_danger_skip_domain_validation(!ssl.verify_host())
+}
+
+/// `prefer` may fall back to a plain connection only when the server said it has no TLS.
+/// Any other failure (a wrong password, a broken or refused handshake) is not a reason to
+/// send the password again without encryption.
+fn plain_fallback(ssl: Ssl, e: &mysql::Error) -> bool {
+    ssl == Ssl::Prefer && matches!(e, mysql::Error::DriverError(mysql::DriverError::TlsNotSupported))
+}
+
 pub fn connect(ds: &DataSource, password: &str) -> Result<My, String> {
-    let try_ssl = ds.ssl != Ssl::Disable;
-    let first = opts(ds, password, try_ssl);
+    let first = opts(ds, password, (ds.ssl != Ssl::Disable).then_some(ds.ssl));
     match Conn::new(first.clone()) {
         Ok(conn) => Ok(My { conn, opts: first }),
-        Err(e) if ds.ssl == Ssl::Prefer => {
+        Err(e) if plain_fallback(ds.ssl, &e) => {
             // Server without TLS: fall back to plain, like `prefer` in libpq.
-            let plain = opts(ds, password, false);
-            match Conn::new(plain.clone()) {
-                Ok(conn) => Ok(My { conn, opts: plain }),
-                Err(_) => Err(fmt_err(e)),
-            }
+            let plain = opts(ds, password, None);
+            Conn::new(plain.clone()).map(|conn| My { conn, opts: plain }).map_err(fmt_err)
         }
         Err(e) => Err(fmt_err(e)),
     }
@@ -178,6 +188,36 @@ impl Connection for My {
 
 #[cfg(test)]
 mod t {
+    use crate::Ssl;
+
+    #[test]
+    fn tls_checks_follow_the_mode() {
+        for (ssl, invalid_certs, skip_host) in
+            [(Ssl::Prefer, true, true), (Ssl::Require, true, true), (Ssl::VerifyCa, false, true), (Ssl::VerifyFull, false, false)]
+        {
+            let o = super::ssl_opts(ssl);
+            assert_eq!((o.accept_invalid_certs(), o.skip_domain_validation()), (invalid_certs, skip_host), "{ssl:?}");
+        }
+        let ds = crate::DataSource::new(crate::Driver::Mysql);
+        assert!(super::opts(&ds, "", None).get_ssl_opts().is_none());
+        let full = super::opts(&ds, "", Some(Ssl::VerifyFull));
+        let o = full.get_ssl_opts().unwrap();
+        assert!(!o.accept_invalid_certs() && !o.skip_domain_validation());
+    }
+
+    /// `prefer` sends the password in plain text again only to a server without TLS.
+    #[test]
+    fn prefer_falls_back_only_without_server_tls() {
+        let no_tls = mysql::Error::DriverError(mysql::DriverError::TlsNotSupported);
+        assert!(super::plain_fallback(Ssl::Prefer, &no_tls));
+        assert!(!super::plain_fallback(Ssl::Require, &no_tls));
+        assert!(!super::plain_fallback(Ssl::VerifyFull, &no_tls));
+        let denied = mysql::Error::MySqlError(mysql::MySqlError { state: "28000".into(), message: "Access denied".into(), code: 1045 });
+        assert!(!super::plain_fallback(Ssl::Prefer, &denied));
+        let io = mysql::Error::IoError(std::io::Error::other("handshake failed"));
+        assert!(!super::plain_fallback(Ssl::Prefer, &io));
+    }
+
     #[test]
     fn caps_plain_reads() {
         let c = |s: &str| super::capped_read(s, 10);

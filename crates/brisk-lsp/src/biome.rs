@@ -102,7 +102,7 @@ pub fn download() -> Result<PathBuf, String> {
     let meta: serde_json::Value = serde_json::from_slice(&meta).map_err(|e| format!("npm registry: {e}"))?;
     let version = meta["version"].as_str().ok_or("npm registry: no version")?.to_string();
     let tarball = meta.pointer("/dist/tarball").and_then(|v| v.as_str()).ok_or("npm registry: no tarball")?;
-    if !version.starts_with(|c: char| c.is_ascii_digit()) || version.contains(['/', '\\']) {
+    if !crate::typescript::valid_version(&version) {
         return Err(format!("unexpected Biome version {version}"));
     }
     let dir = tools_dir().join(&version);
@@ -115,6 +115,10 @@ pub fn download() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
     let archive = tmp.join("package.tgz");
     run_tool(curl(tarball).arg("--output").arg(&archive), "download")?;
+    if let Err(e) = crate::typescript::check_integrity(&meta, &archive) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
     // npm tarballs hold everything under `package/`.
     run_tool(brisk_platform::process::command(system_tool("tar")).arg("-xzf").arg(&archive).arg("-C").arg(&tmp).args(["--strip-components", "1"]), "tar")?;
     let _ = std::fs::remove_file(&archive);

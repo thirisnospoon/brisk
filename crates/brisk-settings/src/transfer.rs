@@ -32,6 +32,10 @@ pub const PARTS: &[Part] = &[
 const MANIFEST: &str = "brisk-settings.json";
 /// Larger entries are refused (a settings zip holds a few KB).
 const MAX_ENTRY: u64 = 16 << 20;
+/// All entries together: a zip that unpacks to more is refused (a zip bomb).
+const MAX_TOTAL: u64 = 64 << 20;
+/// More entries than this and the zip is refused without reading them.
+const MAX_ENTRIES: usize = 4096;
 
 pub fn part(id: &str) -> Option<&'static Part> {
     PARTS.iter().find(|p| p.id == id)
@@ -114,7 +118,11 @@ struct Entry {
 fn read_entries(zip_path: &Path) -> Result<Vec<Entry>, String> {
     let f = std::fs::File::open(zip_path).map_err(|e| format!("cannot open {}: {e}", zip_path.display()))?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| format!("{} is not a zip file ({e})", zip_path.display()))?;
+    if z.len() > MAX_ENTRIES {
+        return Err(format!("{} has too many files for a settings zip ({})", zip_path.display(), z.len()));
+    }
     let mut out = Vec::new();
+    let mut total = 0u64;
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|e| e.to_string())?;
         if e.is_dir() {
@@ -130,8 +138,18 @@ fn read_entries(zip_path: &Path) -> Result<Vec<Entry>, String> {
         if e.size() > MAX_ENTRY {
             return Err(format!("{} is too large for a settings file", rel.display()));
         }
-        let mut bytes = Vec::with_capacity(e.size() as usize);
-        (&mut e).take(MAX_ENTRY).read_to_end(&mut bytes).map_err(|err| format!("cannot read {} from the zip: {err}", rel.display()))?;
+        // The declared size can lie: what is read counts, against both limits.
+        let room = MAX_ENTRY.min(MAX_TOTAL - total);
+        let mut bytes = Vec::with_capacity(e.size().min(room) as usize);
+        (&mut e).take(room + 1).read_to_end(&mut bytes).map_err(|err| format!("cannot read {} from the zip: {err}", rel.display()))?;
+        if bytes.len() as u64 > room {
+            return Err(if room < MAX_ENTRY {
+                format!("{} unpacks to more than {} MB", zip_path.display(), MAX_TOTAL >> 20)
+            } else {
+                format!("{} is too large for a settings file", rel.display())
+            });
+        }
+        total += bytes.len() as u64;
         out.push(Entry { part: p, rel, bytes });
     }
     Ok(out)
@@ -255,6 +273,33 @@ mod tests {
         let r = import(&zip_path, &cfg, &["dictionary", "settings"]).unwrap();
         assert_eq!(r.restart, ["dictionary"]);
         assert!(!d.join("evil.json").exists() && !cfg.join("passwords.json").exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn zip_bombs_are_refused() {
+        let d = temp("bomb");
+        // Many entries: refused before any is read.
+        let many = d.join("many.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&many).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for i in 0..=MAX_ENTRIES {
+            z.start_file(format!("fileTemplates/{i}.txt"), o).unwrap();
+        }
+        z.finish().unwrap();
+        assert!(contents(&many).unwrap_err().contains("too many files"));
+        // Entries each under the per-file limit that together unpack past the total.
+        let big = d.join("big.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&big).unwrap());
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let chunk = vec![b' '; (MAX_ENTRY - 1) as usize];
+        for i in 0..(MAX_TOTAL / MAX_ENTRY + 1) {
+            z.start_file(format!("fileTemplates/{i}.txt"), o).unwrap();
+            z.write_all(&chunk).unwrap();
+        }
+        z.finish().unwrap();
+        assert!(std::fs::metadata(&big).unwrap().len() < 1 << 20, "the bomb is small on disk");
+        assert!(contents(&big).unwrap_err().contains("unpacks to more than"));
         let _ = std::fs::remove_dir_all(d);
     }
 

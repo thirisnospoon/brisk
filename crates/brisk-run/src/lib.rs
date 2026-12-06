@@ -63,7 +63,7 @@ impl Command {
     /// the working directory, with the run's variables (PATH and the venv's are the
     /// terminal's own), then the program. PowerShell on Windows, a POSIX shell elsewhere.
     pub fn shell_line(&self, powershell: bool) -> String {
-        let q = |s: &str| if powershell { format!("'{}'", s.replace('\'', "''")) } else { format!("'{}'", s.replace('\'', "'\\''")) };
+        let q = |s: &str| if powershell { ps_quote(s) } else { format!("'{}'", s.replace('\'', "'\\''")) };
         let mut env: Vec<(&String, &String)> = self.env.iter().filter(|(k, _)| !matches!(k.to_ascii_uppercase().as_str(), "PATH" | "VIRTUAL_ENV")).collect();
         env.sort();
         let program = q(&self.program.display().to_string());
@@ -104,6 +104,22 @@ impl Command {
             _ => None,
         }
     }
+}
+
+/// A PowerShell single-quoted string. PowerShell ends such a string at any of the single
+/// quote characters ' ‘ ’ ‚ ‛ (U+0027, U+2018..U+201B), so each of them is doubled, not
+/// only the ASCII one.
+fn ps_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
 }
 
 /// `${env:NAME}`: the braced form takes any name (`MY-VAR`, `ProgramFiles(x86)`); inside the

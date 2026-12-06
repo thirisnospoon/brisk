@@ -54,7 +54,10 @@ pub(crate) fn inline_markdown(md: &str, id: ElementId) -> InteractiveText {
         }
     }
     let hl = d.styles.iter().map(|(r, s)| (r.clone(), inline_style(s))).collect::<Vec<_>>();
-    InteractiveText::new(id, StyledText::new(SharedString::from(d.text)).with_highlights(hl)).on_click(ranges, move |i, _, cx| cx.open_url(&urls[i]))
+    InteractiveText::new(id, StyledText::new(SharedString::from(d.text)).with_highlights(hl)).on_click(ranges, move |i, _, cx| {
+        // Docstrings and release notes are someone else's text: web and mail links only.
+        let _ = crate::links::open_url(cx, &urls[i]);
+    })
 }
 
 /// Elements for documentation blocks. `key` keeps the clickable texts' ids apart between
@@ -92,9 +95,8 @@ pub(super) fn doc_elements(blocks: &[DocBlock], key: &'static str, compact: bool
                 let ranges = links.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>();
                 let urls = links.into_iter().map(|(_, u)| u).collect::<Vec<_>>();
                 let text = InteractiveText::new(ElementId::NamedInteger(key.into(), ix as u64), styled).on_click(ranges, move |i, _, cx| {
-                    let url = &urls[i];
-                    let url = if url.starts_with("www.") { format!("https://{url}") } else { url.clone() };
-                    cx.open_url(&url);
+                    // A docstring's links: web and mail only (`www.` opens as https).
+                    let _ = crate::links::open_url(cx, &urls[i]);
                 });
                 gpui::div()
                     .px(px(pad))
