@@ -353,10 +353,7 @@ impl Editor {
         }
         if c.copies() {
             let lines: Vec<&str> = order.iter().filter(|&&i| !self.buffer.selections[i].is_empty()).map(|&i| out[i].as_str()).collect();
-            return Ok(Some(lines.join(
-                "
-",
-            )));
+            return Ok(Some(lines.join("\n")));
         }
         // Empty selections keep their (empty) text, so they do not move. Nothing to change
         // (URL-encoding plain words) is no undo step.

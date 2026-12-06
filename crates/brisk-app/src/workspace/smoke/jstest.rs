@@ -166,14 +166,7 @@ impl Workspace {
                     break;
                 }
             }
-            let console = this
-                .update(cx, |t, cx| {
-                    t.debug.read(cx).console.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join(
-                        "
-",
-                    )
-                })
-                .unwrap_or_default();
+            let console = this.update(cx, |t, cx| t.debug.read(cx).console.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
             eprintln!("smoke-jstest: debug console tail {:?}", console.lines().rev().take(6).collect::<Vec<_>>());
             check(ended, "the debug session ends after the test", "still running");
             check(console.contains("1 passed"), "the runner's summary in the Debug console", &console);
