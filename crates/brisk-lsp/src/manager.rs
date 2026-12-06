@@ -13,6 +13,11 @@
 //! documents again (a new server knows none). [`Manager::generation`] changes with every
 //! insert, so a caller can tell that the documents it sent went to an older server.
 //!
+//! - Restart backoff: a crash or the memory cap is an unplanned stop. After one the server
+//!   may start again only after a delay ([`Manager::may_start`]), and after
+//!   [`MAX_UNPLANNED_STOPS`] within [`UNPLANNED_WINDOW`] not at all until
+//!   [`Manager::reset`], so a server that cannot fit its cap is not reindexing forever.
+//!
 //! ```ignore
 //! let servers = Manager::new();
 //! // On the first .vue file:
@@ -27,7 +32,16 @@
 use crate::Server;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Unplanned stops (a crash, the memory cap) this long ago or less count toward giving up.
+pub const UNPLANNED_WINDOW: Duration = Duration::from_secs(30 * 60);
+/// This many unplanned stops within [`UNPLANNED_WINDOW`] and the server is not started again
+/// until [`Manager::reset`].
+pub const MAX_UNPLANNED_STOPS: usize = 3;
+/// The wait before a start after the first unplanned stop; each further one waits 12 times
+/// longer (5 s, then 1 min).
+const FIRST_DELAY: Duration = Duration::from_secs(5);
 
 /// When a server is stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,22 +88,76 @@ pub enum Reason {
     Exited,
 }
 
-/// A server [`Manager::sweep`] stopped.
+/// When a server stopped unplanned may start again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restart {
+    /// After this delay ([`Manager::may_start`] says false until then).
+    After(Duration),
+    /// Not until [`Manager::reset`]: it failed [`MAX_UNPLANNED_STOPS`] times in a row.
+    GiveUp,
+}
+
+/// A server [`Manager::sweep`] or [`Manager::take_exited`] stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stop {
     pub key: String,
     pub name: &'static str,
     pub reason: Reason,
+    /// For an unplanned stop (exit, memory): when it may start again.
+    pub restart: Option<Restart>,
+    /// The last lines the server wrote to stderr.
+    pub stderr: String,
 }
 
 impl Stop {
     /// "ty stopped after 30 min without use", for the status bar.
     pub fn message(&self) -> String {
+        let name = self.name;
+        let again = match self.restart {
+            Some(Restart::GiveUp) => {
+                format!("; after {MAX_UNPLANNED_STOPS} such stops in {} min it stays off until the project is reopened", UNPLANNED_WINDOW.as_secs() / 60)
+            }
+            Some(Restart::After(d)) if d.as_secs() >= 60 => format!("; it starts again in {} min", d.as_secs().div_ceil(60)),
+            Some(Restart::After(d)) => format!("; it starts again in {} s", d.as_secs()),
+            None => "; it starts again when needed".into(),
+        };
         match &self.reason {
-            Reason::Idle(d) => format!("{} stopped after {} min without use; it starts again when needed", self.name, d.as_secs().div_ceil(60)),
-            Reason::Memory(b) => format!("{} used {} MB and was stopped; it starts again when needed", self.name, b / MB),
-            Reason::Exited => format!("{} exited", self.name),
+            Reason::Idle(d) => format!("{name} stopped after {} min without use{again}", d.as_secs().div_ceil(60)),
+            Reason::Memory(b) => {
+                let hint = if self.restart == Some(Restart::GiveUp) { " (BRISK_LSP_MEMORY_MB raises the limit)" } else { "" };
+                format!("{name} used {} MB and was stopped{again}{hint}", b / MB)
+            }
+            Reason::Exited => match self.stderr.lines().last() {
+                Some(why) => format!("{name} exited ({}){again}", why.trim().chars().take(200).collect::<String>()),
+                None => format!("{name} exited{again}"),
+            },
         }
+    }
+}
+
+/// The unplanned stops of one server.
+#[derive(Default)]
+struct Failures {
+    at: Vec<Instant>,
+    not_before: Option<Instant>,
+    given_up: bool,
+}
+
+impl Failures {
+    fn record(&mut self, now: Instant) -> Restart {
+        self.at.retain(|t| now.duration_since(*t) < UNPLANNED_WINDOW);
+        self.at.push(now);
+        if self.at.len() >= MAX_UNPLANNED_STOPS {
+            self.given_up = true;
+            return Restart::GiveUp;
+        }
+        let delay = FIRST_DELAY * 12u32.pow(self.at.len() as u32 - 1);
+        self.not_before = Some(now + delay);
+        Restart::After(delay)
+    }
+
+    fn may_start(&self, now: Instant) -> bool {
+        !self.given_up && self.not_before.is_none_or(|t| now >= t)
     }
 }
 
@@ -115,6 +183,7 @@ struct Slot {
 pub struct Manager {
     slots: Mutex<HashMap<String, Slot>>,
     next_generation: std::sync::atomic::AtomicU64,
+    failures: Mutex<HashMap<String, Failures>>,
 }
 
 impl Manager {
@@ -149,6 +218,43 @@ impl Manager {
         self.slots().remove(key).is_some()
     }
 
+    fn failures(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failures>> {
+        self.failures.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the server under `key` may be started now: false for a while after a crash
+    /// or a stop at the memory cap, and for good after too many of them.
+    pub fn may_start(&self, key: &str) -> bool {
+        self.failures().get(key).is_none_or(|f| f.may_start(Instant::now()))
+    }
+
+    /// Forgets the unplanned stops of `key` (its setup changed, so it may work now).
+    pub fn reset(&self, key: &str) {
+        self.failures().remove(key);
+    }
+
+    fn unplanned_stop(&self, key: &str) -> Restart {
+        self.failures().entry(key.to_string()).or_default().record(Instant::now())
+    }
+
+    /// The server under `key` if its process has ended: removed, counted as a crash, and
+    /// returned with what it wrote to stderr. None while it runs or when there is none.
+    pub fn take_exited(&self, key: &str) -> Option<Stop> {
+        let server = {
+            let mut slots = self.slots();
+            if slots.get(key)?.server.is_alive() {
+                return None;
+            }
+            slots.remove(key)?.server
+        };
+        Some(self.stopped(key.to_string(), &server, Reason::Exited))
+    }
+
+    fn stopped(&self, key: String, server: &Server, reason: Reason) -> Stop {
+        let restart = matches!(reason, Reason::Exited | Reason::Memory(_)).then(|| self.unplanned_stop(&key));
+        Stop { key, name: server.name, reason, restart, stderr: server.client().stderr_tail() }
+    }
+
     /// Stops what the policies say should stop, and drops servers that exited; returns them.
     /// Reads process memory, so call it from a background thread every half minute or so.
     pub fn sweep(&self) -> Vec<Stop> {
@@ -170,10 +276,12 @@ impl Manager {
             };
             if let Some(reason) = reason {
                 // Only the server checked above: a newer one inserted meanwhile stays.
-                let mut slots = self.slots();
-                if slots.get(&key).is_some_and(|s| Arc::ptr_eq(&s.server, &server)) {
-                    slots.remove(&key);
-                    stops.push(Stop { key, name: server.name, reason });
+                let removed = {
+                    let mut slots = self.slots();
+                    slots.get(&key).is_some_and(|s| Arc::ptr_eq(&s.server, &server)) && slots.remove(&key).is_some()
+                };
+                if removed {
+                    stops.push(self.stopped(key, &server, reason));
                 }
             }
         }
@@ -249,8 +357,50 @@ mod tests {
             assert!(ty.idle > other.idle);
         }
         assert!(other.memory_cap.is_some());
-        let stop = Stop { key: "ty".into(), name: "ty", reason: Reason::Idle(Duration::from_secs(30 * 60)) };
+        let stop = Stop { key: "ty".into(), name: "ty", reason: Reason::Idle(Duration::from_secs(30 * 60)), restart: None, stderr: String::new() };
         assert_eq!(stop.message(), "ty stopped after 30 min without use; it starts again when needed");
-        assert!(Stop { reason: Reason::Memory(1600 * MB), ..stop }.message().contains("1600 MB"));
+        let memory = Stop { reason: Reason::Memory(1600 * MB), restart: Some(Restart::After(Duration::from_secs(5))), ..stop.clone() };
+        assert_eq!(memory.message(), "ty used 1600 MB and was stopped; it starts again in 5 s");
+        let gave_up = Stop { restart: Some(Restart::GiveUp), ..memory }.message();
+        assert!(gave_up.contains("stays off") && gave_up.contains("BRISK_LSP_MEMORY_MB"), "{gave_up}");
+        let crash =
+            Stop { reason: Reason::Exited, restart: Some(Restart::After(Duration::from_secs(60))), stderr: "info: x\nerror: out of disk".into(), ..stop };
+        assert_eq!(crash.message(), "ty exited (error: out of disk); it starts again in 1 min");
+    }
+
+    /// A server that keeps crashing or outgrowing its cap waits longer each time, then is
+    /// given up on; old stops stop counting.
+    #[test]
+    fn restart_backoff() {
+        let t0 = Instant::now();
+        let mut f = Failures::default();
+        assert!(f.may_start(t0));
+        assert_eq!(f.record(t0), Restart::After(FIRST_DELAY));
+        assert!(!f.may_start(t0 + Duration::from_secs(1)));
+        assert!(f.may_start(t0 + FIRST_DELAY));
+        let t1 = t0 + Duration::from_secs(60);
+        assert_eq!(f.record(t1), Restart::After(Duration::from_secs(60)));
+        assert!(!f.may_start(t1 + Duration::from_secs(59)));
+        assert!(f.may_start(t1 + Duration::from_secs(60)));
+        let t2 = t1 + Duration::from_secs(120);
+        assert_eq!(f.record(t2), Restart::GiveUp);
+        assert!(!f.may_start(t2 + UNPLANNED_WINDOW * 10));
+
+        // Stops spread over more than the window never add up to giving up.
+        let mut f = Failures::default();
+        let mut t = t0;
+        for _ in 0..10 {
+            assert!(matches!(f.record(t), Restart::After(_)));
+            t += UNPLANNED_WINDOW;
+        }
+
+        // The manager's side: unplanned stops gate the start, a reset lifts it.
+        let m = Manager::new();
+        assert!(m.may_start("ty"));
+        assert_eq!(m.unplanned_stop("ty"), Restart::After(FIRST_DELAY));
+        assert!(!m.may_start("ty") && m.may_start("typescript"));
+        m.reset("ty");
+        assert!(m.may_start("ty"));
+        assert!(m.take_exited("ty").is_none());
     }
 }

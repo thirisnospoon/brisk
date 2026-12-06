@@ -2,7 +2,7 @@
 //! short. Comments stay where they were (a trailing one on its line), strings and key order
 //! are untouched, so a minified API response becomes readable and a config keeps its notes.
 
-use crate::Out;
+use crate::{char_len, Out};
 
 #[derive(Debug, PartialEq)]
 enum Tok<'a> {
@@ -68,8 +68,14 @@ fn tokens(text: &str) -> Result<Vec<Tok<'_>>, String> {
                 continue;
             }
             _ => {
-                let end = i + text[i..].find(|ch: char| ch.is_whitespace() || "{}[],:\"'".contains(ch) || text[i..].starts_with("//")).unwrap_or(b.len() - i);
-                let end = end.max(i + 1);
+                // A word ends before whitespace, punctuation or a comment glued to it (`1// x`).
+                let rest = &text[i..];
+                let end = i + rest
+                    .char_indices()
+                    .find(|&(k, ch)| ch.is_whitespace() || "{}[],:\"'".contains(ch) || rest[k..].starts_with("//") || rest[k..].starts_with("/*"))
+                    .map_or(rest.len(), |(k, _)| k);
+                // At least the character here, a whole one even when it is not ASCII.
+                let end = end.max(i + char_len(text, i));
                 out.push(Tok::Atom(&text[i..end]));
                 i = end;
                 newline = false;
@@ -181,6 +187,14 @@ mod tests {
         let got = format(t, "    ").unwrap();
         assert_eq!(got, "{\n    // head\n    \"a\": 1, // one\n    /* block */\n    \"b\": 2,\n}\n");
         assert_eq!(format(&got, "    ").unwrap(), got);
+    }
+
+    #[test]
+    fn comment_right_after_a_value() {
+        // A comment glued to a number or a word is a comment, not part of the value.
+        let got = format("[1// x, y\n, true/* c, d */, 2]", "  ").unwrap();
+        assert_eq!(got, "[\n  1 // x, y\n  ,\n  true /* c, d */,\n  2\n]\n");
+        assert_eq!(format(&got, "  ").unwrap(), got);
     }
 
     #[test]

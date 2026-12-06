@@ -142,12 +142,17 @@ fn dechunk(mut body: &[u8]) -> Vec<u8> {
         let size = std::str::from_utf8(&body[..eol]).ok().and_then(|s| usize::from_str_radix(s.split(';').next().unwrap_or("").trim(), 16).ok());
         let Some(size) = size.filter(|s| *s > 0) else { break };
         let start = eol + 2;
-        let end = (start + size).min(body.len());
+        let end = start.saturating_add(size).min(body.len());
         out.extend_from_slice(&body[start..end]);
         body = body.get(end + 2..).unwrap_or(&[]);
     }
     out
 }
+
+/// The largest response [`http_get`] reads: source maps of big bundles are tens of MB.
+const MAX_RESPONSE: usize = 256 << 20;
+/// The longest status or header line [`http_get`] reads.
+const MAX_LINE: u64 = 64 << 10;
 
 /// GET `http://host[:port]/path` (no TLS: the browser's endpoint and local dev servers).
 pub fn http_get(url: &str) -> Result<String, String> {
@@ -163,14 +168,18 @@ pub fn http_get(url: &str) -> Result<String, String> {
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut r = BufReader::new(s);
     let mut status = String::new();
-    r.read_line(&mut status).map_err(|e| e.to_string())?;
+    (&mut r).take(MAX_LINE).read_line(&mut status).map_err(|e| e.to_string())?;
     if !status.split_whitespace().nth(1).is_some_and(|c| c.starts_with('2')) {
         return Err(format!("{url}: {}", status.trim()));
     }
     let (mut chunked, mut len) = (false, None);
     loop {
         let mut line = String::new();
-        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 || line.trim().is_empty() {
+        let n = (&mut r).take(MAX_LINE + 1).read_line(&mut line).map_err(|e| e.to_string())?;
+        if n as u64 > MAX_LINE {
+            return Err(format!("{url}: a response header is too long"));
+        }
+        if n == 0 || line.trim().is_empty() {
             break;
         }
         if let Some((k, v)) = line.split_once(':') {
@@ -184,6 +193,7 @@ pub fn http_get(url: &str) -> Result<String, String> {
     }
     let mut body = Vec::new();
     match (chunked, len) {
+        (false, Some(n)) if n > MAX_RESPONSE => return Err(format!("{url}: the response is too large ({n} bytes)")),
         (false, Some(n)) => {
             body.resize(n, 0);
             r.read_exact(&mut body).map_err(|e| e.to_string())?;
@@ -191,10 +201,13 @@ pub fn http_get(url: &str) -> Result<String, String> {
         _ => {
             // Until the server closes; a reset after the body (some servers close that way)
             // keeps what came.
-            if let Err(e) = r.read_to_end(&mut body) {
+            if let Err(e) = (&mut r).take(MAX_RESPONSE as u64 + 1).read_to_end(&mut body) {
                 if body.is_empty() {
                     return Err(e.to_string());
                 }
+            }
+            if body.len() > MAX_RESPONSE {
+                return Err(format!("{url}: the response is too large"));
             }
         }
     }
@@ -239,6 +252,16 @@ mod tests {
 
     /// A one-shot HTTP server on a free port, answering `body` with `chunked` framing or not.
     fn serve(body: &'static str, chunked: bool) -> u16 {
+        let resp = if chunked {
+            format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len())
+        } else {
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+        };
+        serve_raw(resp)
+    }
+
+    /// A one-shot HTTP server on a free port answering `resp` as is.
+    fn serve_raw(resp: String) -> u16 {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -251,12 +274,7 @@ mod tests {
                     Ok(n) => req.extend_from_slice(&buf[..n]),
                 }
             }
-            let resp = if chunked {
-                format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len())
-            } else {
-                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len())
-            };
-            s.write_all(resp.as_bytes()).unwrap();
+            let _ = s.write_all(resp.as_bytes());
         });
         port
     }
@@ -287,5 +305,17 @@ mod tests {
         assert_eq!(page_target(p).unwrap(), "ws://127.0.0.1:1/devtools/page/X");
         let p = serve("{\"version\":3}", true);
         assert_eq!(http_get(&format!("http://localhost:{p}/a.js.map")).unwrap(), "{\"version\":3}");
+    }
+
+    #[test]
+    fn hostile_responses_are_errors() {
+        // A length that would abort the IDE if it were allocated.
+        let p = serve_raw(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{{}}", usize::MAX));
+        assert!(http_get(&format!("http://127.0.0.1:{p}/a.js.map")).unwrap_err().contains("too large"));
+        // An endless header line.
+        let p = serve_raw(format!("HTTP/1.1 200 OK\r\nX: {}", "x".repeat(MAX_LINE as usize + 10)));
+        assert!(http_get(&format!("http://127.0.0.1:{p}/a.js.map")).unwrap_err().contains("too long"));
+        // A chunk size that overflows.
+        assert_eq!(dechunk(b"ffffffffffffffff\r\nabc"), b"abc");
     }
 }

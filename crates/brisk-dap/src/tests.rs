@@ -61,6 +61,12 @@ fn bad_json_is_skipped() {
     assert_eq!(read_msg(&mut r), None);
 }
 
+#[test]
+fn huge_length_ends_the_stream() {
+    let data = format!("Content-Length: {}\r\n\r\n{{}}", usize::MAX);
+    assert_eq!(read_msg(&mut std::io::Cursor::new(data.as_bytes())), None);
+}
+
 /// The whole flow against a real debugpy (skipped when there is none).
 #[test]
 fn debug_a_script() {

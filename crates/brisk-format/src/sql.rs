@@ -3,7 +3,7 @@
 //! subqueries and `CREATE TABLE` columns indented in their parentheses, a blank line between
 //! statements. Keyword case, strings, quoted names and comments are kept as written.
 
-use crate::Out;
+use crate::{char_len, Out};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tok<'a> {
@@ -72,7 +72,10 @@ fn tokens(text: &str) -> Result<Vec<Spaced<'_>>, String> {
             }
             Tok::Op(&text[start..i])
         } else {
-            i += text[i..].find(|ch: char| ch.is_whitespace() || "()[],;.'\"`".contains(ch) || OP_CHARS.contains(ch)).unwrap_or(b.len() - i).max(1);
+            i += text[i..]
+                .find(|ch: char| ch.is_whitespace() || "()[],;.'\"`".contains(ch) || OP_CHARS.contains(ch))
+                .unwrap_or(b.len() - i)
+                .max(char_len(text, i));
             Tok::Word(&text[start..i])
         };
         out.push((tok, space));

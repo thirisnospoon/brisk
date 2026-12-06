@@ -3,6 +3,8 @@
 //! most two blank lines in a row, no trailing spaces. Strings (multi-line ones too) and
 //! comments are kept as written.
 
+use crate::char_len;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Multi {
     None,
@@ -22,7 +24,7 @@ fn scan(line: &str, mut multi: Multi, depth: &mut i32) -> Result<(Multi, Option<
             Multi::Basic | Multi::Literal => {
                 let close = if multi == Multi::Basic { "\"\"\"" } else { "'''" };
                 if multi == Multi::Basic && b[i] == b'\\' {
-                    i += 2;
+                    i += 1 + char_len(line, i + 1);
                     continue;
                 }
                 if line[i..].starts_with(close) {
@@ -34,7 +36,7 @@ fn scan(line: &str, mut multi: Multi, depth: &mut i32) -> Result<(Multi, Option<
                     multi = Multi::None;
                     continue;
                 }
-                i += 1;
+                i += char_len(line, i);
             }
             Multi::None => {
                 let c = b[i];
@@ -64,7 +66,7 @@ fn scan(line: &str, mut multi: Multi, depth: &mut i32) -> Result<(Multi, Option<
                         b']' | b'}' => *depth -= 1,
                         _ => {}
                     }
-                    i += 1;
+                    i += char_len(line, i);
                 }
             }
         }

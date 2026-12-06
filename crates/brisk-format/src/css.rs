@@ -3,7 +3,7 @@
 //! `url()` and SCSS `#{…}` interpolation are kept as written; one blank line between rules
 //! is kept where the source had one.
 
-use crate::Out;
+use crate::{char_len, Out};
 
 enum Tok<'a> {
     Open,
@@ -95,7 +95,7 @@ fn tokens(text: &str) -> Result<Vec<Tok<'_>>, String> {
                 }
             }
         }
-        i += 1;
+        i += char_len(text, i);
     }
     flush(text, &mut out, start, b.len());
     Ok(out)

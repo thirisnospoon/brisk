@@ -13,7 +13,7 @@ pub mod values;
 use futures::channel::{mpsc, oneshot};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -95,39 +95,7 @@ pub struct Client {
     alive: Arc<AtomicBool>,
 }
 
-pub(crate) fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
-    let body = serde_json::to_vec(v)?;
-    write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
-    w.write_all(&body)?;
-    w.flush()
-}
-
-/// The next message; `Value::Null` for a body that is not JSON (skipped, the framing is
-/// intact), `None` once the stream ends or loses its framing.
-pub(crate) fn read_msg(r: &mut impl BufRead) -> Option<Value> {
-    let mut len = None;
-    loop {
-        let mut line = String::new();
-        if r.read_line(&mut line).ok()? == 0 {
-            return None;
-        }
-        let line = line.trim();
-        if line.is_empty() {
-            if len.is_some() {
-                break;
-            }
-            continue;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                len = v.trim().parse::<usize>().ok();
-            }
-        }
-    }
-    let mut body = vec![0u8; len?];
-    r.read_exact(&mut body).ok()?;
-    Some(serde_json::from_slice(&body).unwrap_or(Value::Null))
-}
+pub(crate) use brisk_platform::jsonrpc::{read_msg, write_msg};
 
 impl Client {
     /// Start the adapter. Events arrive on the returned receiver.

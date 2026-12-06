@@ -4,11 +4,12 @@
 //! (characters), the editor's own unit; UTF-16 servers are converted (see `encoding`).
 
 use brisk_lint::{Diagnostic, Edit, Pos, Severity};
+use brisk_platform::jsonrpc::{read_msg, write_msg};
 use futures::channel::oneshot;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
-use std::io::{BufRead, BufReader, Write};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -42,35 +43,55 @@ pub struct Client {
     /// When we last sent the server something (see [`manager`]'s idle shutdown).
     last_sent: Mutex<std::time::Instant>,
     pid: u32,
+    stderr: Arc<StderrTail>,
 }
 
-fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
-    let body = serde_json::to_vec(v)?;
-    write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
-    w.write_all(&body)?;
-    w.flush()
+/// The last [`STDERR_TAIL`] bytes a server wrote to stderr, for the reason it crashed.
+#[derive(Default)]
+struct StderrTail {
+    bytes: Mutex<Vec<u8>>,
+    /// The server closed its stderr (it exited): nothing more will come.
+    done: AtomicBool,
 }
 
-fn read_msg(r: &mut impl BufRead) -> Option<Value> {
-    let mut len = None;
+const STDERR_TAIL: usize = 8 << 10;
+
+/// How long a server may take to answer `initialize`; past it, it is stopped and reported
+/// rather than leaving code insight "starting" for the rest of the session.
+const INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The reply on `rx`, waiting on this (background) thread at most `limit`; None when none
+/// came in time.
+fn wait_reply(mut rx: oneshot::Receiver<Reply>, limit: std::time::Duration) -> Option<Reply> {
+    let start = std::time::Instant::now();
     loop {
-        let mut line = String::new();
-        if r.read_line(&mut line).ok()? == 0 {
-            return None;
-        }
-        let line = line.trim();
-        if line.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                len = v.trim().parse::<usize>().ok();
-            }
+        match rx.try_recv() {
+            Ok(Some(reply)) => return Some(reply),
+            Err(oneshot::Canceled) => return Some(Err("the language server exited".into())),
+            Ok(None) if start.elapsed() >= limit => return None,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
         }
     }
-    let mut body = vec![0u8; len?];
-    r.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
+}
+
+/// The result for a request the server sent us.
+fn answer_server(method: &str, params: &Value, config: &Mutex<Value>) -> Value {
+    match method {
+        "workspace/configuration" => {
+            let items = params.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+            let own = config.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            // Sections other than the server's own (`ty`) get nothing.
+            Value::Array(
+                items
+                    .iter()
+                    .map(|i| if i.get("section").and_then(Value::as_str).is_some_and(|s| s.contains('.')) { Value::Null } else { own.clone() })
+                    .collect(),
+            )
+        }
+        // The result must say whether the edit was applied; `null` is not an answer.
+        "workspace/applyEdit" => json!({"applied": false, "failureReason": "Brisk does not apply edits a server sends on its own"}),
+        _ => Value::Null,
+    }
 }
 
 impl Client {
@@ -81,7 +102,7 @@ impl Client {
 
     pub fn start(program: &Path, args: &[&str], cwd: &Path, env: &[(String, String)]) -> std::io::Result<Arc<Client>> {
         let mut c = Command::new(program);
-        c.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        c.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for (k, v) in env {
             c.env(k, v);
         }
@@ -90,6 +111,24 @@ impl Client {
         brisk_platform::process::adopt(&child);
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
+        let stderr = Arc::new(StderrTail::default());
+        if let Some(mut err) = child.stderr.take() {
+            // Drained all the time (a full pipe would block the server); the end is kept so
+            // a crash can say why.
+            let tail = stderr.clone();
+            std::thread::Builder::new().name("lsp-stderr".into()).spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n @ 1..) = std::io::Read::read(&mut err, &mut buf) {
+                    let mut t = tail.bytes.lock().unwrap_or_else(|e| e.into_inner());
+                    t.extend_from_slice(&buf[..n]);
+                    let over = t.len().saturating_sub(STDERR_TAIL);
+                    t.drain(..over);
+                }
+                tail.done.store(true, Ordering::SeqCst);
+            })?;
+        } else {
+            stderr.done.store(true, Ordering::SeqCst);
+        }
         let pid = child.id();
         let (tx, rx) = std::sync::mpsc::channel::<Value>();
         let writer_alive = Arc::new(AtomicBool::new(true));
@@ -115,6 +154,7 @@ impl Client {
             pushed: Arc::default(),
             last_sent: Mutex::new(std::time::Instant::now()),
             pid,
+            stderr,
         });
         let weak = Arc::downgrade(&client);
         let (pending, alive, config, pushed) = (client.pending.clone(), client.alive.clone(), client.config.clone(), client.pushed.clone());
@@ -137,27 +177,7 @@ impl Client {
                     }
                     // A request from the server: answer so it never waits on us.
                     (Some(method), Some(id)) => {
-                        let result =
-                            match method {
-                                "workspace/configuration" => {
-                                    let items = msg.pointer("/params/items").and_then(Value::as_array).cloned().unwrap_or_default();
-                                    let own = config.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                                    // Sections other than the server's own (`ty`) get nothing.
-                                    Value::Array(
-                                        items
-                                            .iter()
-                                            .map(|i| {
-                                                if i.get("section").and_then(Value::as_str).is_some_and(|s| s.contains('.')) {
-                                                    Value::Null
-                                                } else {
-                                                    own.clone()
-                                                }
-                                            })
-                                            .collect(),
-                                    )
-                                }
-                                _ => Value::Null,
-                            };
+                        let result = answer_server(method, msg.get("params").unwrap_or(&Value::Null), &config);
                         if let Some(c) = weak.upgrade() {
                             c.send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
                         }
@@ -216,6 +236,21 @@ impl Client {
     /// The server's process id.
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    /// The last few lines the server wrote to stderr (empty when none), to tell why it
+    /// crashed. Once it has exited, waits a moment for the last of it to be read.
+    pub fn stderr_tail(&self) -> String {
+        if !self.is_alive() {
+            let start = std::time::Instant::now();
+            while !self.stderr.done.load(Ordering::SeqCst) && start.elapsed() < std::time::Duration::from_millis(200) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        let tail = self.stderr.bytes.lock().unwrap_or_else(|e| e.into_inner());
+        let text = String::from_utf8_lossy(&tail);
+        let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+        lines[lines.len().saturating_sub(5)..].join("\n")
     }
 
     pub fn request(&self, method: &str, params: Value) -> oneshot::Receiver<Reply> {
@@ -817,7 +852,17 @@ impl Server {
             params["initializationOptions"] = init_options;
         }
         let rx = client.request("initialize", params);
-        let init = futures::executor::block_on(rx).map_err(|_| format!("{name} exited during startup"))??;
+        let init = wait_reply(rx, INIT_TIMEOUT)
+            .unwrap_or_else(|| Err(format!("{name} did not answer within {} s of starting", INIT_TIMEOUT.as_secs())))
+            .map_err(|e| {
+                // A server that died says why on stderr.
+                let tail = client.stderr_tail();
+                if client.is_alive() || tail.is_empty() {
+                    e
+                } else {
+                    format!("{name} exited during startup: {tail}")
+                }
+            })?;
         let enc = match init.pointer("/capabilities/positionEncoding").and_then(Value::as_str).unwrap_or("utf-16") {
             "utf-32" => Encoding::Utf32,
             "utf-16" => Encoding::Utf16,
