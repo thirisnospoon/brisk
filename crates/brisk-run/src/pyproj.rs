@@ -272,7 +272,13 @@ pub fn lock_outdated(root: &Path, manager: Manager) -> bool {
 /// usually lives outside the project. Starts Poetry: call it off the UI thread.
 pub fn poetry_env_python(poetry: &Path, root: &Path) -> Option<PathBuf> {
     let mut cmd = Command::new(poetry);
-    cmd.args(["env", "info", "--executable", "--no-interaction"]).current_dir(root).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
+    // Poetry is Python: without this it prints a non-ASCII path in the ANSI code page.
+    cmd.args(["env", "info", "--executable", "--no-interaction"])
+        .env("PYTHONIOENCODING", "utf-8")
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped());
     brisk_platform::process::no_window(&mut cmd);
     let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;

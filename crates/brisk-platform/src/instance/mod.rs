@@ -77,7 +77,7 @@ fn windows() -> Vec<(u32, PathBuf)> {
 }
 
 fn norm(p: &Path) -> String {
-    p.to_string_lossy().trim_start_matches(r"\\?\").trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
+    crate::fs::strip_verbatim(p).to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase()
 }
 
 /// Hands `target` (a file or a folder) to a running window: a file to the window whose
@@ -128,6 +128,14 @@ mod tests {
             assert_eq!(Request::decode(&r.encode()), Some(r));
         }
         assert_eq!(Request::decode("rm -rf"), None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn verbatim_and_plain_spellings_match() {
+        assert_eq!(norm(Path::new(r"\\?\UNC\Srv\share\proj\")), norm(Path::new(r"\\srv\share\proj")));
+        assert_eq!(norm(Path::new(r"\\?\C:\Proj")), norm(Path::new("c:/proj")));
+        assert_ne!(norm(Path::new(r"\\?\UNC\srv\share")), norm(Path::new(r"UNC\srv\share")));
     }
 
     #[test]

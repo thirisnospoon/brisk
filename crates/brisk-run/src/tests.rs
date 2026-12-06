@@ -174,6 +174,27 @@ fn idea_import_and_temporaries() {
 }
 
 #[test]
+fn conda_environment_is_activated_for_runs() {
+    let root = tmp("conda-run");
+    let prefix = root.join("envs").join("ml");
+    let python = if cfg!(windows) { prefix.join("python.exe") } else { prefix.join("bin").join("python") };
+    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(prefix.join("conda-meta")).unwrap();
+    std::fs::write(&python, b"").unwrap();
+    let cfg = RunConfig::for_file(&root, &root.join("main.py"));
+    let cmd = build(&root, &cfg, &python);
+    let dirs = brisk_platform::python::Layout::host().conda_path_dirs(&prefix);
+    let want: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+    assert!(cmd.env["PATH"].starts_with(&want.join(brisk_platform::shell::path_separator())), "{}", cmd.env["PATH"]);
+    if cfg!(windows) {
+        assert!(cmd.env["PATH"].contains(&prefix.join("Library").join("bin").display().to_string()));
+    }
+    assert_eq!(cmd.env["CONDA_PREFIX"], prefix.display().to_string());
+    assert!(!cmd.env.contains_key("VIRTUAL_ENV"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn venv_detection_and_labels() {
     let root = tmp("venv");
     let bin = root.join(".venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
@@ -195,6 +216,16 @@ fn venv_detection_and_labels() {
     assert_eq!(cmd.env["VIRTUAL_ENV"], root.join(".venv").display().to_string());
     let sys = Interpreter { path: "/usr/bin/python3".into(), version: "3.11.2".into(), kind: InterpKind::System };
     assert_eq!(sys.label(&root), "Python 3.11");
+    // A configuration's `Path` is the one variable the process gets on Windows, not one of two.
+    let mut cfg = cfg;
+    cfg.env.insert("Path".into(), r"C:\mine".into());
+    let cmd = build(&root, &cfg, &v[0].path);
+    let paths: Vec<_> = cmd.env.iter().filter(|(k, _)| k.eq_ignore_ascii_case("path")).collect();
+    if cfg!(windows) {
+        assert_eq!(paths, [(&"Path".to_string(), &r"C:\mine".to_string())]);
+    } else {
+        assert_eq!(paths.len(), 2);
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

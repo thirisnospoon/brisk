@@ -1,6 +1,6 @@
 //! File system operations whose best form differs between operating systems.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "unix.rs")]
@@ -16,6 +16,50 @@ pub fn to_trash(p: &Path) -> std::io::Result<()> {
 /// Windows). Neither path is touched on disk.
 pub fn same_path(a: &Path, b: &Path) -> bool {
     sys::same_path(a, b)
+}
+
+/// `p` without the Windows verbatim prefix that `std::fs::canonicalize` adds:
+/// `\\?\C:\x` becomes `C:\x` and `\\?\UNC\server\share\x` becomes `\\server\share\x`.
+/// A path that cannot be spelled without the prefix (a volume GUID, a name Windows would
+/// change such as a trailing dot or `CON`) is returned as is, so it still names the same file.
+/// Elsewhere `p` is returned unchanged.
+pub fn strip_verbatim(p: &Path) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(s) = p.to_str().and_then(strip_verbatim_str) {
+            return PathBuf::from(s);
+        }
+    }
+    p.to_path_buf()
+}
+
+/// `std::fs::canonicalize` without the verbatim prefix ([`strip_verbatim`]); `p` itself when
+/// it cannot be resolved (it does not exist, or the share is offline).
+pub fn canonicalize(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).map(|c| strip_verbatim(&c)).unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn strip_verbatim_str(s: &str) -> Option<String> {
+    let rest = s.strip_prefix(r"\\?\")?;
+    let (out, tail) = if rest.get(..4).is_some_and(|h| h.eq_ignore_ascii_case(r"UNC\")) {
+        let unc = &rest[4..];
+        (format!(r"\\{unc}"), unc)
+    } else {
+        let b = rest.as_bytes();
+        if b.len() < 2 || !b[0].is_ascii_alphabetic() || b[1] != b':' || (b.len() > 2 && b[2] != b'\\') {
+            return None;
+        }
+        // `\\?\C:` is the drive's root, not its current folder.
+        let out = if b.len() == 2 { format!(r"{rest}\") } else { rest.to_string() };
+        (out, &rest[2..])
+    };
+    // Every component must mean the same once Win32 path parsing applies to it.
+    const RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
+    let plain = tail.split('\\').filter(|c| !c.is_empty()).all(|c| {
+        let stem = c.split('.').next().unwrap_or(c).trim_end().to_ascii_uppercase();
+        let numbered = (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit();
+        c != "." && c != ".." && !c.ends_with(['.', ' ']) && !c.contains('/') && !RESERVED.contains(&stem.as_str()) && !numbered
+    });
+    plain.then_some(out)
 }
 
 /// Put the finished file `tmp` in place of `target`, in one step, so a reader sees either the
@@ -87,6 +131,35 @@ mod tests {
         assert!(same_path(Path::new("a/b.py"), Path::new("a/b.py")));
         assert_eq!(same_path(Path::new("A/B.py"), Path::new("a/b.py")), cfg!(windows));
         assert!(!same_path(Path::new("a/b.py"), Path::new("a/c.py")));
+    }
+
+    #[test]
+    fn verbatim_prefix_is_stripped_to_a_plain_absolute_path() {
+        let s = |p: &str| strip_verbatim_str(p);
+        assert_eq!(s(r"\\?\C:\proj\a.py").as_deref(), Some(r"C:\proj\a.py"));
+        assert_eq!(s(r"\\?\C:").as_deref(), Some(r"C:\"));
+        assert_eq!(s(r"\\?\d:\").as_deref(), Some(r"d:\"));
+        // A share keeps its two leading backslashes: `UNC\srv\share` would be relative.
+        assert_eq!(s(r"\\?\UNC\srv\share\proj").as_deref(), Some(r"\\srv\share\proj"));
+        assert_eq!(s(r"\\?\unc\srv\share").as_deref(), Some(r"\\srv\share"));
+        assert_eq!(s(r"\\?\UNC\srv\share\Проект").as_deref(), Some(r"\\srv\share\Проект"));
+        // Not a verbatim path, or one that needs the prefix to mean the same file.
+        assert_eq!(s(r"C:\proj"), None);
+        assert_eq!(s(r"\\srv\share"), None);
+        assert_eq!(s(r"\\?\Volume{0b1c}\x"), None);
+        assert_eq!(s(r"\\?\C:\dir.\x"), None);
+        assert_eq!(s(r"\\?\C:\x\con.txt"), None);
+        assert_eq!(s(r"\\?\C:\x\COM1"), None);
+        assert_eq!(s(r"\\?\C:\x\combo"), Some(r"C:\x\combo".into()));
+        if cfg!(windows) {
+            for p in [r"\\?\UNC\srv\share\proj", r"\\?\C:\proj"] {
+                assert!(strip_verbatim(Path::new(p)).is_absolute(), "{p}");
+            }
+            let here = std::env::current_dir().unwrap();
+            let c = canonicalize(&here);
+            assert!(c.is_absolute() && !c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
+        }
+        assert_eq!(canonicalize(Path::new("no/such/dir")), Path::new("no/such/dir"));
     }
 
     #[test]

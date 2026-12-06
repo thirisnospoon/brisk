@@ -119,8 +119,8 @@ pub fn relaunch_copy(dir: &Path) -> Option<PathBuf> {
 
 /// Starts the installed Brisk.
 pub fn launch(dir: &Path) {
-    // From the home folder: Brisk opens its current folder as a project when it has no
-    // recent one, and the install folder is not a project.
+    // From the home folder, not the install folder. With no recent project Brisk opens the
+    // default projects folder for either (`project_ui::startup_root`).
     let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_else(|| dir.to_path_buf());
     let _ = std::process::Command::new(dir.join("brisk.exe")).current_dir(home).spawn();
 }

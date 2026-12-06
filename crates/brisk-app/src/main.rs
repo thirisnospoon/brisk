@@ -44,11 +44,9 @@ fn main() {
     }
     workspace::budget_probe::mark("main");
     crash::install();
-    // Strip the Windows verbatim prefix so paths display normally.
-    let clean = |p: PathBuf| {
-        let p = std::fs::canonicalize(&p).unwrap_or(p);
-        PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())
-    };
+    // Absolute, without the Windows verbatim prefix so paths display normally (a share stays
+    // `\\server\share`, not the relative `UNC\server\share`).
+    let clean = |p: PathBuf| brisk_platform::fs::canonicalize(&p);
     let arg = std::env::args().nth(1).map(PathBuf::from).map(clean);
     // "Edit with Brisk" and `brisk file.py`: a window that already has the project takes it.
     if let Some(a) = arg.as_ref().filter(|_| !smoke::active()) {
@@ -59,8 +57,32 @@ fn main() {
     let (root, initial_file) = match arg {
         Some(f) if f.is_file() => (brisk_platform::instance::project_root_of(&f), Some(f)),
         Some(d) => (d, None),
-        // Without an argument, reopen the last project like PyCharm; the current directory otherwise.
-        None => (clean(workspace::project_ui::recent_projects().into_iter().next().unwrap_or_else(|| std::env::current_dir().expect("no current dir"))), None),
+        // Without an argument, reopen the last project like PyCharm; the current directory
+        // otherwise, unless it is the home or install folder.
+        None => {
+            let root = match workspace::project_ui::recent_projects().into_iter().next() {
+                Some(recent) => clean(recent),
+                None => {
+                    let home = brisk_platform::dirs::home();
+                    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from));
+                    let windows_dir = std::env::var_os("SystemRoot").map(PathBuf::from);
+                    let root = workspace::project_ui::startup_root(
+                        std::env::current_dir().ok().map(clean),
+                        home.as_deref(),
+                        exe_dir.as_deref(),
+                        windows_dir.as_deref(),
+                    );
+                    let _ = std::fs::create_dir_all(&root);
+                    root
+                }
+            };
+            // The same project already open in a window: bring that window forward instead
+            // of a second process on it.
+            if !smoke::active() && brisk_platform::instance::hand_over(&root) {
+                return;
+            }
+            (root, None)
+        }
     };
 
     workspace::project_ui::remember_project(&root);

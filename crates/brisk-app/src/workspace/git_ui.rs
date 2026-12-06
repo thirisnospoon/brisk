@@ -906,8 +906,15 @@ impl Workspace {
         let Some(g) = self.git(cx) else { return };
         let abs = g.repo.abs(&c.path);
         let base_path = c.old_path.clone().unwrap_or_else(|| c.path.clone());
-        let tab_editor = self.editors().find(|e| e.read(cx).path.as_deref().is_some_and(|p| g.repo.rel(p).as_deref() == Some(c.path.as_str()))).cloned();
-        let open = tab_editor.as_ref().map(|e| e.read(cx).text_string());
+        // The file's tab editor, else the one an open diff of it owns: the new diff replaces that
+        // tab and takes the editor over, unsaved edits included.
+        let tab_editor =
+            self.file_editors(cx).into_iter().find(|e| e.read(cx).path.as_deref().is_some_and(|p| g.repo.rel(p).as_deref() == Some(c.path.as_str())));
+        let tab_editor = tab_editor.map(|e| {
+            let owned = !self.editors().any(|t| t == &e);
+            (e, owned)
+        });
+        let open = tab_editor.as_ref().map(|(e, _)| e.read(cx).text_string());
         let (repo, status, name) = (g.repo.clone(), c.status, file_name(&c.path).to_string());
         // `git show HEAD:<file>` and the disk read off the UI thread.
         let abs2 = abs.clone();
@@ -931,7 +938,7 @@ impl Workspace {
                     None
                 } else {
                     match tab_editor {
-                        Some(e) => Some((e, false)),
+                        Some(e) => Some(e),
                         None => Some((cx.new(|cx| crate::editor::Editor::open(&abs, cx)), true)),
                     }
                 };

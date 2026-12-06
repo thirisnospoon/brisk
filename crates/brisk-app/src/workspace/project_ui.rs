@@ -29,6 +29,25 @@ fn same_path(a: &Path, b: &Path) -> bool {
     brisk_platform::fs::same_path(a, b)
 }
 
+/// The project to open when Brisk starts with no argument and no recent project: the current
+/// folder when it may be one, else the default projects folder (`~/PycharmProjects` if it
+/// exists, else `~/BriskProjects`). Not a project: the home folder (indexing it walks
+/// AppData, OneDrive and Downloads), a drive root, the install folder (the Start menu
+/// shortcut starts there) and the Windows folder.
+pub(crate) fn startup_root(cwd: Option<PathBuf>, home: Option<&Path>, exe_dir: Option<&Path>, windows_dir: Option<&Path>) -> PathBuf {
+    let fallback = || super::clone_ui::default_parent(&[], home);
+    let Some(cwd) = cwd else {
+        return fallback();
+    };
+    let under = |d: Option<&Path>| d.is_some_and(|d| cwd.ancestors().any(|a| same_path(a, d)));
+    let is_home = home.is_some_and(|h| same_path(&cwd, h));
+    if home.is_some() && (is_home || cwd.parent().is_none() || under(exe_dir) || under(windows_dir)) {
+        fallback()
+    } else {
+        cwd
+    }
+}
+
 /// Recently opened projects, newest first; folders that no longer exist are left out.
 pub(crate) fn recent_projects() -> Vec<PathBuf> {
     std::fs::read_to_string(recent_path())
@@ -760,6 +779,27 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::name_score;
+
+    #[test]
+    fn first_start_does_not_open_the_home_or_install_folder() {
+        use std::path::Path;
+        let tmp = std::env::temp_dir().join(format!("brisk-startup-{}", std::process::id()));
+        let home = tmp.join("home");
+        let exe = tmp.join("Programs").join("Brisk");
+        let win = tmp.join("Windows");
+        let root = |cwd: &Path| super::startup_root(Some(cwd.to_path_buf()), Some(&home), Some(&exe), Some(&win));
+        let default = home.join("BriskProjects");
+        assert_eq!(root(&home), default);
+        assert_eq!(root(&exe), default);
+        assert_eq!(root(&exe.join("assets")), default);
+        assert_eq!(root(&win.join("System32")), default);
+        let top = tmp.ancestors().last().unwrap().to_path_buf();
+        assert_eq!(root(&top), default);
+        assert_eq!(super::startup_root(None, Some(&home), None, None), default);
+        // A folder a terminal started `brisk` in is opened as before.
+        let proj = home.join("code").join("app");
+        assert_eq!(root(&proj), proj);
+    }
 
     #[test]
     fn symbol_matching() {

@@ -332,16 +332,33 @@ fn finish(root: &Path, cfg: &RunConfig, python: &Path, args: Vec<String>, cwd: P
         let bin = python.parent().unwrap_or(&venv);
         env.insert("PATH".into(), format!("{}{sep}{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
         env.insert("VIRTUAL_ENV".into(), venv.display().to_string());
+    } else if let Some(prefix) = brisk_platform::python::Layout::host().prefix_of(python).filter(|p| p.join("conda-meta").is_dir()) {
+        // A conda environment, as `conda activate` sets it up (and the Terminal does): its DLLs
+        // in `Library\bin` are found, or imports such as numpy fail with "DLL load failed".
+        let dirs: Vec<String> = brisk_platform::python::Layout::host().conda_path_dirs(prefix).iter().map(|d| d.display().to_string()).collect();
+        env.insert("PATH".into(), format!("{}{sep}{}", dirs.join(sep), std::env::var("PATH").unwrap_or_default()));
+        env.insert("CONDA_PREFIX".into(), prefix.display().to_string());
+        env.insert("CONDA_DEFAULT_ENV".into(), prefix.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     }
     // .env files first, the configuration's own variables over them (a missing file is
     // reported before the run by `envfile::load`).
     for (k, v) in envfile::load(root, cfg).unwrap_or_default() {
-        env.insert(k, v);
+        set_env(&mut env, k, v);
     }
     for (k, v) in &cfg.env {
-        env.insert(k.clone(), v.clone());
+        set_env(&mut env, k.clone(), v.clone());
     }
     Command { program: python.to_path_buf(), args, cwd, env }
+}
+
+/// Set a variable over an earlier one. Windows compares names ignoring case, so `Path` from a
+/// configuration replaces Brisk's `PATH`; with both in the map, which one the process got
+/// would depend on the map's order.
+fn set_env(env: &mut HashMap<String, String>, k: String, v: String) {
+    if cfg!(windows) {
+        env.retain(|old, _| !old.eq_ignore_ascii_case(&k));
+    }
+    env.insert(k, v);
 }
 
 #[cfg(test)]

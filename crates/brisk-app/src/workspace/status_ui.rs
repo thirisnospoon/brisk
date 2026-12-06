@@ -234,6 +234,7 @@ impl Workspace {
             .bg(Theme::frame())
             .text_size(ui_px(12.))
             .children(indicator)
+            .children(self.render_replace_progress(cx))
             .child(div().flex_1().min_w_0().flex().px(px(4.)).text_color(Theme::text_dim()).child(self.status_message(cx)))
             .child(right)
             .into_any_element()

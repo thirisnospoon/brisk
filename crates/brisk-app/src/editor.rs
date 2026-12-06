@@ -391,6 +391,8 @@ fn byte_to_char(s: &str, byte: usize) -> usize {
 
 impl Editor {
     pub fn open(path: &Path, cx: &mut Context<Self>) -> Self {
+        // Before reading: a write between the two is then seen by the next disk check.
+        let disk_stamp = disk::stamp(path);
         let (text, encoding, err) = disk::load(path);
         let mut buffer = Buffer::new(&text);
         // Very large files: plain text (a full reparse per keystroke would lag).
@@ -496,7 +498,7 @@ impl Editor {
             run_hover: None,
             encoding,
             encoding_note: None,
-            disk_stamp: disk::stamp(path),
+            disk_stamp,
             disk_conflict: None,
             run_cache: (u64::MAX, Vec::new()),
             test_results: Default::default(),
