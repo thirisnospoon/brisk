@@ -159,6 +159,12 @@ impl Connection for My {
         Ok(out)
     }
 
+    fn execute_params(&mut self, sql: &str, params: &[Option<String>]) -> Result<u64, String> {
+        let values: Vec<Value> = params.iter().map(|v| v.as_ref().map_or(Value::NULL, |s| Value::Bytes(s.clone().into_bytes()))).collect();
+        self.conn.exec_drop(sql, mysql::Params::Positional(values)).map_err(fmt_err)?;
+        Ok(self.conn.affected_rows())
+    }
+
     fn canceller(&self) -> Canceller {
         let id = self.conn.connection_id();
         let opts = self.opts.clone();

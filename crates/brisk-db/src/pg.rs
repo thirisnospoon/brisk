@@ -2,6 +2,7 @@
 //! every value arrives as text and any statement (DDL, DO blocks, COPY-less scripts) works.
 
 use crate::{Canceller, Connection, DataSource, Driver, QueryOutput, Ssl};
+use postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
 use postgres::{Client, SimpleQueryMessage};
 use postgres_native_tls::MakeTlsConnector;
 use std::sync::Arc;
@@ -123,6 +124,33 @@ pub(crate) fn wrap(sql: &str, limit: usize) -> String {
     format!("{WRAP_HEAD}{sql}\n) brisk_q limit {}", limit + 1)
 }
 
+/// A bind parameter sent as text, whatever type the server gives its placeholder: the
+/// server parses it as it would a quoted literal (`'42'` into an integer column).
+#[derive(Debug)]
+struct TextParam<'a>(Option<&'a str>);
+
+impl ToSql for TextParam<'_> {
+    fn to_sql(&self, _: &Type, out: &mut bytes::BytesMut) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        match self.0 {
+            Some(s) => {
+                out.extend_from_slice(s.as_bytes());
+                Ok(IsNull::No)
+            }
+            None => Ok(IsNull::Yes),
+        }
+    }
+
+    fn accepts(_: &Type) -> bool {
+        true
+    }
+
+    fn encode_format(&self, _: &Type) -> Format {
+        Format::Text
+    }
+
+    to_sql_checked!();
+}
+
 impl Connection for Pg {
     fn driver(&self) -> Driver {
         Driver::Postgres
@@ -161,6 +189,12 @@ impl Connection for Pg {
             }
         }
         Ok(out)
+    }
+
+    fn execute_params(&mut self, sql: &str, params: &[Option<String>]) -> Result<u64, String> {
+        let params: Vec<TextParam> = params.iter().map(|v| TextParam(v.as_deref())).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|p| p as _).collect();
+        self.client.execute(sql, &refs).map_err(fmt_err)
     }
 
     fn canceller(&self) -> Canceller {

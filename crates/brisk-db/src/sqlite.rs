@@ -80,6 +80,11 @@ impl Connection for Sqlite {
         Ok(out)
     }
 
+    fn execute_params(&mut self, sql: &str, params: &[Option<String>]) -> Result<u64, String> {
+        let mut st = self.conn.prepare(sql).map_err(prepare_err)?;
+        st.execute(rusqlite::params_from_iter(params.iter())).map(|n| n as u64).map_err(|e| e.to_string())
+    }
+
     fn canceller(&self) -> Canceller {
         let h = self.conn.get_interrupt_handle();
         Canceller(Arc::new(move || h.interrupt()))

@@ -96,22 +96,73 @@ pub enum RowChange {
     },
 }
 
-fn where_key(driver: Driver, key: &[(String, Option<String>)]) -> String {
-    key.iter()
-        .map(|(c, v)| match v {
-            None => format!("{} IS NULL", quote_ident(driver, c)),
-            Some(_) => format!("{} = {}", quote_ident(driver, c), sql_literal(driver, v.as_deref())),
-        })
-        .collect::<Vec<_>>()
-        .join(" AND ")
+/// One statement of a Submit: SQL with placeholders (`$1` for PostgreSQL, `?` for the
+/// others) and their values, sent apart from it as bind parameters. A value is text or NULL;
+/// the server converts it to the column's type as it would a quoted literal, and no setting
+/// (`NO_BACKSLASH_ESCAPES`, `standard_conforming_strings`) changes how it reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Statement {
+    pub sql: String,
+    pub params: Vec<Option<String>>,
+    /// The SQL with the values written in as literals: what the review before Submit shows.
+    /// Only for reading; what runs is `sql` with `params`.
+    pub shown: String,
+}
+
+impl Statement {
+    /// A statement without parameters.
+    pub fn plain(sql: impl Into<String>) -> Statement {
+        let sql = sql.into();
+        Statement { shown: sql.clone(), sql, params: Vec::new() }
+    }
+}
+
+/// Writes placeholders and collects their values, for one statement; or, `literal`, writes
+/// the values in (for [`Statement::shown`]).
+struct Binds {
+    driver: Driver,
+    literal: bool,
+    params: Vec<Option<String>>,
+}
+
+impl Binds {
+    fn bind(&mut self, v: &Option<String>) -> String {
+        if self.literal {
+            return sql_literal(self.driver, v.as_deref());
+        }
+        self.params.push(v.clone());
+        match self.driver {
+            Driver::Postgres => format!("${}", self.params.len()),
+            _ => "?".into(),
+        }
+    }
+
+    fn where_key(&mut self, key: &[(String, Option<String>)]) -> String {
+        let driver = self.driver;
+        key.iter()
+            .map(|(c, v)| match v {
+                None => format!("{} IS NULL", quote_ident(driver, c)),
+                Some(_) => format!("{} = {}", quote_ident(driver, c), self.bind(v)),
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    }
 }
 
 /// The statement for one change of `table` (as [`table_name`] writes it).
-pub fn change_sql(driver: Driver, table: &str, change: &RowChange) -> String {
+pub fn change_sql(driver: Driver, table: &str, change: &RowChange) -> Statement {
+    let mut b = Binds { driver, literal: false, params: Vec::new() };
+    let sql = write_change(&mut b, table, change);
+    let shown = write_change(&mut Binds { driver, literal: true, params: Vec::new() }, table, change);
+    Statement { sql, params: b.params, shown }
+}
+
+fn write_change(b: &mut Binds, table: &str, change: &RowChange) -> String {
+    let driver = b.driver;
     match change {
         RowChange::Update { key, set } => {
-            let set = set.iter().map(|(c, v)| format!("{} = {}", quote_ident(driver, c), sql_literal(driver, v.as_deref()))).collect::<Vec<_>>().join(", ");
-            format!("UPDATE {table} SET {set} WHERE {}", where_key(driver, key))
+            let set = set.iter().map(|(c, v)| format!("{} = {}", quote_ident(driver, c), b.bind(v))).collect::<Vec<_>>().join(", ");
+            format!("UPDATE {table} SET {set} WHERE {}", b.where_key(key))
         }
         RowChange::Insert(cells) if cells.is_empty() => match driver {
             Driver::Mysql => format!("INSERT INTO {table} () VALUES ()"),
@@ -119,25 +170,24 @@ pub fn change_sql(driver: Driver, table: &str, change: &RowChange) -> String {
         },
         RowChange::Insert(cells) => {
             let cols = cells.iter().map(|(c, _)| quote_ident(driver, c)).collect::<Vec<_>>().join(", ");
-            let vals = cells.iter().map(|(_, v)| sql_literal(driver, v.as_deref())).collect::<Vec<_>>().join(", ");
+            let vals = cells.iter().map(|(_, v)| b.bind(v)).collect::<Vec<_>>().join(", ");
             format!("INSERT INTO {table} ({cols}) VALUES ({vals})")
         }
-        RowChange::Delete { key } => format!("DELETE FROM {table} WHERE {}", where_key(driver, key)),
+        RowChange::Delete { key } => format!("DELETE FROM {table} WHERE {}", b.where_key(key)),
     }
 }
 
 /// Run the statements of a Submit in one transaction: all of them or none. An UPDATE or
 /// DELETE that finds no row (it was changed or deleted meanwhile) rolls everything back too.
 /// Returns the rows changed.
-pub fn apply_changes(conn: &mut dyn Connection, statements: &[String]) -> Result<u64, String> {
+pub fn apply_changes(conn: &mut dyn Connection, statements: &[Statement]) -> Result<u64, String> {
     let begin = if conn.driver() == Driver::Mysql { "START TRANSACTION" } else { "BEGIN" };
     conn.run(begin, 0)?;
     let mut total = 0;
     for st in statements {
-        let r = conn.run(st, 0).and_then(|o| {
-            let n = o.affected.unwrap_or(0);
-            if n == 0 && !st.starts_with("INSERT") {
-                Err(format!("No row matched, nothing was changed: {st}"))
+        let r = conn.execute_params(&st.sql, &st.params).and_then(|n| {
+            if n == 0 && !st.sql.starts_with("INSERT") {
+                Err(format!("No row matched, nothing was changed: {}", st.shown))
             } else {
                 Ok(n)
             }

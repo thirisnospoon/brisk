@@ -739,6 +739,7 @@ name = "brisk-db"
 version = "0.7.2"
 dependencies = [
  "brisk-platform",
+ "bytes",
  "mysql",
  "native-tls",
  "postgres",

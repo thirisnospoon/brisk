@@ -56,7 +56,7 @@ pub enum GridEvent {
     /// Show the page starting after this many rows.
     Page(usize),
     /// Run these statements in one transaction (the reviewed changes).
-    Submit(Vec<String>),
+    Submit(Vec<brisk_db::Statement>),
     /// Write all rows of the result to this file.
     Export(ExportFormat, PathBuf),
 }
@@ -113,7 +113,7 @@ pub struct GridView {
     /// The cell being edited and its field.
     editing: Option<(usize, usize, Entity<Editor>)>,
     /// The SQL of the changes, shown before they run.
-    preview: Option<Vec<String>>,
+    preview: Option<Vec<brisk_db::Statement>>,
     export_open: bool,
     /// A message over the result's summary (a failed submit, "Read-only", an export).
     note: Option<(String, bool)>,
@@ -351,8 +351,8 @@ impl GridView {
 
     /// The SQL shown before a submit, and the header's note (for the smoke test).
     #[cfg(feature = "smoke")]
-    pub fn preview_sql(&self) -> Option<&Vec<String>> {
-        self.preview.as_ref()
+    pub fn preview_sql(&self) -> Option<Vec<String>> {
+        Some(self.preview.as_ref()?.iter().map(|s| s.shown.clone()).collect())
     }
 
     #[cfg(feature = "smoke")]
@@ -663,7 +663,7 @@ impl GridView {
     }
 
     /// The changes as SQL, in the order they run: updates, deletes, inserts.
-    pub fn change_sql(&self) -> Vec<String> {
+    pub fn change_sql(&self) -> Vec<brisk_db::Statement> {
         let (Some(out), Some(t), Some(driver)) = (self.output(), &self.table, self.driver) else { return Vec::new() };
         let table = brisk_db::table_name(driver, &t.schema, &t.table);
         let col = |name: &str| out.columns.iter().position(|c| c == name);
@@ -831,7 +831,7 @@ impl GridView {
     /// The SQL a Submit will run, with Submit and Cancel.
     fn render_preview(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let stmts = self.preview.as_ref()?;
-        let text: String = stmts.iter().map(|s| format!("{s};\n")).collect();
+        let text: String = stmts.iter().map(|s| format!("{};\n", s.shown)).collect();
         Some(
             div()
                 .flex_shrink_0()

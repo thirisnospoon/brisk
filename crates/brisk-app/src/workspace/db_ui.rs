@@ -219,18 +219,16 @@ impl DbModel {
         let mut session_passwords = HashMap::new();
         if sources.is_empty() {
             if let Some(found) = brisk_db::find_env_source(&root) {
-                let mut ds = found.source;
-                // The password goes to the OS secret store, never to dataSources.json.
+                let ds = found.source;
+                // Nothing is written for it (no dataSources.json in the project, no password in
+                // the secret store) until the user saves it in the data source dialog; till
+                // then it is found again in .env on each open, its password kept in memory.
                 if let Some(pw) = &found.password {
-                    if brisk_db::store_password(&ds.id, pw).is_err() {
-                        ds.save_password = false;
-                        session_passwords.insert(ds.id.clone(), pw.clone());
-                    }
+                    session_passwords.insert(ds.id.clone(), pw.clone());
                 }
                 let file = found.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                note = Some(format!("Added data source {} from {} ({})", ds.display_name(), file, found.var));
+                note = Some(format!("Found data source {} in {} ({})", ds.display_name(), file, found.var));
                 sources.push(ds);
-                let _ = brisk_db::save_sources(&root, &sources);
             }
         }
         let mut db = Self {
@@ -529,7 +527,8 @@ impl DbModel {
                     (None, Some(o)) => {
                         let m = if n > 1 { format!("{} · {n} statements", o.summary()) } else { o.summary() };
                         // A console's read: sort and filter it as `SELECT * FROM (statement)`.
-                        let read = matches!(brisk_db::first_keyword(&o.statement).as_str(), "select" | "with" | "values" | "table");
+                        let read = matches!(brisk_db::first_keyword(&o.statement).as_str(), "select" | "with" | "values" | "table")
+                            && driver.is_some_and(|d| brisk_db::safe_to_rerun(&o.statement, d));
                         if std::mem::take(&mut g.fresh_console) && o.has_rows() && read {
                             if let Some(d) = driver {
                                 g.set_table(TableView { base: Some(o.statement.clone()), ..Default::default() }, d, cx);
@@ -681,7 +680,7 @@ impl DbModel {
     }
 
     /// Run a grid's reviewed changes in one transaction, then load its rows again.
-    fn submit(&mut self, grid: Entity<GridView>, stmts: Vec<String>, cx: &mut Context<Self>) {
+    fn submit(&mut self, grid: Entity<GridView>, stmts: Vec<brisk_db::Statement>, cx: &mut Context<Self>) {
         let Some((_, conn)) = self.grid_conn(&grid, cx) else {
             return grid.update(cx, |g, cx| g.submit_failed("Not connected: refresh the data (Ctrl+F5) first".into(), cx));
         };
@@ -707,6 +706,8 @@ impl DbModel {
     }
 
     /// Write all rows of a grid's statement to `path` (they run again without the page limit).
+    /// A statement that changes data (`INSERT … RETURNING`) does not run again: the rows it
+    /// returned, as shown, are written.
     fn export(&mut self, grid: Entity<GridView>, format: ExportFormat, path: PathBuf, cx: &mut Context<Self>) {
         let GridState::Done { out, .. } = &grid.read(cx).state else { return };
         let stmt = out.statement.clone();
@@ -714,20 +715,26 @@ impl DbModel {
             return grid.update(cx, |g, cx| g.set_note("Not connected: refresh the data (Ctrl+F5) first".into(), true, cx));
         };
         let driver = self.sources[di].driver;
+        let shown = (!brisk_db::safe_to_rerun(&stmt, driver)).then(|| out.clone());
         let table = match &grid.read(cx).table {
             Some(t) if t.base.is_none() => brisk_db::table_name(driver, &t.schema, &t.table),
             _ => "result".to_string(),
         };
         grid.update(cx, |g, cx| g.set_note(format!("Exporting to {}…", path.display()), false, cx));
         let task = cx.background_executor().spawn(async move {
-            let o = {
-                let mut c = conn.lock().unwrap_or_else(|p| p.into_inner());
-                c.run(&stmt, usize::MAX)?
+            let rerun;
+            let o = match &shown {
+                Some(o) => o.as_ref(),
+                None => {
+                    let mut c = conn.lock().unwrap_or_else(|p| p.into_inner());
+                    rerun = c.run(&stmt, usize::MAX)?;
+                    &rerun
+                }
             };
             let text = match format {
-                ExportFormat::Csv => brisk_db::to_csv(&o),
-                ExportFormat::Json => brisk_db::to_json(&o),
-                ExportFormat::Inserts => brisk_db::to_inserts(driver, &table, &o),
+                ExportFormat::Csv => brisk_db::to_csv(o),
+                ExportFormat::Json => brisk_db::to_json(o),
+                ExportFormat::Inserts => brisk_db::to_inserts(driver, &table, o),
             };
             std::fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
             Ok::<_, String>((o.rows.len(), path))
@@ -782,6 +789,11 @@ impl DbModel {
         let stmt = out.statement.clone();
         let Some(id) = grid.read(cx).source.as_ref().map(|s| s.0.clone()) else { return };
         let Some(di) = self.sources.iter().position(|s| s.id == id) else { return };
+        // Another page runs the statement again: not one that changes data.
+        if !brisk_db::safe_to_rerun(&stmt, self.sources[di].driver) {
+            let note = "This statement changes data: it does not run again for another page".to_string();
+            return grid.update(cx, |g, cx| g.set_note(note, true, cx));
+        }
         let Some(live) = self.live(di) else {
             return self.toast("Not connected: refresh the results (Ctrl+F5) first".into(), true, cx);
         };
@@ -2052,7 +2064,7 @@ async fn db_smoke_more(this: WeakEntity<Workspace>, m: Entity<DbModel>, bg: gpui
         })
     });
     act(A::GridSubmit, cx);
-    let preview = g.read_with(cx, |g, _| g.preview_sql().cloned().unwrap_or_default()).unwrap_or_default();
+    let preview = g.read_with(cx, |g, _| g.preview_sql().unwrap_or_default()).unwrap_or_default();
     eprintln!("smoke-db: preview {preview:?}");
     check(preview.is_empty(), "Revert drops the changes", format!("{preview:?}"));
     edit(0, c_status, "shipped", cx);
@@ -2067,7 +2079,7 @@ async fn db_smoke_more(this: WeakEntity<Workspace>, m: Entity<DbModel>, bg: gpui
         })
     });
     act(A::GridSubmit, cx);
-    let preview = g.read_with(cx, |g, _| g.preview_sql().cloned().unwrap_or_default()).unwrap_or_default();
+    let preview = g.read_with(cx, |g, _| g.preview_sql().unwrap_or_default()).unwrap_or_default();
     eprintln!("smoke-db: preview {preview:#?}");
     check(
         preview.len() == 3
