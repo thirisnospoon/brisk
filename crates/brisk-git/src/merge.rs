@@ -156,8 +156,10 @@ fn merge_seq<T: PartialEq + Clone>(b: &[T], o: &[T], t: &[T]) -> Vec<Chunk<T>> {
     out
 }
 
-/// The stage of a conflicted file in the index (`:1:` base, `:2:` ours, `:3:` theirs), with
-/// `\n` line endings.
+/// The versions of a conflicted file, with `\n` line endings, named as the user sees them:
+/// `ours` is their own work. In a merge, cherry-pick or revert that is git's `:2:` stage (the
+/// current branch); in a rebase git's sides are the other way round, and their own work (the
+/// commit being replayed) is the `:3:` stage.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConflictVersions {
     pub base: Option<String>,
@@ -165,6 +167,9 @@ pub struct ConflictVersions {
     pub theirs: Option<String>,
     /// The file uses `\r\n`: the merged text is written back with it.
     pub crlf: bool,
+    /// A rebase stopped on the conflict: `theirs` is the branch rebased onto, with the
+    /// commits already replayed on it.
+    pub rebase: bool,
 }
 
 /// Mostly `\r\n` line endings? None when the text has no line break to tell.
@@ -186,25 +191,29 @@ impl Repo {
             let out = self.run(&["show", &spec]).ok()?;
             out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
         };
-        let (base, ours, theirs) = (get(1), get(2), get(3));
+        let rebase = self.rebase_state().is_some();
+        let (base, ours, theirs) = if rebase { (get(1), get(3), get(2)) } else { (get(1), get(2), get(3)) };
         // The file on disk first: git wrote it with the checkout's line endings (autocrlf
         // keeps `\n` in the stages); then the sides.
         let disk = std::fs::read(self.abs(rel)).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
         let crlf = [&disk, &ours, &theirs].into_iter().flatten().find_map(|t| uses_crlf(t)).unwrap_or(false);
         let lf = |t: Option<String>| t.map(|t| t.replace("\r\n", "\n"));
-        Ok(ConflictVersions { base: lf(base), ours: lf(ours), theirs: lf(theirs), crlf })
+        Ok(ConflictVersions { base: lf(base), ours: lf(ours), theirs: lf(theirs), crlf, rebase })
     }
 
     /// Accept Yours / Accept Theirs for whole files. A side that deleted the file deletes it.
     /// git checks the side out itself, so binary files and line endings stay byte-exact.
-    pub fn accept(&self, files: &[String], ours: bool) -> Result<()> {
-        let stage = if ours { "2" } else { "3" };
+    /// `yours` is the user's own work, as in [`ConflictVersions`]: in a rebase that is git's
+    /// `--theirs`.
+    pub fn accept(&self, files: &[String], yours: bool) -> Result<()> {
+        let git_ours = yours != self.rebase_state().is_some();
+        let stage = if git_ours { "2" } else { "3" };
         for f in files {
             // `<mode> <object> <stage>\t<path>` per stage present; a deleted side has none.
             let ls = self.git(&["ls-files", "-u", "-z", "--", f])?;
             let present = ls.split('\0').any(|rec| rec.split('\t').next().and_then(|h| h.split(' ').nth(2)) == Some(stage));
             if present {
-                self.git(&["checkout", if ours { "--ours" } else { "--theirs" }, "--", f])?;
+                self.git(&["checkout", if git_ours { "--ours" } else { "--theirs" }, "--", f])?;
                 self.git(&["add", "--", f])?;
             } else {
                 self.git(&["rm", "--quiet", "--", f])?;
@@ -213,9 +222,18 @@ impl Repo {
         Ok(())
     }
 
-    /// The branch being merged in, for the merge window's "Changes from <branch>".
+    /// The other side's name for the merge window: the branch being merged in, or in a
+    /// rebase the commit being rebased onto.
     pub fn merge_source(&self) -> Option<String> {
-        let out = self.git(&["name-rev", "--name-only", "--exclude=tags/*", "MERGE_HEAD"]).ok()?;
+        let rev = match self.rebase_state() {
+            Some(_) => {
+                let d = self.rebase_git_dir()?;
+                let onto = ["rebase-merge", "rebase-apply"].iter().find_map(|m| std::fs::read_to_string(d.join(m).join("onto")).ok())?;
+                onto.trim().to_string()
+            }
+            None => "MERGE_HEAD".to_string(),
+        };
+        let out = self.git(&["name-rev", "--name-only", "--exclude=tags/*", &rev]).ok()?;
         let n = out.trim();
         (!n.is_empty() && n != "undefined").then(|| n.to_string())
     }

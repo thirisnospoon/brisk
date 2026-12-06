@@ -95,7 +95,7 @@ impl Repo {
             args.push(format!("--author={a}"));
         }
         match &q.branch {
-            Some(b) => args.push(b.clone()),
+            Some(b) => args.extend(["--end-of-options".to_string(), b.clone()]),
             None => args.extend(["--branches", "--remotes", "--tags", "HEAD"].map(String::from)),
         }
         args.push("--".into());

@@ -136,10 +136,10 @@ fn stash_roundtrip() {
     assert_eq!(paths, vec!["a.py", "new.py"]);
     let a = changed.iter().find(|c| c.path == "a.py").unwrap();
     assert_eq!(repo.stash_file_versions("stash@{0}", a), ("x = 1\n".to_string(), "x = 2\n".to_string()));
-    repo.stash_apply("stash@{0}", false).unwrap();
+    let hash = list[0].hash.clone();
+    repo.stash_apply(&hash, false).unwrap();
     assert_eq!(fs::read_to_string(d.join("a.py")).unwrap(), "x = 2\n");
     assert_eq!(repo.stash_list().unwrap().len(), 1, "apply keeps the stash");
-    let hash = repo.stash_list().unwrap()[0].hash.clone();
     // A newer stash shifts the old one to stash@{1}: the drop still hits it, by hash.
     fs::write(d.join("a.py"), "x = 3\n").unwrap();
     repo.stash_push("newer", false).unwrap();
@@ -148,6 +148,17 @@ fn stash_roundtrip() {
     assert_eq!(left.len(), 1);
     assert!(left[0].message.contains("newer"), "{}", left[0].message);
     assert!(repo.stash_drop(&hash).is_err(), "already dropped");
+    assert!(repo.stash_apply(&hash, true).is_err(), "already dropped");
+
+    // Pop of a stash read before a newer one was made: that stash, not the newer one.
+    let newer = left[0].hash.clone();
+    fs::write(d.join("a.py"), "x = 4\n").unwrap();
+    repo.stash_push("newest", false).unwrap();
+    repo.stash_apply(&newer, true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("a.py")).unwrap(), "x = 3\n");
+    let left = repo.stash_list().unwrap();
+    assert_eq!(left.len(), 1);
+    assert!(left[0].message.contains("newest"), "{}", left[0].message);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -649,6 +660,118 @@ fn commit_graph_matches_git_and_follows_new_commits() {
     assert!(!repo.commit_graph_stale([head.as_str()]));
     assert_eq!(g.len(), 6);
     assert!(g.has_changed_paths());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn accept_yours_during_a_rebase_keeps_the_rebased_commit() {
+    // feature changes t.txt one way, main another; rebasing feature onto main conflicts.
+    let (d, repo) = temp_repo("rebase-sides");
+    fs::write(d.join("t.txt"), "base\n").unwrap();
+    sh(&d, &["add", "t.txt"]);
+    sh(&d, &["commit", "-q", "-m", "base"]);
+    sh(&d, &["switch", "-q", "-c", "feature"]);
+    fs::write(d.join("t.txt"), "mine\n").unwrap();
+    sh(&d, &["commit", "-q", "-a", "-m", "mine"]);
+    sh(&d, &["switch", "-q", "main"]);
+    fs::write(d.join("t.txt"), "upstream\n").unwrap();
+    sh(&d, &["commit", "-q", "-a", "-m", "upstream"]);
+    sh(&d, &["switch", "-q", "feature"]);
+    let out = git_cmd().arg("-C").arg(&d).args(["rebase", "main"]).output().unwrap();
+    assert!(!out.status.success(), "the rebase must conflict");
+    assert!(repo.rebase_state().is_some());
+
+    // "Yours" is the commit being rebased, not git's `--ours` (main).
+    let v = repo.conflict_versions("t.txt").unwrap();
+    assert!(v.rebase);
+    assert_eq!((v.ours.as_deref(), v.theirs.as_deref()), (Some("mine\n"), Some("upstream\n")));
+    assert_eq!(repo.merge_source().as_deref(), Some("main"));
+    repo.accept(&["t.txt".to_string()], true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("t.txt")).unwrap(), "mine\n");
+    assert!(repo.conflicts().unwrap().is_empty());
+    sh(&d, &["-c", "core.editor=true", "rebase", "--continue"]);
+    assert_eq!(repo.file_at("HEAD", "t.txt").unwrap().as_deref(), Some("mine\n"));
+    assert_eq!(repo.commit_message("HEAD").unwrap(), "mine");
+    let _ = fs::remove_dir_all(&d);
+
+    // Outside a rebase the sides are git's own: in a merge "yours" is the current branch.
+    let (d, repo) = conflicted("merge-sides", "t.txt", b"base\n", Some(b"mine\n"), Some(b"theirs\n"));
+    let v = repo.conflict_versions("t.txt").unwrap();
+    assert!(!v.rebase);
+    assert_eq!((v.ours.as_deref(), v.theirs.as_deref()), (Some("mine\n"), Some("theirs\n")));
+    assert_eq!(repo.merge_source().as_deref(), Some("other"));
+    repo.accept(&["t.txt".to_string()], true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("t.txt")).unwrap(), "mine\n");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn partial_commit_is_refused_during_a_merge() {
+    let (d, repo) = conflicted("partial-merge", "t.txt", b"base\n", Some(b"mine\n"), Some(b"theirs\n"));
+    repo.resolve_with("t.txt", "both\n").unwrap();
+    fs::write(d.join("other.py"), "a\nb\n").unwrap();
+    let head = repo.git(&["rev-parse", "HEAD"]).unwrap();
+    let nk = hunk_key(&(0..0), ["a", "b"]);
+    let partial = vec![("other.py".to_string(), std::collections::HashSet::from([line_key(&nk, false, 1)]))];
+    let err = repo.commit_partial("merge", &["t.txt".to_string()], &partial, false).unwrap_err();
+    assert!(err.0.contains("merge is in progress"), "{err:?}");
+    // No commit was made, and the merge still waits for its own.
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]).unwrap(), head);
+    assert_eq!(repo.pending_operation(), Some("merge"));
+    // A whole-file commit still finishes the merge.
+    repo.commit("merge", &["t.txt".to_string()], false, &[]).unwrap();
+    assert_eq!(repo.git(&["rev-list", "--parents", "-n1", "HEAD"]).unwrap().split_whitespace().count(), 3);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn many_files_commit_and_roll_back() {
+    // About 70 KB of paths: twice what fits on a Windows command line.
+    let (d, repo) = temp_repo("many-files");
+    fs::create_dir_all(d.join("a_rather_long_folder_name").join("and_a_nested_one_inside_it")).unwrap();
+    let names: Vec<String> = (0..1000).map(|i| format!("a_rather_long_folder_name/and_a_nested_one_inside_it/file_{i:04}.txt")).collect();
+    let write_all = |text: &str| {
+        for n in &names {
+            fs::write(d.join(n), text).unwrap();
+        }
+    };
+    write_all("1\n");
+    repo.commit("many", &names, false, &names).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(repo.git(&["ls-files"]).unwrap().lines().count(), 1000);
+
+    write_all("2\n");
+    let st = repo.status().unwrap();
+    repo.rollback(&st.changes).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(fs::read_to_string(d.join(&names[999])).unwrap(), "1\n");
+
+    // A partial commit with all but one whole, that one in part.
+    write_all("3\n");
+    let (whole, part) = names.split_at(999);
+    let partial = vec![(part[0].clone(), std::collections::HashSet::new())];
+    repo.commit_partial("many again", whole, &partial, false).unwrap();
+    assert!(repo.status().unwrap().changes.is_empty());
+    assert_eq!(repo.file_at("HEAD", &names[0]).unwrap().as_deref(), Some("3\n"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn branch_names_are_never_options() {
+    let (d, repo) = temp_repo("dash-branch");
+    fs::write(d.join("a.py"), "1\n").unwrap();
+    let a = vec!["a.py".to_string()];
+    repo.commit("first", &a, false, &a).unwrap();
+    // A branch whose name reads as an option: `git log --output=pwned.txt` writes a file.
+    let evil = "--output=pwned.txt";
+    sh(&d, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
+    let q = crate::LogQuery { branch: Some(evil.to_string()), path: Some("a.py".into()), ..Default::default() };
+    assert_eq!(repo.log_query(10, &q).unwrap().len(), 1);
+    assert!(repo.is_merged(evil));
+    assert_eq!(repo.merge_into_current(evil).unwrap(), "Already up to date");
+    repo.delete_branch(evil, false).unwrap();
+    assert!(!repo.branches().unwrap().iter().any(|b| b.name == evil));
+    assert!(!d.join("pwned.txt").exists());
     let _ = fs::remove_dir_all(&d);
 }
 

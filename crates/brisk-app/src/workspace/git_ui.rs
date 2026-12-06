@@ -271,6 +271,13 @@ fn partial_kind(s: FileStatus) -> bool {
     matches!(s, FileStatus::Modified | FileStatus::Added | FileStatus::Untracked)
 }
 
+/// On refresh: the left-out changes of every file that can still be committed in part stay
+/// chosen. Dropping those of a new file would commit all of it while its diff still shows
+/// the lines left out.
+fn keep_hunk_choices(hunks: &mut HashMap<String, Rc<RefCell<HashSet<String>>>>, by_path: &HashMap<String, FileStatus>) {
+    hunks.retain(|p, _| by_path.get(p).is_some_and(|s| partial_kind(*s)));
+}
+
 pub fn status_color(s: FileStatus) -> Hsla {
     match s {
         FileStatus::Modified | FileStatus::Renamed => Theme::file_modified(),
@@ -597,7 +604,7 @@ impl Workspace {
                 // Forget inclusion flags of files that are no longer changed.
                 g.excluded.retain(|p| g.by_path.contains_key(p));
                 g.included_untracked.retain(|p| g.by_path.get(p) == Some(&FileStatus::Untracked));
-                g.hunks.retain(|p, _| g.by_path.get(p) == Some(&FileStatus::Modified));
+                keep_hunk_choices(&mut g.hunks, &g.by_path);
                 g.set_status(st);
                 g.loaded = true;
                 let n = g.order.len();
@@ -2167,5 +2174,31 @@ mod ref_label_tests {
             ["HEAD -> main", "origin/main", "origin/HEAD", "feature/x", "origin/feature/y", "tag: v1"].iter().map(|s| s.to_string()).collect();
         let labels: Vec<String> = ref_pills(&refs, &["origin/main", "origin/feature/y"]).into_iter().map(|p| p.1).collect();
         assert_eq!(labels, ["origin & main", "feature/x", "origin/feature/y", "v1"]);
+    }
+}
+
+#[cfg(test)]
+mod hunk_choice_tests {
+    use super::keep_hunk_choices;
+    use brisk_git::FileStatus;
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
+
+    #[test]
+    fn refresh_keeps_the_choices_of_new_files() {
+        let chosen = || Rc::new(RefCell::new(HashSet::from(["0:0:1f".to_string()])));
+        let mut hunks: HashMap<_, _> = ["mod.py", "added.py", "new.py", "del.py", "clean.py"].iter().map(|p| (p.to_string(), chosen())).collect();
+        let by_path = HashMap::from([
+            ("mod.py".to_string(), FileStatus::Modified),
+            ("added.py".to_string(), FileStatus::Added),
+            ("new.py".to_string(), FileStatus::Untracked),
+            ("del.py".to_string(), FileStatus::Deleted),
+        ]);
+        keep_hunk_choices(&mut hunks, &by_path);
+        let mut kept: Vec<&str> = hunks.keys().map(String::as_str).collect();
+        kept.sort();
+        assert_eq!(kept, ["added.py", "mod.py", "new.py"]);
+        assert!(hunks.values().all(|h| !h.borrow().is_empty()));
     }
 }

@@ -44,7 +44,7 @@ impl Repo {
     pub fn push_outgoing(&self, o: &Outgoing) -> Result<String> {
         let (remote, _) = o.target.split_once('/').unwrap_or(("origin", ""));
         if o.new_branch {
-            self.git(&["push", "--set-upstream", remote, &o.branch])?;
+            self.git(&["push", "--set-upstream", "--end-of-options", remote, &o.branch])?;
         } else {
             self.git(&["push"])?;
         }

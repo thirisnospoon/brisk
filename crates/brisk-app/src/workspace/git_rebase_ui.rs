@@ -25,6 +25,8 @@ struct Row {
 pub(super) struct RebaseDialog {
     base: Option<String>,
     branch: Option<String>,
+    /// HEAD when the commits were read: Start refuses if it has moved since.
+    head: String,
     rows: Vec<Row>,
     selected: usize,
     /// Tracked files have uncommitted changes: Start stashes them (`--autostash`).
@@ -174,6 +176,7 @@ impl Workspace {
         self.rebase_dialog = Some(RebaseDialog {
             base: range.base,
             branch: range.branch,
+            head: range.head,
             rows,
             selected: 0,
             dirty: range.dirty,
@@ -243,12 +246,12 @@ impl Workspace {
             self.rebase_dialog = Some(d);
             return cx.notify();
         }
-        let (base, autostash) = (d.base.clone(), d.dirty);
+        let (base, head, branch, autostash) = (d.base.clone(), d.head.clone(), d.branch.clone(), d.dirty);
         self.focus_editor(window, cx);
         self.save_all(cx);
         let started = self.git_op_with(
             "Rebase",
-            move |r| match r.rebase_interactive(base.as_deref(), &steps, autostash) {
+            move |r| match r.rebase_interactive(base.as_deref(), &head, branch.as_deref(), &steps, autostash) {
                 Ok(RebaseOutcome::Done(m)) | Ok(RebaseOutcome::Stopped(m)) => (Ok(m), ()),
                 Err(e) => (Err(e), ()),
             },

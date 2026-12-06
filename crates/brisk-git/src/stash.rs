@@ -51,16 +51,23 @@ impl Repo {
         Ok(out)
     }
 
-    /// Unstash: apply (`pop` also drops it when it applied cleanly).
-    pub fn stash_apply(&self, name: &str, pop: bool) -> Result<String> {
-        self.git(&["stash", if pop { "pop" } else { "apply" }, name])
+    /// Unstash the stash whose commit is `hash`: apply (`pop` also drops it when it applied
+    /// cleanly). Looked up right before, as in [`Repo::stash_drop`].
+    pub fn stash_apply(&self, hash: &str, pop: bool) -> Result<String> {
+        let e = self.stash_by_hash(hash)?;
+        self.git(&["stash", if pop { "pop" } else { "apply" }, &e.name])
     }
 
     /// Drop the stash whose commit is `hash`. `git stash drop` takes only `stash@{N}`, so the
     /// index is looked up right before dropping.
     pub fn stash_drop(&self, hash: &str) -> Result<String> {
-        let e = self.stash_list()?.into_iter().find(|e| e.hash == hash).ok_or_else(|| GitError("The stash no longer exists".into()))?;
+        let e = self.stash_by_hash(hash)?;
         self.git(&["stash", "drop", &e.name])
+    }
+
+    /// `stash@{N}` shifts when stashes are made or dropped; the stash commit does not.
+    fn stash_by_hash(&self, hash: &str) -> Result<StashEntry> {
+        self.stash_list()?.into_iter().find(|e| e.hash == hash).ok_or_else(|| GitError("The stash no longer exists".into()))
     }
 
     /// Files a stash changes (relative to the commit it was made on).

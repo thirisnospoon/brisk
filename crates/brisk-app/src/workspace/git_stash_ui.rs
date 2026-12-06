@@ -145,19 +145,25 @@ impl Workspace {
     }
 
     fn selected_stash(&self, cx: &mut gpui::App) -> Option<String> {
+        self.selected_stash_entry(cx).map(|e| e.name)
+    }
+
+    fn selected_stash_entry(&self, cx: &mut gpui::App) -> Option<StashEntry> {
         match &*self.stash_dialog(cx)? {
-            StashDialog::List { entries, selected, .. } => entries.get(*selected).map(|e| e.name.clone()),
+            StashDialog::List { entries, selected, .. } => entries.get(*selected).cloned(),
             _ => None,
         }
     }
 
     /// Apply / Pop: the dialog closes; a conflict opens the Conflicts dialog through refresh_git.
     pub(super) fn stash_apply(&mut self, pop: bool, cx: &mut Context<Self>) {
-        let Some(name) = self.selected_stash(cx) else { return };
+        // By its commit: `stash@{N}` may have shifted since the list was read.
+        let Some(e) = self.selected_stash_entry(cx) else { return };
         self.save_all(cx);
         self.set_stash_dialog(None, cx);
         let title = if pop { "Pop Stash" } else { "Apply Stash" };
-        self.git_op(title, move |r| r.stash_apply(&name, pop).map(|_| format!("{name} {}", if pop { "popped" } else { "applied" })), |_, _| {}, cx);
+        let name = e.name;
+        self.git_op(title, move |r| r.stash_apply(&e.hash, pop).map(|_| format!("{name} {}", if pop { "popped" } else { "applied" })), |_, _| {}, cx);
     }
 
     /// Drop asks first (it cannot be undone), like Rollback.

@@ -6,7 +6,7 @@ impl Repo {
     /// Merge `name` into the current branch (a merge commit, or a fast-forward). Conflicts stop
     /// it with an error; the Conflicts dialog takes over.
     pub fn merge_into_current(&self, name: &str) -> Result<String> {
-        let out = self.git(&["merge", "--no-edit", name])?;
+        let out = self.git(&["merge", "--no-edit", "--end-of-options", name])?;
         Ok(if out.contains("Already up to date") {
             "Already up to date".to_string()
         } else if out.contains("Fast-forward") {
@@ -18,7 +18,7 @@ impl Repo {
 
     /// Whether every commit of `name` is in HEAD (`git branch -d` would succeed).
     pub fn is_merged(&self, name: &str) -> bool {
-        self.git(&["merge-base", "--is-ancestor", name, "HEAD"]).is_ok()
+        self.git(&["merge-base", "--is-ancestor", "--end-of-options", name, "HEAD"]).is_ok()
     }
 
     /// `git rev-list --count <range>` (0 on errors).
@@ -32,6 +32,6 @@ impl Repo {
         if current.trim() == name {
             return Err(GitError(format!("{name} is the current branch: check out another one first")));
         }
-        self.git(&["branch", if force { "-D" } else { "-d" }, name]).map(|_| ())
+        self.git(&["branch", if force { "-D" } else { "-d" }, "--end-of-options", name]).map(|_| ())
     }
 }
