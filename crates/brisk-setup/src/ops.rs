@@ -51,9 +51,11 @@ pub fn modify(dir: &Path, version: &str, options: &Options, report: Report) -> R
 /// settings, consoles and saved passwords too.
 pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), String> {
     report(0.1, "Removing the Windows integration");
-    install::unregister()?;
+    // A shortcut or PATH that could not be removed does not stop the uninstall: the Apps &
+    // features entry is gone by now, so stopping here would leave an install nothing lists.
+    let integration = install::unregister().err();
     report(0.35, "Deleting files");
-    let left = remove_dir(dir);
+    let (left, at_restart) = remove_dir(dir);
     if settings {
         report(0.85, "Deleting settings");
         let cfg = brisk_platform::dirs::config_dir();
@@ -63,16 +65,25 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
         }
     }
     report(1.0, "Done");
-    if left > 0 {
-        return Err(format!("{left} file(s) were in use; Windows removes them at the next restart"));
+    let mut problems: Vec<String> = integration.into_iter().collect();
+    if left > 0 && at_restart {
+        problems.push(format!("{left} file(s) were in use; Windows removes them at the next restart"));
+    } else if left > 0 {
+        problems.push(format!("{left} file(s) were in use and could not be deleted: close Brisk, then delete {}", dir.display()));
     }
-    Ok(())
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
-/// Deletes `dir`; what cannot go now goes at the next restart. Returns how many were left.
-fn remove_dir(dir: &Path) -> usize {
+/// Deletes `dir`; what cannot go now goes at the next restart, if Windows agrees to that.
+/// Returns how many files were left, and whether all of what was left is set to go at the
+/// next restart.
+fn remove_dir(dir: &Path) -> (usize, bool) {
     if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-        return 0;
+        return (0, true);
     }
     let mut files = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
@@ -88,20 +99,20 @@ fn remove_dir(dir: &Path) -> usize {
         }
         i += 1;
     }
-    let mut left = 0;
+    let (mut left, mut at_restart) = (0, true);
     for f in files {
         if std::fs::remove_file(&f).is_err() {
-            install::delete_on_reboot(&f);
+            at_restart &= install::delete_on_reboot(&f);
             left += 1;
         }
     }
     // Deepest first.
     for d in dirs.iter().rev() {
         if std::fs::remove_dir(d).is_err() {
-            install::delete_on_reboot(d);
+            at_restart &= install::delete_on_reboot(d);
         }
     }
-    left
+    (left, at_restart)
 }
 
 /// An uninstaller running from the folder it deletes copies itself to the temp folder and
