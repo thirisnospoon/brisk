@@ -390,6 +390,8 @@ pub struct DebugModel {
     /// lines in view are built, with their link checks). See `console_changed`.
     console_out: ListState,
     console_dropped: usize,
+    /// The last output chunk ended in `\r`: a carriage return, unless `\n` comes next.
+    console_cr: bool,
     console_dirty: bool,
     console_follow: bool,
     /// Variables / Watches: a uniform_list (an expanded dict or DataFrame has thousands of
@@ -460,6 +462,7 @@ impl DebugModel {
             focus: cx.focus_handle(),
             console_out: ListState::new(0, ListAlignment::Bottom, px(300.)),
             console_dropped: 0,
+            console_cr: false,
             console_dirty: false,
             console_follow: false,
             vars_scroll: UniformListScrollHandle::new(),
@@ -503,28 +506,7 @@ impl DebugModel {
     }
 
     fn print(&mut self, text: &str, kind: Line) {
-        // Output arrives in chunks: continue the last line until a newline.
-        let mut parts = text.split('\n').peekable();
-        if let Some(first) = parts.next() {
-            match self.console.last_mut() {
-                Some((last, k)) if *k == kind && !last.ends_with('\n') && matches!(kind, Line::Out | Line::Err) => last.push_str(first),
-                _ => self.console.push((first.to_string(), kind)),
-            }
-        }
-        for p in parts {
-            if let Some((last, _)) = self.console.last_mut() {
-                last.push('\n');
-            }
-            self.console.push((p.to_string(), kind));
-        }
-        if self.console.last().is_some_and(|(l, _)| l.is_empty()) {
-            self.console.pop();
-            if let Some((last, _)) = self.console.last_mut() {
-                if !last.ends_with('\n') {
-                    last.push('\n');
-                }
-            }
-        }
+        append_output(&mut self.console, &mut self.console_cr, text, kind);
         if self.console.len() > 5000 {
             self.console.drain(..1000);
             self.console_dropped += 1000;
@@ -612,6 +594,35 @@ fn store_path() -> PathBuf {
     brisk_db::config_dir().join("breakpoints.json")
 }
 
+/// Sets (`None`: removes) one project's entry of a JSON file in the settings folder that
+/// holds an entry per project (breakpoints, exception breakpoints, watches). The file is
+/// replaced whole, never left half written. One that does not parse is kept as `.json.bak`
+/// before it is replaced, and one that cannot be read is not replaced: either way the other
+/// projects' entries are not lost.
+pub(super) fn store_project_entry(path: &Path, key: String, value: Option<Value>) {
+    let mut all = match std::fs::read_to_string(path) {
+        Ok(s) => match serde_json::from_str::<Value>(&s) {
+            Ok(Value::Object(m)) => m,
+            _ => {
+                let _ = std::fs::copy(path, path.with_extension("json.bak"));
+                serde_json::Map::new()
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(_) => return,
+    };
+    match value {
+        Some(v) => all.insert(key, v),
+        None => all.remove(&key),
+    };
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(s) = serde_json::to_string_pretty(&Value::Object(all)) {
+        let _ = brisk_platform::fs::write_atomic(path, s.as_bytes());
+    }
+}
+
 fn load(root: &Path) -> Vec<StoredBp> {
     let Ok(s) = std::fs::read_to_string(store_path()) else { return Vec::new() };
     let Ok(v) = serde_json::from_str::<Value>(&s) else { return Vec::new() };
@@ -664,21 +675,12 @@ fn load_exc_classes(root: &Path) -> Vec<ExcClass> {
 }
 
 fn save_exc(root: &Path, raised: bool, uncaught: bool, classes: &[ExcClass]) {
-    let path = exc_path();
-    let mut all: serde_json::Map<String, Value> =
-        std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let classes: Vec<Value> = classes
         .iter()
         .filter(|c| !c.name.trim().is_empty())
         .map(|c| json!({"name": c.name.trim(), "raised": c.raised, "uncaught": c.uncaught, "enabled": c.enabled}))
         .collect();
-    all.insert(root.to_string_lossy().to_lowercase(), json!({"raised": raised, "uncaught": uncaught, "classes": classes}));
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    if let Ok(s) = serde_json::to_string_pretty(&Value::Object(all)) {
-        let _ = std::fs::write(path, s);
-    }
+    store_project_entry(&exc_path(), root.to_string_lossy().to_lowercase(), Some(json!({"raised": raised, "uncaught": uncaught, "classes": classes})));
 }
 
 /// The completion list under the console's input line.
@@ -719,21 +721,7 @@ fn load_watches(root: &Path) -> Vec<String> {
 }
 
 fn save_watches(root: &Path, list: &[String]) {
-    let path = watches_path();
-    let mut all: serde_json::Map<String, Value> =
-        std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    let key = root.to_string_lossy().to_lowercase();
-    if list.is_empty() {
-        all.remove(&key);
-    } else {
-        all.insert(key, json!(list));
-    }
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    if let Ok(s) = serde_json::to_string_pretty(&Value::Object(all)) {
-        let _ = std::fs::write(path, s);
-    }
+    store_project_entry(&watches_path(), root.to_string_lossy().to_lowercase(), (!list.is_empty()).then(|| json!(list)));
 }
 
 /// `python [opts] (-m module | script) args` → what debugpy launches.
@@ -763,10 +751,92 @@ pub(super) fn launch_for(cmd: &brisk_run::Command) -> Launch {
     l
 }
 
+/// Adds program output to the console lines. Output arrives in chunks: the last line goes
+/// on until a newline. A carriage return (`\r` without `\n`) starts the current line over,
+/// as a terminal does for a progress bar (tqdm), instead of making it ever longer.
+fn append_output(console: &mut Vec<(String, Line)>, cr: &mut bool, text: &str, kind: Line) {
+    let mut text = text.replace("\r\n", "\n");
+    if std::mem::take(cr) && !text.starts_with('\n') {
+        text.insert(0, '\r');
+    }
+    if text.ends_with('\r') {
+        text.pop();
+        *cr = true;
+    }
+    // What shows of a line is the text after its last carriage return.
+    let shown = |part: &str| part.rsplit_once('\r').map_or((part.to_string(), false), |(_, t)| (t.to_string(), true));
+    let mut parts = text.split('\n');
+    if let Some(first) = parts.next() {
+        let (first, restart) = shown(first);
+        match console.last_mut() {
+            Some((last, k)) if *k == kind && !last.ends_with('\n') && matches!(kind, Line::Out | Line::Err) => {
+                if restart {
+                    last.clear();
+                }
+                last.push_str(&first);
+            }
+            _ => console.push((first, kind)),
+        }
+    }
+    for p in parts {
+        if let Some((last, _)) = console.last_mut() {
+            last.push('\n');
+        }
+        console.push((shown(p).0, kind));
+    }
+    if console.last().is_some_and(|(l, _)| l.is_empty()) {
+        console.pop();
+        if let Some((last, _)) = console.last_mut() {
+            if !last.ends_with('\n') {
+                last.push('\n');
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    fn output(chunks: &[&str]) -> Vec<String> {
+        let (mut console, mut cr) = (Vec::new(), false);
+        for c in chunks {
+            append_output(&mut console, &mut cr, c, Line::Err);
+        }
+        console.into_iter().map(|(l, _)| l).collect()
+    }
+
+    #[test]
+    fn project_entries_survive_a_damaged_store() {
+        let dir = std::env::temp_dir().join(format!("brisk-bp-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("breakpoints.json");
+        store_project_entry(&path, "c:/a".into(), Some(json!([1])));
+        store_project_entry(&path, "c:/b".into(), Some(json!([2])));
+        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(read(), json!({"c:/a": [1], "c:/b": [2]}));
+        store_project_entry(&path, "c:/a".into(), None);
+        assert_eq!(read(), json!({"c:/b": [2]}));
+        // A damaged file is kept aside before it is replaced.
+        std::fs::write(&path, "{\"c:/b\": [2], \"c:/c\"").unwrap();
+        store_project_entry(&path, "c:/a".into(), Some(json!([3])));
+        assert_eq!(read(), json!({"c:/a": [3]}));
+        assert!(std::fs::read_to_string(dir.join("breakpoints.json.bak")).unwrap().contains("c:/c"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn carriage_return_starts_the_line_over() {
+        // tqdm: each update rewrites the bar; the last one ends the line.
+        assert_eq!(output(&["\r 10%|#", "\r 50%|#####", "\r100%|##########\n", "done\n"]), ["100%|##########\n", "done\n"]);
+        assert_eq!(output(&["a 1\rb 2\rc 3\nnext"]), ["c 3\n", "next"]);
+        // CRLF is a plain newline, also when split across chunks.
+        assert_eq!(output(&["one\r\ntwo\r", "\nthree\r\n"]), ["one\n", "two\n", "three\n"]);
+        // A chunk that ends in \r, then more text: that text replaces the line.
+        assert_eq!(output(&["50%\r", "60%"]), ["60%"]);
+        assert_eq!(output(&["plain ", "chunks\n"]), ["plain chunks\n"]);
+    }
 
     #[test]
     fn console_completion_filter() {
