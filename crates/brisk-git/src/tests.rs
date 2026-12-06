@@ -136,10 +136,10 @@ fn stash_roundtrip() {
     assert_eq!(paths, vec!["a.py", "new.py"]);
     let a = changed.iter().find(|c| c.path == "a.py").unwrap();
     assert_eq!(repo.stash_file_versions("stash@{0}", a), ("x = 1\n".to_string(), "x = 2\n".to_string()));
-    repo.stash_apply("stash@{0}", false).unwrap();
+    let hash = list[0].hash.clone();
+    repo.stash_apply(&hash, false).unwrap();
     assert_eq!(fs::read_to_string(d.join("a.py")).unwrap(), "x = 2\n");
     assert_eq!(repo.stash_list().unwrap().len(), 1, "apply keeps the stash");
-    let hash = repo.stash_list().unwrap()[0].hash.clone();
     // A newer stash shifts the old one to stash@{1}: the drop still hits it, by hash.
     fs::write(d.join("a.py"), "x = 3\n").unwrap();
     repo.stash_push("newer", false).unwrap();
@@ -148,6 +148,17 @@ fn stash_roundtrip() {
     assert_eq!(left.len(), 1);
     assert!(left[0].message.contains("newer"), "{}", left[0].message);
     assert!(repo.stash_drop(&hash).is_err(), "already dropped");
+    assert!(repo.stash_apply(&hash, true).is_err(), "already dropped");
+
+    // Pop of a stash read before a newer one was made: that stash, not the newer one.
+    let newer = left[0].hash.clone();
+    fs::write(d.join("a.py"), "x = 4\n").unwrap();
+    repo.stash_push("newest", false).unwrap();
+    repo.stash_apply(&newer, true).unwrap();
+    assert_eq!(fs::read_to_string(d.join("a.py")).unwrap(), "x = 3\n");
+    let left = repo.stash_list().unwrap();
+    assert_eq!(left.len(), 1);
+    assert!(left[0].message.contains("newest"), "{}", left[0].message);
     let _ = fs::remove_dir_all(&d);
 }
 
