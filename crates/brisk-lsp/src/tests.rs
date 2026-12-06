@@ -40,6 +40,40 @@ fn parsing() {
     assert_eq!((d[0].severity, d[0].start, d[0].title()), (Severity::Error, Pos { line: 2, col: 9 }, "bad (invalid-assignment)".to_string()));
 }
 
+/// One message that is not JSON does not end the connection: what comes after it is still read.
+#[test]
+fn bad_message_is_skipped() {
+    let dir = std::env::temp_dir().join(format!("brisk-lsp-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("server-output.bin");
+    let good =
+        serde_json::to_vec(&json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": "file:///a.py", "diagnostics": []}}))
+            .unwrap();
+    let mut out = b"Content-Length: 5\r\n\r\n{oops".to_vec();
+    out.extend_from_slice(format!("Content-Length: {}\r\n\r\n", good.len()).as_bytes());
+    out.extend_from_slice(&good);
+    std::fs::write(&file, &out).unwrap();
+    // A "server" that writes the file to its stdout and exits.
+    let file_arg = file.to_string_lossy().into_owned();
+    let client = if cfg!(windows) {
+        Client::start(Path::new("cmd"), &["/c", "type", &file_arg], &dir, &[])
+    } else {
+        Client::start(Path::new("cat"), &[&file_arg], &dir, &[])
+    }
+    .unwrap();
+    let mut rx = client.pushed("file:///a.py", 0);
+    let start = std::time::Instant::now();
+    let got = loop {
+        match rx.try_recv() {
+            Ok(Some(v)) => break Some(v),
+            Ok(None) if start.elapsed() < std::time::Duration::from_secs(10) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => break None,
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(got.map(|v| v["uri"].clone()), Some(json!("file:///a.py")), "the message after the bad one was not read");
+}
+
 /// The real ty server: set BRISK_TEST_TY to ty.exe, or have ty on PATH.
 #[test]
 fn real_ty() {

@@ -4,11 +4,12 @@
 //! (characters), the editor's own unit; UTF-16 servers are converted (see `encoding`).
 
 use brisk_lint::{Diagnostic, Edit, Pos, Severity};
+use brisk_platform::jsonrpc::{read_msg, write_msg};
 use futures::channel::oneshot;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
-use std::io::{BufRead, BufReader, Write};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -42,35 +43,6 @@ pub struct Client {
     /// When we last sent the server something (see [`manager`]'s idle shutdown).
     last_sent: Mutex<std::time::Instant>,
     pid: u32,
-}
-
-fn write_msg(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
-    let body = serde_json::to_vec(v)?;
-    write!(w, "Content-Length: {}\r\n\r\n", body.len())?;
-    w.write_all(&body)?;
-    w.flush()
-}
-
-fn read_msg(r: &mut impl BufRead) -> Option<Value> {
-    let mut len = None;
-    loop {
-        let mut line = String::new();
-        if r.read_line(&mut line).ok()? == 0 {
-            return None;
-        }
-        let line = line.trim();
-        if line.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                len = v.trim().parse::<usize>().ok();
-            }
-        }
-    }
-    let mut body = vec![0u8; len?];
-    r.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
 }
 
 impl Client {

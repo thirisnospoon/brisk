@@ -10,6 +10,12 @@ const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
 
+/// The largest message accepted, all its frames together (DevTools sends whole scripts and
+/// source maps, so tens of MB happen).
+const MAX_MESSAGE: usize = 256 << 20;
+/// The longest handshake line accepted.
+const MAX_LINE: u64 = 64 << 10;
+
 /// `ws://host:port/path` → ("host:port", "/path").
 pub fn split_url(url: &str) -> Option<(&str, &str)> {
     let rest = url.strip_prefix("ws://")?;
@@ -83,6 +89,11 @@ pub fn read_frame(r: &mut impl Read) -> Option<(bool, u8, Vec<u8>)> {
     if masked {
         r.read_exact(&mut mask).ok()?;
     }
+    // A bigger frame is a broken or hostile peer: the connection ends rather than the IDE
+    // trying to allocate it.
+    if len > MAX_MESSAGE as u64 {
+        return None;
+    }
     let mut payload = vec![0u8; usize::try_from(len).ok()?];
     r.read_exact(&mut payload).ok()?;
     if masked {
@@ -129,6 +140,9 @@ impl Receiver {
                 CLOSE => return None,
                 PONG => {}
                 _ => {
+                    if msg.len() + payload.len() > MAX_MESSAGE {
+                        return None;
+                    }
                     msg.extend_from_slice(&payload);
                     if fin {
                         return Some(String::from_utf8_lossy(&msg).into_owned());
@@ -152,13 +166,17 @@ pub fn connect(url: &str) -> std::io::Result<(Sender, Receiver)> {
     )?;
     let mut r = BufReader::new(stream.try_clone()?);
     let mut status = String::new();
-    r.read_line(&mut status)?;
+    (&mut r).take(MAX_LINE).read_line(&mut status)?;
     if !status.split_whitespace().nth(1).is_some_and(|c| c == "101") {
         return Err(std::io::Error::other(format!("the browser refused the connection: {}", status.trim())));
     }
     loop {
         let mut line = String::new();
-        if r.read_line(&mut line)? == 0 || line.trim().is_empty() {
+        let n = (&mut r).take(MAX_LINE + 1).read_line(&mut line)?;
+        if n as u64 > MAX_LINE {
+            return Err(std::io::Error::other("the browser sent a handshake header that is too long"));
+        }
+        if n == 0 || line.trim().is_empty() {
             break;
         }
     }
@@ -188,5 +206,15 @@ mod tests {
         let server = [0x81u8, 2, b'o', b'k'];
         assert_eq!(read_frame(&mut &server[..]), Some((true, TEXT, b"ok".to_vec())));
         assert_eq!(read_frame(&mut &server[..1]), None);
+    }
+
+    #[test]
+    fn huge_frame_ends_the_connection() {
+        for len in [u64::MAX, MAX_MESSAGE as u64 + 1] {
+            let mut f = vec![0x81u8, 127];
+            f.extend_from_slice(&len.to_be_bytes());
+            f.extend_from_slice(b"ok");
+            assert_eq!(read_frame(&mut &f[..]), None);
+        }
     }
 }
