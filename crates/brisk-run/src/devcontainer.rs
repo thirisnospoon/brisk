@@ -273,6 +273,15 @@ pub fn project_name(root: &Path) -> String {
     }
 }
 
+/// [`project_name`] and a short hash of the whole path, for what Brisk itself names per
+/// project (a dev container and its images): `C:\a\backend` and `C:\b\backend` must not
+/// share a container, or bringing up one removes the other's.
+pub fn unique_name(root: &Path) -> String {
+    let path = root.to_string_lossy();
+    let key = if cfg!(windows) { path.to_lowercase().replace('/', "\\") } else { path.into_owned() };
+    format!("{}-{:06x}", project_name(root), fnv(key.trim_end_matches(['\\', '/']).as_bytes()) & 0xff_ffff)
+}
+
 /// A brought-up container: its name, and the project folder inside it when the project is
 /// mounted there (a dev container's `workspaceFolder`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -478,7 +487,8 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         return Ok(Up { container, workspace, ports: Vec::new() });
     }
 
-    let container = format!("brisk-dev-{name}");
+    let unique = unique_name(root);
+    let container = format!("brisk-dev-{unique}");
     let workspace = str_of("workspaceFolder")
         .unwrap_or_else(|| format!("/workspaces/{}", root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name.clone())));
     // A changed devcontainer.json makes a new container; an unchanged one is started again.
@@ -514,7 +524,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("{file}: build has no dockerfile"))?;
             let context = build.get("context").and_then(Value::as_str).unwrap_or(".");
-            let tag = format!("brisk-dev-{name}:latest");
+            let tag = format!("brisk-dev-{unique}:latest");
             progress("Building the image…");
             let mut a = vec!["build".to_string(), "-t".into(), tag.clone(), "-f".into(), place.path(&rel(dockerfile))];
             if let Some(Value::Object(args)) = build.get("args") {
@@ -531,7 +541,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         }
         (None, None) => return Err(format!("{file} has neither image, build nor dockerComposeFile")),
     };
-    let image = features::build(place, &spec, &text, folder, &image, &name, rebuild, progress)?;
+    let image = features::build(place, &spec, &text, folder, &image, &unique, rebuild, progress)?;
 
     progress("Starting the dev container…");
     let mut a = vec![
@@ -653,6 +663,17 @@ mod tests {
         assert_eq!(v["name"], "app // not a comment");
         assert_eq!(v["forwardPorts"][0], 8000);
         assert!(parse_jsonc("{ \"a\": 1, // trailing\n }").is_some());
+    }
+
+    #[test]
+    fn same_folder_name_in_two_places_gets_two_names() {
+        let (a, b) = (Path::new("/a/backend"), Path::new("/b/backend"));
+        assert_ne!(unique_name(a), unique_name(b));
+        assert!(unique_name(a).starts_with("backend-"));
+        assert_eq!(unique_name(a), unique_name(Path::new("/a/backend/")));
+        if cfg!(windows) {
+            assert_eq!(unique_name(Path::new(r"C:\Work\Backend")), unique_name(Path::new("c:/work/backend")));
+        }
     }
 
     #[test]
@@ -858,7 +879,7 @@ mod tests {
         let t = targets(&root).remove(0);
         let res = up(&root, &t, Some(&via), false, &|m| eprintln!("{m}"));
         let n = root.file_name().unwrap().to_string_lossy().to_string();
-        let c = format!("brisk-dev-{}", project_name(&root));
+        let c = format!("brisk-dev-{}", unique_name(&root));
         let got = res.as_ref().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "git --version", None));
         let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{n}"), None);
         let _ = std::fs::remove_dir_all(&root);
