@@ -96,28 +96,54 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     Ok(Release { version, title, notes: s("body").replace("\r\n", "\n"), date, page: s("html_url"), asset })
 }
 
-/// The numeric parts of a version (`v0.10.2-beta` → `[0, 10, 2]`) and whether it is a
-/// pre-release (has a `-` part).
-fn parts(v: &str) -> (Vec<u64>, bool) {
+/// The numeric parts of a version (`v0.10.2-beta.2` → `[0, 10, 2]`) and its pre-release
+/// identifiers (`["beta", "2"]`; `None` for a release). Build metadata (`+…`) is dropped.
+fn parts(v: &str) -> (Vec<u64>, Option<Vec<&str>>) {
     let v = v.trim().trim_start_matches(['v', 'V']);
+    let v = v.split_once('+').map_or(v, |(v, _)| v);
     let (core, pre) = match v.split_once('-') {
-        Some((c, _)) => (c, true),
-        None => (v, false),
+        Some((c, p)) => (c, Some(p.split('.').collect())),
+        None => (v, None),
     };
     (core.split('.').map(|p| p.trim().parse().unwrap_or(0)).collect(), pre)
 }
 
-/// Whether `candidate` is a later version than `current`. `0.5.0-beta` is earlier than
-/// `0.5.0` and later than `0.4.9`.
+/// SemVer's order of pre-release identifiers: numbers by value and below words, words by
+/// ASCII, and a longer list after its own prefix (`alpha` < `alpha.1` < `beta` < `beta.2` <
+/// `beta.11` < `rc.1`).
+fn pre_cmp(a: &[&str], b: &[&str]) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    for (x, y) in a.iter().zip(b) {
+        let o = match (x.parse::<u64>(), y.parse::<u64>()) {
+            (Ok(x), Ok(y)) => x.cmp(&y),
+            (Ok(_), Err(_)) => Ordering::Less,
+            (Err(_), Ok(_)) => Ordering::Greater,
+            (Err(_), Err(_)) => x.cmp(y),
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+/// Whether `candidate` is a later version than `current`, in SemVer's order: `0.5.0-beta` is
+/// earlier than `0.5.0` and later than `0.4.9`, and `0.5.0-beta.2` is later than
+/// `0.5.0-beta.1`.
 pub fn is_newer(candidate: &str, current: &str) -> bool {
+    use std::cmp::Ordering;
     let (mut a, a_pre) = parts(candidate);
     let (mut b, b_pre) = parts(current);
     let n = a.len().max(b.len());
     a.resize(n, 0);
     b.resize(n, 0);
     match a.cmp(&b) {
-        std::cmp::Ordering::Equal => b_pre && !a_pre,
-        o => o == std::cmp::Ordering::Greater,
+        Ordering::Equal => match (a_pre, b_pre) {
+            (None, Some(_)) => true,
+            (Some(a), Some(b)) => pre_cmp(&a, &b) == Ordering::Greater,
+            _ => false,
+        },
+        o => o == Ordering::Greater,
     }
 }
 
@@ -401,10 +427,32 @@ fn swap(new_root: &Path, dir: &Path) -> Result<usize, String> {
     Ok(new_files.len())
 }
 
+/// How long a staging folder counts as an install in progress. Unpacking and moving the files
+/// in take seconds.
+const STAGING_IN_USE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Whether the folder `p` was made or changed less than `window` ago. Its own times only:
+/// `tar` gives the unpacked files the archive's times.
+fn made_within(p: &Path, window: std::time::Duration) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let newest = [m.modified().ok(), m.created().ok()].into_iter().flatten().max();
+    newest.is_some_and(|t| t.elapsed().map_or(true, |age| age < window))
+}
+
 /// Removes the files a previous update retired, and the folders that held only them. Files
-/// of an exe that still runs stay until a later start.
+/// of an exe that still runs stay until a later start. A staging folder of an install in
+/// progress (made in the last ten minutes) stays.
 pub fn clean_old(dir: &Path) {
-    let _ = std::fs::remove_dir_all(dir.join(".brisk-update"));
+    clean_old_with(dir, STAGING_IN_USE)
+}
+
+fn clean_old_with(dir: &Path, in_use: std::time::Duration) {
+    // Another Brisk window may be installing an update from it right now (unpacking, then
+    // moving its files in): a staging folder made in the last minutes is left for later.
+    let staging = dir.join(".brisk-update");
+    if !made_within(&staging, in_use) {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
     for rel in files(dir) {
         if rel.starts_with("data") || !rel.to_string_lossy().ends_with(OLD_SUFFIX) {
             continue;
@@ -475,7 +523,7 @@ impl State {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default())
+        brisk_platform::fs::write_atomic(path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes())
     }
 
     /// Whether the automatic check should run at `now` (seconds since 1970).
@@ -522,6 +570,14 @@ mod tests {
         assert!(!is_newer("0.5.0-beta", "0.5.0"));
         assert!(is_newer("0.5.0-beta", "0.4.9"));
         assert!(!is_newer("0.4.0.0", "0.4"));
+        // Pre-releases in SemVer's order.
+        let order = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
+        for w in order.windows(2) {
+            assert!(is_newer(w[1], w[0]), "{} after {}", w[1], w[0]);
+            assert!(!is_newer(w[0], w[1]), "{} before {}", w[0], w[1]);
+        }
+        assert!(!is_newer("0.5.0-beta.1", "0.5.0-beta.1"));
+        assert!(!is_newer("0.5.0+build.7", "0.5.0"));
     }
 
     #[test]
@@ -630,6 +686,19 @@ mod tests {
         );
         assert!(!dir.join("lib/debugpy-1.0.dist-info").exists(), "an emptied folder goes too");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Another window's install in progress keeps its staging folder; an old one goes.
+    #[test]
+    fn clean_old_leaves_a_fresh_staging_folder() {
+        let dir = temp("staging");
+        write(&dir.join(".brisk-update/Brisk-0.9.0-windows-x64/brisk.exe"), "unpacking");
+        clean_old(&dir);
+        assert!(dir.join(".brisk-update/Brisk-0.9.0-windows-x64/brisk.exe").is_file());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        clean_old_with(&dir, std::time::Duration::from_millis(10));
+        assert!(!dir.join(".brisk-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
