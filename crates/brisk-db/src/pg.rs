@@ -35,10 +35,24 @@ pub struct Pg {
     tls: MakeTlsConnector,
 }
 
-fn tls() -> Result<MakeTlsConnector, String> {
-    // libpq "require"/"prefer" semantics: encrypt, but don't verify the certificate.
-    let c = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).danger_accept_invalid_hostnames(true).build().map_err(|e| e.to_string())?;
+fn tls(ssl: Ssl) -> Result<MakeTlsConnector, String> {
+    // libpq semantics: "prefer" and "require" encrypt without checking the certificate;
+    // "verify-ca" checks it against the trusted roots, "verify-full" also the host name.
+    let c = native_tls::TlsConnector::builder()
+        .danger_accept_invalid_certs(!ssl.verify_cert())
+        .danger_accept_invalid_hostnames(!ssl.verify_host())
+        .build()
+        .map_err(|e| e.to_string())?;
     Ok(MakeTlsConnector::new(c))
+}
+
+fn ssl_mode(ssl: Ssl) -> postgres::config::SslMode {
+    match ssl {
+        Ssl::Disable => postgres::config::SslMode::Disable,
+        Ssl::Prefer => postgres::config::SslMode::Prefer,
+        // The verifying modes insist on TLS; the connector does the checks.
+        Ssl::Require | Ssl::VerifyCa | Ssl::VerifyFull => postgres::config::SslMode::Require,
+    }
 }
 
 pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
@@ -54,12 +68,8 @@ pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
     if !ds.database.is_empty() {
         cfg.dbname(&ds.database);
     }
-    cfg.ssl_mode(match ds.ssl {
-        Ssl::Disable => postgres::config::SslMode::Disable,
-        Ssl::Prefer => postgres::config::SslMode::Prefer,
-        Ssl::Require => postgres::config::SslMode::Require,
-    });
-    let tls = tls()?;
+    cfg.ssl_mode(ssl_mode(ds.ssl));
+    let tls = tls(ds.ssl)?;
     let client = cfg.connect(tls.clone()).map_err(fmt_err)?;
     Ok(Pg { client, tls })
 }
@@ -203,6 +213,19 @@ mod t {
         assert!(w("select \"update\", locked_at, share from t /* delete */"));
         assert!(w("select * from t where note = E'it\\'s insert'"));
         assert!(w("select * from t where path = 'C:\\' and kind = 'locked'"));
+    }
+
+    /// The verifying modes insist on TLS (a server without it is an error, not a plain
+    /// connection).
+    #[test]
+    fn verifying_modes_require_tls() {
+        use crate::Ssl;
+        use postgres::config::SslMode;
+        assert_eq!(super::ssl_mode(Ssl::Prefer), SslMode::Prefer);
+        for s in [Ssl::Require, Ssl::VerifyCa, Ssl::VerifyFull] {
+            assert_eq!(super::ssl_mode(s), SslMode::Require, "{s:?}");
+        }
+        assert!(super::tls(Ssl::VerifyFull).is_ok());
     }
 
     #[test]

@@ -21,16 +21,25 @@ pub fn load(root: &Path) -> (Vec<DataSource>, bool) {
     let path = root.join(CONFIG_FILE);
     if let Ok(s) = std::fs::read_to_string(&path) {
         match serde_json::from_str::<File>(&s) {
-            Ok(f) => return (f.data_sources, false),
+            Ok(f) => return (with_safe_ids(f.data_sources), false),
             // Broken by a hand edit: keep it before the next save replaces the data sources.
             Err(_) => {
                 let _ = std::fs::copy(&path, path.with_extension("json.bak"));
             }
         }
     }
-    let imported = import_idea(root);
+    let imported = with_safe_ids(import_idea(root));
     let any = !imported.is_empty();
     (imported, any)
+}
+
+/// Ids name folders in the settings folder: one that could leave it (`..\..\x`) is
+/// replaced by a stable safe one ([`crate::safe_id`]).
+fn with_safe_ids(mut sources: Vec<DataSource>) -> Vec<DataSource> {
+    for ds in &mut sources {
+        ds.id = crate::safe_id(&ds.id);
+    }
+    sources
 }
 
 pub fn save(root: &Path, sources: &[DataSource]) -> std::io::Result<()> {

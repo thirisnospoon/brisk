@@ -55,6 +55,38 @@ fn urls() {
     assert!(DataSource::new(Driver::Mysql).apply_url("http://x").is_none());
 }
 
+/// `verify-ca` / `verify-full` (MySQL: `VERIFY_CA` / `VERIFY_IDENTITY`) keep verifying; they
+/// are not turned into `require`.
+#[test]
+fn verifying_ssl_modes_are_kept() {
+    for (q, want) in [
+        ("sslmode=verify-full", Ssl::VerifyFull),
+        ("sslmode=verify-ca", Ssl::VerifyCa),
+        ("ssl-mode=VERIFY_IDENTITY", Ssl::VerifyFull),
+        ("ssl-mode=VERIFY_CA", Ssl::VerifyCa),
+        ("sslmode=require", Ssl::Require),
+        ("sslmode=disable", Ssl::Disable),
+        ("sslmode=allow", Ssl::Prefer),
+    ] {
+        let mut ds = DataSource::new(Driver::Postgres);
+        ds.apply_url(&format!("postgresql://u@h/db?{q}")).unwrap();
+        assert_eq!(ds.ssl, want, "{q}");
+    }
+    assert!(Ssl::VerifyFull.verify_cert() && Ssl::VerifyFull.verify_host());
+    assert!(Ssl::VerifyCa.verify_cert() && !Ssl::VerifyCa.verify_host());
+    assert!(!Ssl::Require.verify_cert() && !Ssl::Prefer.verify_cert());
+    // Stored as libpq names; older files keep working.
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.ssl = Ssl::VerifyFull;
+    let json = serde_json::to_string(&ds).unwrap();
+    assert!(json.contains("\"ssl\":\"verify-full\""), "{json}");
+    let old: DataSource = serde_json::from_str(&json.replace("verify-full", "require")).unwrap();
+    assert_eq!(old.ssl, Ssl::Require);
+    for s in Ssl::ALL {
+        assert_eq!(s.next().prev(), s);
+    }
+}
+
 #[test]
 fn sqlite_end_to_end() {
     let dir = std::env::temp_dir().join(format!("brisk-db-{}", new_id()));
@@ -148,6 +180,50 @@ fn config_and_idea_import() {
     assert!(!imported);
     assert_eq!(again, list);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A data source id from a committed dataSources.json names a folder: one that would leave
+/// the settings folder is replaced, the same way on every load.
+#[test]
+fn unsafe_ids_are_replaced() {
+    let root = std::env::temp_dir().join(format!("brisk-db-ids-{}", new_id()));
+    std::fs::create_dir_all(root.join(".brisk")).unwrap();
+    let json = r#"{"dataSources": [
+        {"id": "..\\..\\..\\Startup", "name": "a", "driver": "postgres"},
+        {"id": "../x", "name": "b", "driver": "postgres"},
+        {"id": "ok-id_1", "name": "c", "driver": "postgres"}]}"#;
+    std::fs::write(root.join(CONFIG_FILE), json).unwrap();
+    let (list, _) = load_sources(&root);
+    assert!(list.iter().all(|d| valid_id(&d.id)), "{list:?}");
+    assert_eq!(list[2].id, "ok-id_1");
+    assert_ne!(list[0].id, list[1].id);
+    assert_eq!(load_sources(&root).0, list, "stable across loads");
+    for bad in ["", "..", "a/b", "a\\b", "C:x", "a b", "a.b"] {
+        assert!(!valid_id(bad), "{bad}");
+        assert!(valid_id(&safe_id(bad)));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The saved password belongs to the server it was saved for: changing the host, port,
+/// user or driver of a data source (as a commit to dataSources.json can) changes the key.
+#[test]
+fn secret_key_follows_the_server() {
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.host = "db.prod.internal".into();
+    let key = ds.secret_key();
+    assert!(key.contains(&ds.id));
+    let changed = |f: &dyn Fn(&mut DataSource)| {
+        let mut d = ds.clone();
+        f(&mut d);
+        d.secret_key()
+    };
+    assert_ne!(changed(&|d| d.host = "evil.example.com".into()), key);
+    assert_ne!(changed(&|d| d.port = 6543), key);
+    assert_ne!(changed(&|d| d.user = "admin".into()), key);
+    assert_ne!(changed(&|d| d.driver = Driver::Mysql), key);
+    assert_eq!(changed(&|d| d.name = "renamed".into()), key);
+    assert_eq!(changed(&|d| d.host = "DB.prod.internal".into()), key);
 }
 
 /// Live server tests: `BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres cargo test -p brisk-db -- --ignored`

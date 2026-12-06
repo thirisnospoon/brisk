@@ -222,9 +222,9 @@ impl DbModel {
                 let mut ds = found.source;
                 // The password goes to the OS secret store, never to dataSources.json.
                 if let Some(pw) = &found.password {
-                    if brisk_db::store_password(&ds.id, pw).is_err() {
+                    if brisk_db::store_password(&ds.secret_key(), pw).is_err() {
                         ds.save_password = false;
-                        session_passwords.insert(ds.id.clone(), pw.clone());
+                        session_passwords.insert(ds.secret_key(), pw.clone());
                     }
                 }
                 let file = found.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -366,11 +366,14 @@ impl DbModel {
         if ds.driver == Driver::Sqlite {
             return Some(String::new());
         }
-        if let Some(p) = self.session_passwords.get(&ds.id) {
+        // Keyed by the server too (see `DataSource::secret_key`): a data source whose host was
+        // changed in dataSources.json asks for its password again.
+        let key = ds.secret_key();
+        if let Some(p) = self.session_passwords.get(&key) {
             return Some(p.clone());
         }
         if ds.save_password {
-            return Some(brisk_db::load_password(&ds.id).unwrap_or_default());
+            return Some(brisk_db::load_password(&key).unwrap_or_default());
         }
         None
     }
@@ -753,7 +756,7 @@ impl DbModel {
         let Some((schema, table)) = live.schemas.get(si).and_then(|s| Some((s.name.clone(), s.tables.get(ti)?.name.clone()))) else { return };
         let conn = live.conn.clone();
         let ds = self.sources[di].clone();
-        let path = brisk_db::config_dir().join("ddl").join(&ds.id).join(format!("{}.sql", sanitize(&format!("{schema}.{table}"))));
+        let path = brisk_db::config_dir().join("ddl").join(brisk_db::safe_id(&ds.id)).join(format!("{}.sql", sanitize(&format!("{schema}.{table}"))));
         let task = cx.background_executor().spawn(async move {
             let ddl = {
                 let mut c = conn.lock().unwrap_or_else(|p| p.into_inner());
@@ -957,6 +960,8 @@ impl DbModel {
                     self.delete_armed = None;
                     self.disconnect(di, cx);
                     let ds = self.sources.remove(di);
+                    brisk_db::forget_password(&ds.secret_key());
+                    // Saved before passwords were keyed by the server too.
                     brisk_db::forget_password(&ds.id);
                     if let Err(e) = self.save() {
                         self.toast(e, true, cx);
@@ -1030,7 +1035,7 @@ impl DbModel {
                 d.ds.set_driver(next);
                 d.port = if d.ds.port == 0 { String::new() } else { d.ds.port.to_string() };
             }
-            Field::Ssl => d.ds.ssl = if back { d.ds.ssl.next().next() } else { d.ds.ssl.next() },
+            Field::Ssl => d.ds.ssl = if back { d.ds.ssl.prev() } else { d.ds.ssl.next() },
             Field::SavePassword => d.ds.save_password = !d.ds.save_password,
             _ => {}
         }
@@ -1083,18 +1088,25 @@ impl DbModel {
             d.ds.name = d.ds.display_name();
         }
         let id = d.ds.id.clone();
+        let key = d.ds.secret_key();
+        // The password saved for the server before this edit is not the new server's.
+        if let Some(old) = d.editing.and_then(|i| self.sources.get(i)).map(DataSource::secret_key).filter(|old| *old != key) {
+            brisk_db::forget_password(&old);
+            self.session_passwords.remove(&old);
+        }
+        brisk_db::forget_password(&id);
         // Password storage: "Forever" keeps it encrypted per user; "Never" only for this session.
         if d.ds.driver != Driver::Sqlite {
             if d.ds.save_password {
-                if d.password_dirty || d.editing.is_none() || brisk_db::load_password(&id).is_none() {
-                    if let Err(e) = brisk_db::store_password(&id, &d.password) {
+                if d.password_dirty || d.editing.is_none() || brisk_db::load_password(&key).is_none() {
+                    if let Err(e) = brisk_db::store_password(&key, &d.password) {
                         self.toast(format!("Cannot save password: {e}"), true, cx);
                     }
                 }
             } else {
-                brisk_db::forget_password(&id);
+                brisk_db::forget_password(&key);
             }
-            self.session_passwords.insert(id.clone(), d.password.clone());
+            self.session_passwords.insert(key, d.password.clone());
         }
         let di = match d.editing {
             Some(i) if i < self.sources.len() => {
@@ -1468,12 +1480,7 @@ impl DbModel {
                 Field::Ssl => div()
                     .flex()
                     .gap(px(4.))
-                    .children(
-                        [Ssl::Disable, Ssl::Prefer, Ssl::Require]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, s)| choice(("ds-ssl", i), s == d.ds.ssl, s.title(), cx, move |d| d.ds.ssl = s)),
-                    )
+                    .children(Ssl::ALL.into_iter().enumerate().map(|(i, s)| choice(("ds-ssl", i), s == d.ds.ssl, s.title(), cx, move |d| d.ds.ssl = s)))
                     .into_any_element(),
                 Field::SavePassword => div()
                     .flex()
@@ -2203,7 +2210,7 @@ fn first_line(s: &str) -> String {
 
 fn console_path(ds: &DataSource) -> PathBuf {
     let name: String = ds.display_name().chars().map(|c| if c.is_alphanumeric() || "-_.@ ".contains(c) { c } else { '_' }).collect();
-    brisk_db::config_dir().join("consoles").join(&ds.id).join(format!("{}.sql", name.trim()))
+    brisk_db::config_dir().join("consoles").join(brisk_db::safe_id(&ds.id)).join(format!("{}.sql", name.trim()))
 }
 
 pub fn driver_badge(d: Driver) -> (&'static str, gpui::Hsla) {

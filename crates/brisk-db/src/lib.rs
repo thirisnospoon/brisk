@@ -64,31 +64,49 @@ impl Driver {
     }
 }
 
-/// TLS mode, libpq semantics: `Prefer` tries TLS and falls back; `Require` insists on TLS.
-/// Like libpq's `require`, certificates are not verified (self-signed dev servers work).
+/// TLS mode, libpq semantics: `Prefer` tries TLS and falls back to plain only when the
+/// server has no TLS; `Require` insists on TLS but, like libpq's `require`, does not verify
+/// the certificate (self-signed dev servers work). `VerifyCa` also checks that the
+/// certificate chains to a root Windows trusts; `VerifyFull` checks that and that it is
+/// for the host name connected to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Ssl {
     Disable,
     #[default]
     Prefer,
     Require,
+    VerifyCa,
+    VerifyFull,
 }
 
 impl Ssl {
+    pub const ALL: [Ssl; 5] = [Ssl::Disable, Ssl::Prefer, Ssl::Require, Ssl::VerifyCa, Ssl::VerifyFull];
+
     pub fn title(self) -> &'static str {
         match self {
             Ssl::Disable => "disable",
             Ssl::Prefer => "prefer",
             Ssl::Require => "require",
+            Ssl::VerifyCa => "verify-ca",
+            Ssl::VerifyFull => "verify-full",
         }
     }
     pub fn next(self) -> Self {
-        match self {
-            Ssl::Disable => Ssl::Prefer,
-            Ssl::Prefer => Ssl::Require,
-            Ssl::Require => Ssl::Disable,
-        }
+        let i = Ssl::ALL.iter().position(|s| *s == self).unwrap_or(0);
+        Ssl::ALL[(i + 1) % Ssl::ALL.len()]
+    }
+    pub fn prev(self) -> Self {
+        let i = Ssl::ALL.iter().position(|s| *s == self).unwrap_or(0);
+        Ssl::ALL[(i + Ssl::ALL.len() - 1) % Ssl::ALL.len()]
+    }
+    /// The server's certificate must chain to a trusted root.
+    pub fn verify_cert(self) -> bool {
+        matches!(self, Ssl::VerifyCa | Ssl::VerifyFull)
+    }
+    /// The certificate must be for the host name.
+    pub fn verify_host(self) -> bool {
+        self == Ssl::VerifyFull
     }
 }
 
@@ -234,9 +252,12 @@ impl DataSource {
             let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
             match k {
                 "sslmode" | "ssl-mode" => {
-                    self.ssl = match v.to_ascii_lowercase().as_str() {
+                    // libpq's sslmode and MySQL's ssl-mode; the verifying modes stay verifying.
+                    self.ssl = match v.to_ascii_lowercase().replace('_', "-").as_str() {
                         "disable" | "disabled" => Ssl::Disable,
-                        "require" | "required" | "verify-ca" | "verify-full" | "verify_ca" | "verify_identity" => Ssl::Require,
+                        "require" | "required" => Ssl::Require,
+                        "verify-ca" => Ssl::VerifyCa,
+                        "verify-full" | "verify-identity" => Ssl::VerifyFull,
                         _ => Ssl::Prefer,
                     }
                 }
@@ -246,6 +267,14 @@ impl DataSource {
             }
         }
         Some(password)
+    }
+
+    /// Where its password is kept in the secret store. The id comes from the project's
+    /// `.brisk/dataSources.json`, which anyone with commit access can edit: the key also
+    /// holds the driver, user, host and port, so a data source whose server was changed
+    /// does not get the password saved for the old one.
+    pub fn secret_key(&self) -> String {
+        format!("db:{}|{:?}|{}@{}:{}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port)
     }
 
     pub fn sqlite_path(&self, project_root: &Path) -> std::path::PathBuf {
@@ -274,6 +303,25 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether `id` can name a folder (consoles and DDL files live in `<config>/consoles/<id>/`):
+/// letters, digits, `-` and `_` only.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// `id` itself when it is [`valid_id`], else a stable stand-in made from it (the same on
+/// every load, so a data source keeps its consoles).
+pub fn safe_id(id: &str) -> String {
+    if valid_id(id) {
+        return id.to_string();
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    format!("x{h:016x}")
 }
 
 pub fn new_id() -> String {
