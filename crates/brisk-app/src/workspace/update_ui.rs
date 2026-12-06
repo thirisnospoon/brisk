@@ -314,20 +314,22 @@ impl Workspace {
     /// install or a package for this system, the release page opens instead.
     fn update_start(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.update.release.clone() else { return };
-        let (Some(asset), Some(dir)) = (r.asset.clone(), brisk_update::install_dir()) else {
-            cx.open_url(if r.page.is_empty() { brisk_update::RELEASES_PAGE } else { &r.page });
+        let (Some(asset), Some(dir)) = (r.asset.clone().filter(|a| !a.sha256.is_empty()), brisk_update::install_dir()) else {
+            let _ = crate::links::open_url(cx, if r.page.is_empty() { brisk_update::RELEASES_PAGE } else { &r.page });
             return;
         };
         self.update.phase = Phase::Downloading;
         self.update.got.store(0, Ordering::Relaxed);
         self.update.cancel.store(false, Ordering::Relaxed);
         let (got, cancel) = (self.update.got.clone(), self.update.cancel.clone());
-        let zip = dir.join(".brisk-download").join(&asset.name);
+        // A fixed name: the asset's name comes from the feed and is never a path here.
+        let folder = dir.join(".brisk-download");
+        let zip = folder.join("update.zip");
         let bg = cx.background_executor().clone();
         let task = bg.spawn(async move {
             brisk_update::download(&asset, &zip, &got, &cancel)?;
-            let res = brisk_update::install(&zip, &dir);
-            let _ = std::fs::remove_dir_all(zip.parent().unwrap_or(&zip));
+            let res = brisk_update::install_update(&zip, &dir);
+            let _ = std::fs::remove_dir_all(&folder);
             res
         });
         // The progress bar: a redraw every 150 ms while the download runs.
@@ -426,7 +428,8 @@ impl Workspace {
     /// The buttons for the current phase; shared by the balloon and the dialog.
     fn update_actions(&self, dialog: bool, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let mut v = Vec::new();
-        let in_place = brisk_update::install_dir().is_some() && self.update.release.as_ref().is_some_and(|r| r.asset.is_some());
+        let in_place =
+            brisk_update::install_dir().is_some() && self.update.release.as_ref().is_some_and(|r| r.asset.as_ref().is_some_and(|a| !a.sha256.is_empty()));
         match &self.update.phase {
             Phase::Downloading | Phase::Installing => {
                 if self.update.phase == Phase::Downloading {
@@ -730,7 +733,9 @@ impl Workspace {
                                 .gap(px(8.))
                                 .px(px(18.))
                                 .py(px(12.))
-                                .child(link("update-page", "View on GitHub").on_click(move |_, _, cx| cx.open_url(&page)))
+                                .child(link("update-page", "View on GitHub").on_click(move |_, _, cx| {
+                                    let _ = crate::links::open_url(cx, &page);
+                                }))
                                 .child(div().flex_1())
                                 .children(self.update_actions(true, cx)),
                         ),

@@ -949,6 +949,8 @@ version = "0.7.2"
 dependencies = [
  "brisk-platform",
  "serde_json",
+ "sha2 0.10.9",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

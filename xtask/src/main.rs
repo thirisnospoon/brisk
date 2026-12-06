@@ -60,8 +60,13 @@ fn cargo(args: &[&str]) -> Result<(), String> {
 /// Signs `file` with the command in `BRISK_SIGN`, where `{file}` stands for the path; with
 /// no `BRISK_SIGN` the release stays unsigned. For example, with signtool and a certificate
 /// in the store: `signtool sign /fd sha256 /tr http://time.certum.pl /td sha256 /a {file}`.
+///
+/// The in-app update holds a signed Brisk to its publisher: once a release is signed, every
+/// later one must be signed with the same certificate subject, or installs that update
+/// themselves refuse it.
 fn sign(file: &Path) -> Result<(), String> {
     let Ok(template) = std::env::var("BRISK_SIGN") else {
+        eprintln!("warning: BRISK_SIGN is not set, {} stays unsigned", file.display());
         return Ok(());
     };
     let line = template.replace("{file}", &format!("\"{}\"", file.display()));
