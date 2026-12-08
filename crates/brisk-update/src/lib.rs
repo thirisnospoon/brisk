@@ -2,33 +2,46 @@
 //!
 //! - [`latest`] asks GitHub for the latest release and [`is_newer`] compares its version with
 //!   the running one.
-//! - [`download`] fetches the release's zip, reporting the bytes received so far.
-//! - [`install`] unpacks it next to the running exe and swaps the files in: a running exe
-//!   cannot be overwritten on Windows, but it can be renamed, so every replaced file is
-//!   renamed to `<name>.brisk-old` first and the new one takes its name. The next start
-//!   removes the old files ([`clean_old`]).
+//! - [`update`] installs a release in place: it downloads the release's signed manifest and
+//!   zip, checks them, unpacks the zip next to the running exe and swaps the files in. A
+//!   running exe cannot be overwritten on Windows, but it can be renamed, so every replaced
+//!   file is renamed to `<name>.brisk-old` first and the new one takes its name. The next
+//!   start removes the old files ([`clean_old`]).
+//! - [`install`] does the unpacking and swapping alone, for the setup, whose zip is inside
+//!   its own exe.
 //!
-//! Only a portable install (a `portable` file next to the exe, as in the release zip) is
-//! updated in place; [`install_dir`] says where that is.
+//! Only a portable install (a `portable` file next to the exe, as in the release zip) or the
+//! installed Brisk is updated in place; [`install_dir`] says where that is.
 //!
 //! HTTP goes through the system's `curl` and unpacking through its `tar` (both ship with
 //! Windows 10 and 11), so the IDE carries no HTTP or TLS code for this. curl may use HTTPS
 //! only, redirects included.
 //!
-//! What is installed is checked: the zip must match the SHA-256 digest GitHub publishes for
-//! the asset (a release without one is not installed in place), and when the running exe
-//! is signed, the new brisk.exe must carry a valid signature of the same publisher
-//! ([`sign`]).
+//! # What is installed is checked, and a check that cannot be made refuses
+//!
+//! Whoever can edit a GitHub release can also change its digests, so the trust comes from
+//! our own ed25519 key instead ([`manifest`]): each release has `<zip>.sig.json`, a manifest
+//! with the version, the zip's SHA-256 and the SHA-256 of every file in the zip, signed with
+//! a key whose public half is in [`UPDATE_PUBLIC_KEYS`]. [`update`] installs only when
+//!
+//! - this build has a real key (not the placeholder) and the manifest's signature verifies
+//!   with it;
+//! - the manifest is for this product and system, its version is the release's and newer
+//!   than the running one (no downgrade, no replay of an older release);
+//! - the zip matches the manifest's SHA-256 and size, and GitHub's digest as well;
+//! - the unpacked files are exactly those of the manifest, each with its SHA-256.
+//!
+//! Anything else stops the update before a file is swapped, with a message that points to
+//! [`RELEASES_PAGE`] for a manual download; [`in_place_refusal`] tells beforehand. One
+//! install runs at a time (a lock file), each process in a staging folder of its own.
 //!
 //! `BRISK_UPDATE_FEED` replaces the GitHub URL, for tests and smokes; curl then also reads
-//! `file://` URLs. Release builds ignore it (the smoke build turns it on with the
-//! `test-feed` feature).
+//! `file://` URLs, and `BRISK_UPDATE_TEST_KEY` adds a public key. Release builds ignore
+//! both (the smoke build turns them on with the `test-feed` feature).
 
 pub mod manifest;
-mod sign;
 
-pub use sign::{signature, Signature};
-
+use manifest::Manifest;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +58,18 @@ pub const OLD_SUFFIX: &str = ".brisk-old";
 /// How often the automatic check runs.
 pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// The ed25519 public keys (64 hex digits each) whose signature on a release's manifest lets
+/// [`update`] install it. More than one allows a key rotation: sign with the new key once
+/// every Brisk in use has it here. `cargo run -p brisk-update --example update-sign --
+/// keygen <key file>` makes a key and prints the line to put here (docs/building.md).
+///
+/// While this holds only the placeholder, no update is installed in place: the dialog sends
+/// the user to the release page.
+pub const UPDATE_PUBLIC_KEYS: &[&str] = &[KEY_PLACEHOLDER];
+
+/// The value of [`UPDATE_PUBLIC_KEYS`] until a real key is put in. Not a key.
+pub const KEY_PLACEHOLDER: &str = "PLACEHOLDER-run-update-sign-keygen-and-paste-the-public-key-here";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
     pub name: String,
@@ -54,6 +79,9 @@ pub struct Asset {
     /// The SHA-256 of the file in lowercase hex, from GitHub's `digest`; empty when the
     /// release has none.
     pub sha256: String,
+    /// Where the signed manifest of this zip is (the release's `<name>.sig.json`); empty
+    /// when the release has none.
+    pub manifest_url: String,
 }
 
 /// Whether `name` is a plain file name: no folders, no `..`, nothing Windows would read as
@@ -109,18 +137,21 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     }
     let version = tag.trim_start_matches(['v', 'V']).to_string();
     let suffix = asset_suffix();
-    let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|list| {
-        list.iter().find_map(|a| {
-            let name = a.get("name")?.as_str()?;
-            if !suffix.is_some_and(|s| name.ends_with(s)) || !safe_name(name) {
-                return None;
-            }
-            Some(Asset {
-                name: name.to_string(),
-                url: a.get("browser_download_url")?.as_str()?.to_string(),
-                size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
-                sha256: a.get("digest").and_then(|x| x.as_str()).and_then(parse_digest).unwrap_or_default(),
-            })
+    let list = v.get("assets").and_then(|a| a.as_array()).map(Vec::as_slice).unwrap_or_default();
+    let url_of = |name: &str| {
+        list.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name)).and_then(|a| a.get("browser_download_url")?.as_str()).map(str::to_string)
+    };
+    let asset = list.iter().find_map(|a| {
+        let name = a.get("name")?.as_str()?;
+        if !suffix.is_some_and(|s| name.ends_with(s)) || !safe_name(name) {
+            return None;
+        }
+        Some(Asset {
+            name: name.to_string(),
+            url: a.get("browser_download_url")?.as_str()?.to_string(),
+            size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+            sha256: a.get("digest").and_then(|x| x.as_str()).and_then(parse_digest).unwrap_or_default(),
+            manifest_url: url_of(&format!("{name}{}", manifest::SUFFIX)).unwrap_or_default(),
         })
     });
     let title = match s("name") {
@@ -202,6 +233,75 @@ pub fn feed_url() -> String {
 /// Whether the feed was replaced (tests and smokes).
 pub fn feed_overridden() -> bool {
     feed_override().is_some()
+}
+
+/// The real keys among `list`: a placeholder or a malformed entry is no key.
+fn embedded_keys(list: &[&str]) -> Vec<[u8; 32]> {
+    list.iter().filter_map(|k| manifest::public_key(k)).collect()
+}
+
+/// The keys a manifest may be signed with: [`UPDATE_PUBLIC_KEYS`], and in the builds that
+/// read `BRISK_UPDATE_FEED` also `BRISK_UPDATE_TEST_KEY` (hex), for smokes with a feed of
+/// their own. Empty while the embedded key is the placeholder: then nothing is installed.
+pub fn trusted_keys() -> Vec<[u8; 32]> {
+    let mut keys = embedded_keys(UPDATE_PUBLIC_KEYS);
+    if TEST_FEEDS {
+        keys.extend(std::env::var("BRISK_UPDATE_TEST_KEY").ok().and_then(|k| manifest::public_key(&k)));
+    }
+    keys
+}
+
+/// `reason`, and what the user can do instead: the message of every refused update.
+fn refused(reason: impl std::fmt::Display) -> String {
+    format!("{reason}. Brisk installs only updates it can verify; download this one from {RELEASES_PAGE}")
+}
+
+/// Why [`update`] would refuse `release` before it downloads anything, as the user reads it
+/// (with the manual download link); `None` when it can try.
+pub fn in_place_refusal(release: &Release) -> Option<String> {
+    refusal_with(release, &trusted_keys())
+}
+
+fn refusal_with(release: &Release, keys: &[[u8; 32]]) -> Option<String> {
+    if keys.is_empty() {
+        return Some(refused("This build of Brisk has no key to verify updates with"));
+    }
+    let Some(a) = &release.asset else {
+        return Some(refused("The release has no package for this system"));
+    };
+    if a.sha256.is_empty() {
+        return Some(refused(format!("GitHub gives no SHA-256 checksum for {}", a.name)));
+    }
+    if a.manifest_url.is_empty() {
+        return Some(refused(format!("The release has no signed manifest ({}{})", a.name, manifest::SUFFIX)));
+    }
+    None
+}
+
+/// The platform part of this system's package name: `windows-x64`.
+fn platform() -> Option<&'static str> {
+    asset_suffix().map(|s| s.trim_start_matches('-').trim_end_matches(".zip"))
+}
+
+/// Whether the verified manifest `m` is the one for `asset` of `release`, newer than
+/// `current`, for `platform`.
+fn check_manifest(m: &Manifest, release: &Release, asset: &Asset, current: &str, platform: Option<&str>) -> Result<(), String> {
+    if Some(m.platform.as_str()) != platform {
+        return Err(format!("the signed manifest is for {}, not for this system", m.platform));
+    }
+    if m.zip_name != asset.name {
+        return Err(format!("the signed manifest is for {}, not for {}", m.zip_name, asset.name));
+    }
+    if m.version != release.version.trim_start_matches(['v', 'V']) {
+        return Err(format!("the signed manifest is for version {}, but the release is {}", m.version, release.version));
+    }
+    if !is_newer(&m.version, current) {
+        return Err(format!("the signed manifest is for version {}, which is not newer than this Brisk ({current})", m.version));
+    }
+    if (asset.size > 0 && asset.size != m.zip_size) || asset.sha256 != m.zip_sha256 {
+        return Err(format!("GitHub's size or checksum of {} does not match the signed manifest", asset.name));
+    }
+    Ok(())
 }
 
 /// The protocols curl may use, for the first request and for redirects.
@@ -330,15 +430,10 @@ pub fn download(asset: &Asset, dest: &Path, got: &AtomicU64, cancel: &AtomicBool
 
 /// The file must match the asset's published SHA-256; an asset without one is refused.
 fn check_sha256(asset: &Asset, file: &Path) -> Result<(), String> {
-    use sha2::Digest;
     if asset.sha256.is_empty() {
         return Err(format!("GitHub gives no SHA-256 checksum for {}, so it cannot be checked; download it from the release page", asset.name));
     }
-    let mut f = std::fs::File::open(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    let mut h = sha2::Sha256::new();
-    std::io::copy(&mut f, &mut h).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != asset.sha256 {
+    if manifest::sha256_file(file)? != asset.sha256 {
         return Err(format!("the download of {} does not match its SHA-256 checksum", asset.name));
     }
     Ok(())
@@ -355,21 +450,56 @@ pub fn install_dir() -> Option<PathBuf> {
 
 /// Unpacks the release zip into `dir` and swaps its files in. Returns how many files were
 /// replaced or added. On a failure the files already swapped are put back. For the setup,
-/// whose zip comes inside its own signed exe; the in-app update uses [`install_update`].
+/// whose zip comes inside its own exe; the in-app update uses [`update`], which checks the
+/// zip first.
 pub fn install(zip: &Path, dir: &Path) -> Result<usize, String> {
     let _lock = InstallLock::take(dir)?;
     install_locked(zip, dir, None)
 }
 
-/// [`install`] for a downloaded update: when the running exe is signed, the package's
-/// brisk.exe must carry a valid signature of the same publisher, or nothing is swapped in.
-pub fn install_update(zip: &Path, dir: &Path) -> Result<usize, String> {
+/// Downloads `release` and installs it into `dir`, keeping `got` at the bytes of the zip
+/// received so far; `cancel` stops the download with the error `cancelled`. Returns how many
+/// files were replaced or added. Every check of the module docs must pass, or nothing is
+/// swapped in and the error says where to download the release by hand. Blocks; call it off
+/// the UI thread.
+pub fn update(release: &Release, dir: &Path, got: &AtomicU64, cancel: &AtomicBool) -> Result<usize, String> {
+    update_with(release, dir, got, cancel, &trusted_keys(), CURRENT, platform())
+}
+
+fn update_with(release: &Release, dir: &Path, got: &AtomicU64, cancel: &AtomicBool, keys: &[[u8; 32]], current: &str, platform: Option<&str>) -> Result<usize, String> {
+    if let Some(why) = refusal_with(release, keys) {
+        return Err(why);
+    }
+    let Some(asset) = &release.asset else { return Err(refused("The release has no package for this system")) };
     let _lock = InstallLock::take(dir)?;
-    let running = std::env::current_exe().map(|e| signature(&e)).unwrap_or(Signature::Unsigned);
-    install_locked(zip, dir, Some(&|root: &Path| {
-        let exe = if cfg!(windows) { "brisk.exe" } else { "brisk" };
-        sign::check(&running, &signature(&root.join(exe))).map_err(|e| format!("not installed: {e}"))
-    }))
+    let work = WorkDir::new(dir, DOWNLOAD_PREFIX)?;
+    // The manifest first: a release that fails it is not downloaded at all.
+    let sig = work.0.join("update.sig.json");
+    fetch_file(&asset.manifest_url, &sig, manifest::MAX_BYTES)?;
+    let bytes = std::fs::read(&sig).map_err(|e| format!("cannot read {}: {e}", sig.display()))?;
+    let m = Manifest::verify(&bytes, keys).map_err(refused)?;
+    check_manifest(&m, release, asset, current, platform).map_err(refused)?;
+    // A fixed name: the asset's name comes from the feed and is never a path here.
+    let zip = work.0.join("update.zip");
+    download(asset, &zip, got, cancel)?;
+    let size = std::fs::metadata(&zip).map_err(|e| format!("cannot read {}: {e}", zip.display()))?.len();
+    if size != m.zip_size || manifest::sha256_file(&zip)? != m.zip_sha256 {
+        return Err(refused(format!("The download of {} does not match its signed manifest", asset.name)));
+    }
+    install_locked(&zip, dir, Some(&m))
+}
+
+/// Downloads `url` to `dest`, at most `max` bytes. Blocks for up to a minute.
+fn fetch_file(url: &str, dest: &Path, max: u64) -> Result<(), String> {
+    let out = curl(url)
+        .args(["--max-time", "60", "--max-filesize", &max.to_string(), "--output"])
+        .arg(dest)
+        .output()
+        .map_err(|e| format!("cannot start curl: {e}"))?;
+    if !out.status.success() {
+        return Err(curl_error(&out.stderr, out.status));
+    }
+    Ok(())
 }
 
 /// What [`InstallLock::take`] says when another window holds the lock.
@@ -417,23 +547,25 @@ impl Drop for WorkDir {
     }
 }
 
-/// Unpacks `zip` into a staging folder of this process and swaps its files into `dir`. The
-/// caller holds the [`InstallLock`].
-type Check<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
-
-fn install_locked(zip: &Path, dir: &Path, check: Option<Check>) -> Result<usize, String> {
+/// Unpacks `zip` into a staging folder of this process and swaps its files into `dir`; with
+/// a verified `manifest`, only when the unpacked files are exactly its files. The caller
+/// holds the [`InstallLock`].
+fn install_locked(zip: &Path, dir: &Path, manifest: Option<&Manifest>) -> Result<usize, String> {
     let staging = WorkDir::new(dir, STAGING_PREFIX)?;
     unpack(zip, &staging.0)?;
+    if let Some(m) = manifest {
+        manifest::check_tree(&staging.0, &m.files).map_err(|e| refused(format!("The update is not what was signed: {e}")))?;
+    }
     // An installed Brisk stays installed: the zip's `portable` marker is not copied in.
     let installed = !dir.join("portable").exists();
     let root = package_root(&staging.0)?;
-    if let Some(check) = check {
-        check(&root)?;
-    }
     if installed {
         let _ = std::fs::remove_file(root.join("portable"));
     }
-    let version = root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string);
+    let version = match manifest {
+        Some(m) => Some(m.version.clone()),
+        None => root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string),
+    };
     let n = swap(&root, dir)?;
     // Apps & features shows the new version.
     if let (true, Some(v)) = (installed && brisk_platform::install::is_installed_exe(), version) {
@@ -652,7 +784,7 @@ pub struct State {
 fn release_json(r: &Release) -> serde_json::Value {
     let mut v = serde_json::json!({ "version": r.version, "title": r.title, "notes": r.notes, "date": r.date, "page": r.page });
     if let Some(a) = &r.asset {
-        v["asset"] = serde_json::json!({ "name": a.name, "url": a.url, "size": a.size, "sha256": a.sha256 });
+        v["asset"] = serde_json::json!({ "name": a.name, "url": a.url, "size": a.size, "sha256": a.sha256, "manifest_url": a.manifest_url });
     }
     v
 }
@@ -665,7 +797,13 @@ fn release_from(v: &serde_json::Value) -> Option<Release> {
     }
     let asset = v
         .get("asset")
-        .map(|a| Asset { name: s(a, "name"), url: s(a, "url"), size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0), sha256: s(a, "sha256") })
+        .map(|a| Asset {
+            name: s(a, "name"),
+            url: s(a, "url"),
+            size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+            sha256: s(a, "sha256"),
+            manifest_url: s(a, "manifest_url"),
+        })
         .filter(|a| safe_name(&a.name));
     Some(Release { version, title: s(v, "title"), notes: s(v, "notes"), date: s(v, "date"), page: s(v, "page"), asset })
 }
@@ -756,6 +894,7 @@ mod tests {
             "published_at": "2026-12-01T10:00:00Z", "body": "## Highlights\r\n\r\n- One",
             "assets": [
                 {"name": "Brisk-0.5.0-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 1},
+                {"name": "Brisk-0.5.0-windows-x64.zip.sig.json", "browser_download_url": "https://x/s", "size": 900},
                 {"name": "Brisk-0.5.0-windows-x64.zip", "browser_download_url": "https://x/w", "size": 39224176,
                  "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"}
             ]
@@ -767,7 +906,11 @@ mod tests {
         assert_eq!(r.notes, "## Highlights\n\n- One");
         if cfg!(all(windows, target_arch = "x86_64")) {
             let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_string();
-            assert_eq!(r.asset, Some(Asset { name: "Brisk-0.5.0-windows-x64.zip".into(), url: "https://x/w".into(), size: 39224176, sha256 }));
+            let a = Asset { name: "Brisk-0.5.0-windows-x64.zip".into(), url: "https://x/w".into(), size: 39224176, sha256, manifest_url: "https://x/s".into() };
+            assert_eq!(r.asset, Some(a));
+            // Without its manifest the zip is still found, for the manual download.
+            let r = parse_release(&json.replace(".zip.sig.json", ".zip.sig.old")).unwrap();
+            assert_eq!(r.asset.map(|a| a.manifest_url), Some(String::new()));
         } else {
             assert_eq!(r.asset, None);
         }
@@ -815,7 +958,13 @@ mod tests {
         let d = temp("state");
         let p = d.join("update.json");
         assert_eq!(State::load(&p), State::default());
-        let asset = Some(Asset { name: "brisk-0.5.0-windows-x64.zip".into(), url: "https://x/y.zip".into(), size: 42, sha256: "ab".repeat(32) });
+        let asset = Some(Asset {
+            name: "brisk-0.5.0-windows-x64.zip".into(),
+            url: "https://x/y.zip".into(),
+            size: 42,
+            sha256: "ab".repeat(32),
+            manifest_url: "https://x/y.zip.sig.json".into(),
+        });
         let available = Some(Release {
             version: "0.5.1".into(),
             title: "Brisk 0.5.1".into(),
@@ -921,31 +1070,179 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    fn sample_release(version: &str) -> Release {
+        let name = format!("Brisk-{version}-windows-x64.zip");
+        Release {
+            version: version.into(),
+            title: format!("Brisk {version}"),
+            notes: String::new(),
+            date: String::new(),
+            page: String::new(),
+            asset: Some(Asset { url: format!("https://x/{name}"), manifest_url: format!("https://x/{name}.sig.json"), size: 10, sha256: "ab".repeat(32), name }),
+        }
+    }
+
+    /// While `UPDATE_PUBLIC_KEYS` has no real key, nothing is installed in place, and the
+    /// message says where to download the release by hand.
+    #[test]
+    fn the_placeholder_key_refuses() {
+        assert!(embedded_keys(&[KEY_PLACEHOLDER]).is_empty());
+        let r = sample_release("99.0.0");
+        let why = refusal_with(&r, &embedded_keys(&[KEY_PLACEHOLDER])).unwrap();
+        assert!(why.contains("no key") && why.contains(RELEASES_PAGE), "{why}");
+        // update() itself refuses before it touches the network or the folder.
+        let dir = std::env::temp_dir().join("brisk-update-test-never-created");
+        let err = update_with(&r, &dir, &AtomicU64::new(0), &AtomicBool::new(false), &[], "0.1.0", Some("windows-x64")).unwrap_err();
+        assert_eq!(err, why);
+        assert!(!dir.exists());
+        // Each entry is a real key or the placeholder: a mistyped key would turn updates off
+        // without a word.
+        for k in UPDATE_PUBLIC_KEYS {
+            assert!(*k == KEY_PLACEHOLDER || manifest::public_key(k).is_some(), "not a key: {k}");
+        }
+        // And while the shipped list is only the placeholder, this build refuses.
+        if embedded_keys(UPDATE_PUBLIC_KEYS).is_empty() {
+            assert!(refusal_with(&r, &embedded_keys(UPDATE_PUBLIC_KEYS)).is_some());
+        }
+        // A release without a manifest or a digest is refused even with a key.
+        let k = [manifest::tests::key(&manifest::tests::SEED)];
+        assert_eq!(refusal_with(&r, &k), None);
+        let mut no_sig = r.clone();
+        no_sig.asset.as_mut().unwrap().manifest_url.clear();
+        assert!(refusal_with(&no_sig, &k).unwrap().contains("no signed manifest"));
+        let mut no_digest = r.clone();
+        no_digest.asset.as_mut().unwrap().sha256.clear();
+        assert!(refusal_with(&no_digest, &k).unwrap().contains("no SHA-256"));
+    }
+
+    /// No downgrade, no replay of the same version, no manifest of another release or system.
+    #[test]
+    fn a_manifest_must_be_the_releases_and_newer() {
+        let r = sample_release("1.2.0");
+        let a = r.asset.clone().unwrap();
+        let m = Manifest {
+            version: "1.2.0".into(),
+            platform: "windows-x64".into(),
+            zip_name: a.name.clone(),
+            zip_size: a.size,
+            zip_sha256: a.sha256.clone(),
+            files: vec![],
+        };
+        let win = Some("windows-x64");
+        check_manifest(&m, &r, &a, "1.1.9", win).unwrap();
+        check_manifest(&m, &r, &a, "1.2.0-beta.1", win).unwrap();
+        assert!(check_manifest(&m, &r, &a, "1.2.0", win).unwrap_err().contains("not newer"));
+        assert!(check_manifest(&m, &r, &a, "1.3.0", win).unwrap_err().contains("not newer"));
+        // An old signed manifest under a newer tag.
+        assert!(check_manifest(&m, &sample_release("1.3.0"), &a, "1.1.9", win).unwrap_err().contains("but the release is"));
+        assert!(check_manifest(&m, &r, &a, "1.1.9", Some("linux-x64")).is_err());
+        assert!(check_manifest(&m, &r, &a, "1.1.9", None).is_err());
+        assert!(check_manifest(&Manifest { zip_name: "other.zip".into(), ..m.clone() }, &r, &a, "1.1.9", win).is_err());
+        assert!(check_manifest(&Manifest { zip_sha256: "cd".repeat(32), ..m.clone() }, &r, &a, "1.1.9", win).is_err());
+        assert!(check_manifest(&Manifest { zip_size: 11, ..m.clone() }, &r, &a, "1.1.9", win).is_err());
+    }
+
+    #[cfg(windows)]
+    fn file_url(p: &Path) -> String {
+        format!("file:///{}", p.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// The whole update from `file://` URLs: only a signed, newer, untouched release goes in.
     #[cfg(windows)]
     #[test]
-    fn install_from_a_zip_and_download_from_a_file_url() {
-        let d = temp("install");
-        let pkg = d.join("src/Brisk-9.9.9-windows-x64");
-        write(&pkg.join("brisk.exe"), "new exe");
-        write(&pkg.join("lib/ty.exe"), "new ty");
-        let zip = d.join("Brisk-9.9.9-windows-x64.zip");
-        let st = std::process::Command::new(system_tool("tar"))
-            .current_dir(d.join("src"))
-            .args(["-a", "-c", "-f"])
-            .arg(&zip)
-            .arg("Brisk-9.9.9-windows-x64")
-            .status()
-            .unwrap();
-        assert!(st.success());
+    fn update_installs_only_what_was_signed() {
+        use manifest::tests::{key, make_zip, SEED};
+        let d = temp("update");
+        let good = [("brisk.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", "")];
+        let zip = make_zip(&d, "9.9.9", &good);
+        let sig = manifest::sign_zip(&SEED, &zip, "9.9.9").unwrap();
+        let release_of = |zip: &Path, sig: &Path| Release {
+            asset: Some(Asset {
+                name: "Brisk-9.9.9-windows-x64.zip".into(),
+                url: file_url(zip),
+                size: std::fs::metadata(zip).unwrap().len(),
+                sha256: manifest::sha256_file(zip).unwrap(),
+                manifest_url: file_url(sig),
+            }),
+            ..sample_release("9.9.9")
+        };
+        let r = release_of(&zip, &sig);
+        let k = [key(&SEED)];
+        let n = std::cell::Cell::new(0);
+        let fresh = || {
+            n.set(n.get() + 1);
+            let dir = d.join(format!("install{}", n.get()));
+            write(&dir.join("brisk.exe"), "old exe");
+            write(&dir.join("portable"), "");
+            dir
+        };
+        let run = |r: &Release, dir: &Path, keys: &[[u8; 32]], current: &str| {
+            update_with(r, dir, &AtomicU64::new(0), &AtomicBool::new(false), keys, current, Some("windows-x64"))
+        };
+        // Nothing changed and nothing left behind but the lock file.
+        let untouched = |dir: &Path| {
+            let left: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "old exe");
+            assert!(left.iter().all(|n| ["brisk.exe", "portable", LOCK_FILE].contains(&n.as_str())), "{left:?}");
+        };
 
+        let dir = fresh();
+        // No key, or the wrong one.
+        assert!(run(&r, &dir, &[], "0.7.2").unwrap_err().contains(RELEASES_PAGE));
+        assert!(run(&r, &dir, &[key(&[1; 32])], "0.7.2").unwrap_err().contains("does not verify"));
+        // The same version, an older one, or the signed manifest of 9.9.9 offered as 10.0.0.
+        assert!(run(&r, &dir, &k, "9.9.9").unwrap_err().contains("not newer"));
+        assert!(run(&r, &dir, &k, "10.0.0").unwrap_err().contains("not newer"));
+        assert!(run(&Release { version: "10.0.0".into(), ..r.clone() }, &dir, &k, "0.7.2").unwrap_err().contains("but the release is"));
+        // A manifest changed after signing.
+        let text = std::fs::read_to_string(&sig).unwrap();
+        let bad_sig = d.join("changed.sig.json");
+        std::fs::write(&bad_sig, text.replacen("new", "old", 1).replacen("9.9.9", "9.9.8", 1)).unwrap();
+        assert!(run(&release_of(&zip, &bad_sig), &dir, &k, "0.7.2").unwrap_err().contains("does not verify"));
+        untouched(&dir);
+
+        // Another zip: GitHub's digest (which whoever edits the release controls) matches it,
+        // the signed manifest does not.
+        let evil_dir = d.join("evil");
+        std::fs::create_dir_all(&evil_dir).unwrap();
+        let evil = make_zip(&evil_dir, "9.9.9", &[("brisk.exe", "evil exe"), ("lib/ty.exe", "new ty"), ("portable", "")]);
+        let err = run(&release_of(&evil, &sig), &dir, &k, "0.7.2").unwrap_err();
+        assert!(err.contains("does not match the signed manifest") && err.contains(RELEASES_PAGE), "{err}");
+        // The same, with GitHub's digest left as the real one: the download fails it.
+        let mut swapped = r.clone();
+        swapped.asset.as_mut().unwrap().url = file_url(&evil);
+        assert!(run(&swapped, &dir, &k, "0.7.2").is_err());
+        untouched(&dir);
+
+        // An inner file changed, or one added (a DLL next to the exe), after unpacking.
+        let m = manifest::verify_zip(&zip, &k).unwrap();
+        let _lock = InstallLock::take(&dir).unwrap();
+        assert!(install_locked(&evil, &dir, Some(&m)).unwrap_err().contains("brisk.exe does not match"));
+        let extra = make_zip(&evil_dir, "9.9.9", &[("brisk.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", ""), ("lib/evil.dll", "x")]);
+        assert!(install_locked(&extra, &dir, Some(&m)).unwrap_err().contains("evil.dll is not in the signed manifest"));
+        // Another window installing.
+        assert_eq!(run(&r, &dir, &k, "0.7.2").unwrap_err(), BUSY);
+        drop(_lock);
+        untouched(&dir);
+
+        // The real thing.
+        assert_eq!(run(&r, &dir, &k, "0.7.2").unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
+        assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
+        let left: Vec<String> = files(&dir).iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(left, [LOCK_FILE, "brisk.exe", "brisk.exe.brisk-old", "lib/ty.exe", "portable", "portable.brisk-old"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn download_from_a_file_url() {
+        let d = temp("download");
+        let zip = manifest::tests::make_zip(&d, "9.9.9", &[("brisk.exe", "new exe")]);
         // file:// through curl, as the smoke feed does.
         let size = std::fs::metadata(&zip).unwrap().len();
-        let url = format!("file:///{}", zip.to_string_lossy().replace('\\', "/"));
-        let sha256 = {
-            use sha2::Digest;
-            sha2::Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect::<String>()
-        };
-        let asset = Asset { name: "Brisk-9.9.9-windows-x64.zip".into(), url, size, sha256 };
+        let sha256 = manifest::sha256_file(&zip).unwrap();
+        let asset = Asset { name: "Brisk-9.9.9-windows-x64.zip".into(), url: file_url(&zip), size, sha256, manifest_url: String::new() };
         let got = AtomicU64::new(0);
         let dl = d.join("dl/update.zip");
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
@@ -960,15 +1257,11 @@ mod tests {
         assert!(download(&unknown, &dl, &got, &AtomicBool::new(false)).unwrap_err().contains("no SHA-256"));
         assert!(!dl.exists());
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
-
+        // The setup's install takes the zip as it is.
         let dir = d.join("install");
         write(&dir.join("brisk.exe"), "old exe");
-        write(&dir.join("portable"), "");
-        // The test exe is unsigned, so an unsigned package may replace it.
-        assert_eq!(install_update(&dl, &dir).unwrap(), 2);
+        assert_eq!(install(&dl, &dir).unwrap(), 1);
         assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
-        assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
-        assert!(!dir.join(".brisk-update").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

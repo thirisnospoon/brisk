@@ -310,11 +310,17 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Update: download, swap the files in, then offer the restart. Without a portable
-    /// install or a package for this system, the release page opens instead.
+    /// Update: download, check and swap the files in (`brisk_update::update`), then offer the
+    /// restart. Without a portable install, or for a release this Brisk cannot verify
+    /// (`brisk_update::in_place_refusal`), the release page opens instead.
     fn update_start(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.update.release.clone() else { return };
-        let (Some(asset), Some(dir)) = (r.asset.clone().filter(|a| !a.sha256.is_empty()), brisk_update::install_dir()) else {
+        let (dir, refusal) = (brisk_update::install_dir(), brisk_update::in_place_refusal(&r));
+        let (Some(dir), None) = (dir.clone(), &refusal) else {
+            // An install that could update itself says why it does not.
+            if let (Some(_), Some(why)) = (dir, refusal) {
+                self.show_toast(why, false, cx);
+            }
             let _ = crate::links::open_url(cx, if r.page.is_empty() { brisk_update::RELEASES_PAGE } else { &r.page });
             return;
         };
@@ -322,16 +328,8 @@ impl Workspace {
         self.update.got.store(0, Ordering::Relaxed);
         self.update.cancel.store(false, Ordering::Relaxed);
         let (got, cancel) = (self.update.got.clone(), self.update.cancel.clone());
-        // A fixed name: the asset's name comes from the feed and is never a path here.
-        let folder = dir.join(".brisk-download");
-        let zip = folder.join("update.zip");
         let bg = cx.background_executor().clone();
-        let task = bg.spawn(async move {
-            brisk_update::download(&asset, &zip, &got, &cancel)?;
-            let res = brisk_update::install_update(&zip, &dir);
-            let _ = std::fs::remove_dir_all(&folder);
-            res
-        });
+        let task = bg.spawn(async move { brisk_update::update(&r, &dir, &got, &cancel) });
         // The progress bar: a redraw every 150 ms while the download runs.
         cx.spawn(async move |this, cx| loop {
             bg.timer(Duration::from_millis(150)).await;
@@ -428,8 +426,7 @@ impl Workspace {
     /// The buttons for the current phase; shared by the balloon and the dialog.
     fn update_actions(&self, dialog: bool, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let mut v = Vec::new();
-        let in_place =
-            brisk_update::install_dir().is_some() && self.update.release.as_ref().is_some_and(|r| r.asset.as_ref().is_some_and(|a| !a.sha256.is_empty()));
+        let in_place = brisk_update::install_dir().is_some() && self.update.release.as_ref().is_some_and(|r| brisk_update::in_place_refusal(r).is_none());
         match &self.update.phase {
             Phase::Downloading | Phase::Installing => {
                 if self.update.phase == Phase::Downloading {

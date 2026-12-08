@@ -952,7 +952,6 @@ dependencies = [
  "ring",
  "serde_json",
  "sha2 0.10.9",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7886,6 +7885,7 @@ name = "xtask"
 version = "0.7.2"
 dependencies = [
  "brisk-platform",
+ "brisk-update",
  "serde_json",
  "zip",
 ]

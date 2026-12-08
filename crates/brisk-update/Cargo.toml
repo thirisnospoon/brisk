@@ -3,11 +3,11 @@ name = "brisk-update"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Brisk's updates from GitHub Releases: the latest release, its download and the file swap of a portable install"
+description = "Brisk's updates from GitHub Releases: the latest release, its signed manifest, its download and the file swap of a portable install"
 
 [features]
-# BRISK_UPDATE_FEED and file:// feeds in an optimized build (the smoke build). Debug builds
-# and tests have them anyway; release builds never.
+# BRISK_UPDATE_FEED, BRISK_UPDATE_TEST_KEY and file:// feeds in an optimized build (the smoke
+# build). Debug builds and tests have them anyway; release builds never.
 test-feed = []
 
 [dependencies]
@@ -16,13 +16,3 @@ brisk-platform.workspace = true
 ring = "0.17"
 serde_json = "1"
 sha2 = "0.10"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_Security_Cryptography",
-    "Win32_Security_Cryptography_Catalog",
-    "Win32_Security_Cryptography_Sip",
-    "Win32_Security_WinTrust",
-] }
