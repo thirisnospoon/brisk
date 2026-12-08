@@ -317,9 +317,12 @@ pub fn split_diff(diff: &str) -> Vec<(String, String)> {
             header = false;
         } else if let (true, Some(last)) = (header, out.last_mut()) {
             let l = line.trim_end_matches(['\n', '\r']);
-            let named = if let Some(p) = l.strip_prefix("+++ ").filter(|p| *p != "/dev/null") {
+            // git ends `--- a/x y` and `+++ b/x y` with a TAB when the name has a space in it.
+            // A name that itself ends in a TAB is C-quoted, so an unquoted trailing one is git's.
+            let file_line = |prefix: &str| l.strip_prefix(prefix).map(|p| p.strip_suffix('\t').unwrap_or(p)).filter(|p| *p != "/dev/null");
+            let named = if let Some(p) = file_line("+++ ") {
                 unquote_path(p).strip_prefix("b/").map(str::to_string)
-            } else if let Some(p) = l.strip_prefix("--- ").filter(|p| *p != "/dev/null") {
+            } else if let Some(p) = file_line("--- ") {
                 // A deleted file has no `+++ b/` line; a later one overrides this.
                 unquote_path(p).strip_prefix("a/").map(str::to_string)
             } else {
@@ -1169,6 +1172,17 @@ mod tests {
         assert_eq!(paths, ["x b/c.txt", "ю.py", "gone.py", "new dir/f.py"]);
         assert_eq!(unquote_path("\"a\\\"b\\\\c\\tq\""), "a\"b\\c\tq");
         assert_eq!(unquote_path("plain"), "plain");
+    }
+
+    /// git ends the `---` and `+++` lines with a TAB when the name has a space, quoted or not.
+    #[test]
+    fn diff_paths_with_spaces_lose_gits_tab() {
+        let diff = "diff --git a/my file.txt b/my file.txt\nindex 1..2 100644\n--- a/my file.txt\t\n+++ b/my file.txt\t\n@@ -1 +1 @@\n-x\n+y\n\
+                    diff --git a/gone file.py b/gone file.py\ndeleted file mode 100644\nindex 1..0\n--- a/gone file.py\t\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n\
+                    diff --git \"a/\\321\\216 x.py\" \"b/\\321\\216 x.py\"\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ \"b/\\321\\216 x.py\"\t\n@@ -0,0 +1 @@\n+x\n\
+                    diff --git \"a/t\\t\" \"b/t\\t\"\nindex 1..2 100644\n--- \"a/t\\t\"\n+++ \"b/t\\t\"\n@@ -1 +1 @@\n-x\n+y\n";
+        let paths: Vec<String> = split_diff(diff).into_iter().map(|f| f.0).collect();
+        assert_eq!(paths, ["my file.txt", "gone file.py", "ю x.py", "t\t"]);
     }
 
     #[test]
