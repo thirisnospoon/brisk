@@ -31,6 +31,18 @@ pub fn home() -> Option<PathBuf> {
     sys::home(&|k| std::env::var_os(k))
 }
 
+/// The per-user folders that hold everything else, as places nobody works in directly:
+/// Desktop, Documents and Downloads (under the home folder, and where the shell keeps them).
+pub fn user_folders() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = home().map(|h| ["Desktop", "Documents", "Downloads"].iter().map(|n| h.join(n)).collect()).unwrap_or_default();
+    for p in sys::known_user_folders() {
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 /// Where a path can start: the drive letters on Windows (`C:\`, `D:\`, …), `/` elsewhere.
 /// Asks no drive anything, so a dead network drive does not hang it.
 pub fn roots() -> Vec<PathBuf> {

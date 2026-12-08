@@ -21,3 +21,7 @@ pub fn home(env: Env) -> Option<PathBuf> {
 pub fn roots() -> Vec<PathBuf> {
     vec![PathBuf::from("/")]
 }
+
+pub fn known_user_folders() -> Vec<PathBuf> {
+    Vec::new()
+}
