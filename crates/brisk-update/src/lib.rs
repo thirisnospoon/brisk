@@ -24,6 +24,7 @@
 //! `file://` URLs. Release builds ignore it (the smoke build turns it on with the
 //! `test-feed` feature).
 
+pub mod manifest;
 mod sign;
 
 pub use sign::{signature, Signature};
@@ -373,17 +374,9 @@ fn install_with(zip: &Path, dir: &Path, check: impl Fn(&Path) -> Result<(), Stri
     let staging = dir.join(".brisk-update");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
-    let out = brisk_platform::process::command(system_tool("tar"))
-        .arg("-xf")
-        .arg(zip)
-        .arg("-C")
-        .arg(&staging)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot start tar: {e}"))?;
-    if !out.status.success() {
+    if let Err(e) = unpack(zip, &staging) {
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("cannot unpack the update: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(e);
     }
     // An installed Brisk stays installed: the zip's `portable` marker is not copied in.
     let installed = !dir.join("portable").exists();
@@ -402,6 +395,23 @@ fn install_with(zip: &Path, dir: &Path, check: impl Fn(&Path) -> Result<(), Stri
     });
     let _ = std::fs::remove_dir_all(&staging);
     res
+}
+
+/// Unpacks `zip` into the folder `dest` with the system's `tar` (which reads zips on Windows
+/// and keeps every entry inside `dest`).
+pub(crate) fn unpack(zip: &Path, dest: &Path) -> Result<(), String> {
+    let out = brisk_platform::process::command(system_tool("tar"))
+        .arg("-xf")
+        .arg(zip)
+        .arg("-C")
+        .arg(dest)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot start tar: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("cannot unpack the update: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(())
 }
 
 /// The folder inside the unpacked zip that holds `brisk.exe` (the zip has one top folder,

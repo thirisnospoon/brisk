@@ -12,6 +12,8 @@ test-feed = []
 
 [dependencies]
 brisk-platform.workspace = true
+# ed25519 for the signed update manifest; already in the app through rustls.
+ring = "0.17"
 serde_json = "1"
 sha2 = "0.10"
 
