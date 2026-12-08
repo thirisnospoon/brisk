@@ -117,7 +117,7 @@ fn crash_reason_from_stderr() {
 fn real_ty() {
     let ty = std::env::var_os("BRISK_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
     let Some(ty) = ty else {
-        eprintln!("ty not found, skipping");
+        brisk_platform::skip_test("ty", "real_ty");
         return;
     };
     let root = std::env::temp_dir().join(format!("brisk-lsp-{}", std::process::id()));
@@ -245,7 +245,7 @@ fn markdown_inline() {
 fn real_ty_source_root() {
     let ty = std::env::var_os("BRISK_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
     let Some(ty) = ty else {
-        eprintln!("ty not found, skipping");
+        brisk_platform::skip_test("ty", "real_ty");
         return;
     };
     let root = std::env::temp_dir().join(format!("brisk-lsp-roots-{}", std::process::id()));
@@ -270,7 +270,7 @@ fn real_ty_source_root() {
 #[test]
 fn real_typescript() {
     let Some(tsc) = std::env::var_os("BRISK_TEST_TSC").map(PathBuf::from) else {
-        eprintln!("BRISK_TEST_TSC not set, skipping");
+        brisk_platform::skip_test("tsc", "real_typescript");
         return;
     };
     let root = std::env::temp_dir().join(format!("brisk-lsp-ts-{}", std::process::id()));

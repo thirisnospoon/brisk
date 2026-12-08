@@ -329,7 +329,7 @@ fn venv_detection_and_labels() {
 fn run_real_python() {
     let root = tmp("real");
     let Some(py) = discover_all(&root).into_iter().next() else {
-        eprintln!("no python found, skipping");
+        brisk_platform::skip_test("python", "run_real_python");
         return;
     };
     let script = root.join("my script.py");
@@ -382,7 +382,10 @@ fn run_real_python() {
 #[test]
 fn stdout_stderr_lines_whole() {
     let root = tmp("order");
-    let Some(py) = discover_all(&root).into_iter().next() else { return };
+    let Some(py) = discover_all(&root).into_iter().next() else {
+        brisk_platform::skip_test("python", "brisk-run");
+        return;
+    };
     let script = root.join("order.py");
     // The pauses keep the program slower than the readers, as a program in the Run console
     // usually is. Lines written back to back on two pipes reach the two reader threads at
@@ -418,7 +421,10 @@ fn stdout_stderr_lines_whole() {
 #[test]
 fn stop_kills_tree() {
     let root = tmp("stop");
-    let Some(py) = discover_all(&root).into_iter().next() else { return };
+    let Some(py) = discover_all(&root).into_iter().next() else {
+        brisk_platform::skip_test("python", "brisk-run");
+        return;
+    };
     let script = root.join("sleepy.py");
     std::fs::write(
         &script,
@@ -559,10 +565,13 @@ fn pytest_tree_view_params_export_history() {
 #[test]
 fn pytest_real_run() {
     let root = tmp("pytest");
-    let Some(py) = discover_all(&root).into_iter().next() else { return };
+    let Some(py) = discover_all(&root).into_iter().next() else {
+        brisk_platform::skip_test("python", "brisk-run");
+        return;
+    };
     let ok = std::process::Command::new(&py.path).args(["-c", "import pytest"]).status().is_ok_and(|s| s.success());
     if !ok {
-        eprintln!("pytest not installed, skipping");
+        brisk_platform::skip_test("pytest", "pytest_real_run");
         return;
     }
     std::fs::create_dir_all(root.join("tests")).unwrap();
@@ -646,7 +655,10 @@ fn pytest_real_run() {
 #[test]
 fn unittest_and_doctest_real_runs() {
     let root = tmp("unittest");
-    let Some(py) = discover_all(&root).into_iter().next() else { return };
+    let Some(py) = discover_all(&root).into_iter().next() else {
+        brisk_platform::skip_test("python", "brisk-run");
+        return;
+    };
     std::fs::create_dir_all(root.join("tests")).unwrap();
     std::fs::write(root.join("tests/__init__.py"), "").unwrap();
     std::fs::write(

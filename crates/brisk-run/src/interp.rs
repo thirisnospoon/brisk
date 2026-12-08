@@ -282,14 +282,14 @@ mod tests {
             .filter(|p| p.is_file())
             .find_map(|p| probe(&p));
         let Some(base) = base else {
-            eprintln!("no python found, skipping");
+            brisk_platform::skip_test("python", "probe_in_non_ascii_path");
             return;
         };
         let d = std::env::temp_dir().join(format!("brisk-probe-utf8-{}", std::process::id())).join("venv тест ü");
         let _ = std::fs::remove_dir_all(&d);
         let made = Command::new(&base.path).args(["-m", "venv", "--without-pip"]).arg(&d).stdout(Stdio::null()).stderr(Stdio::null()).status();
         if !made.is_ok_and(|s| s.success()) {
-            eprintln!("python -m venv failed, skipping");
+            brisk_platform::skip_test("python", "probe_in_non_ascii_path (venv)");
             return;
         }
         let py = venv_python(&d).expect("venv python");

@@ -70,9 +70,12 @@ fn huge_length_ends_the_stream() {
 /// The whole flow against a real debugpy (skipped when there is none).
 #[test]
 fn debug_a_script() {
-    let Some(py) = python() else { return };
+    let Some(py) = python() else {
+        brisk_platform::skip_test("python", "debugpy tests");
+        return;
+    };
     let Ok(cmd) = adapter_command(&py) else {
-        eprintln!("no debugpy, skipping");
+        brisk_platform::skip_test("debugpy", "debug_a_script");
         return;
     };
     let dir = std::env::temp_dir().join(format!("brisk-dap-{}", std::process::id()));
@@ -154,8 +157,14 @@ fn python_processes_filter() {
 /// A logpoint prints and goes on; a hit count stops on that hit only (real debugpy).
 #[test]
 fn logpoint_and_hit_count() {
-    let Some(py) = python() else { return };
-    let Ok(cmd) = adapter_command(&py) else { return };
+    let Some(py) = python() else {
+        brisk_platform::skip_test("python", "debugpy tests");
+        return;
+    };
+    let Ok(cmd) = adapter_command(&py) else {
+        brisk_platform::skip_test("debugpy", "logpoint_and_hit_count");
+        return;
+    };
     let dir = std::env::temp_dir().join(format!("brisk-dap-log-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("loop.py");

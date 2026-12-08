@@ -73,7 +73,7 @@ fn real_ruff() {
     std::fs::create_dir_all(&root).unwrap();
     let ruff = brisk_run::discover_all(&root).iter().find_map(|i| find_ruff(Some(&i.path))).or_else(|| find_ruff(None));
     let Some(ruff) = ruff else {
-        eprintln!("ruff not found, skipping");
+        brisk_platform::skip_test("ruff", "real_ruff");
         return;
     };
     // Pin the rules: the machine may have a user-level ruff config.
@@ -139,7 +139,11 @@ fn ty_project_check_merges_with_ruff() {
 /// The bundled ty over a small project (skipped when it is not there).
 #[test]
 fn ty_checks_a_project() {
-    let Some(ty) = bundled_tool("ty") else { return };
+    let on_path = || std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe("ty"))).find(|p| p.is_file()));
+    let Some(ty) = bundled_tool("ty").or_else(on_path) else {
+        brisk_platform::skip_test("ty", "ty_checks_a_project");
+        return;
+    };
     let root = std::env::temp_dir().join(format!("brisk-ty-project-{}", std::process::id()));
     std::fs::create_dir_all(root.join("pkg")).unwrap();
     std::fs::write(root.join("pkg").join("m.py"), "x: int = 'a'\n").unwrap();

@@ -317,7 +317,7 @@ mod tests {
     fn real_sweep() {
         let ty = std::env::var_os("BRISK_TEST_TY").map(std::path::PathBuf::from).or_else(|| crate::find_tool("ty", None));
         let Some(ty) = ty else {
-            eprintln!("ty not found, skipping");
+            brisk_platform::skip_test("ty", "real_sweep");
             return;
         };
         let root = std::env::temp_dir().join(format!("brisk-lsp-manager-{}", std::process::id()));
