@@ -226,6 +226,44 @@ fn secret_key_follows_the_server() {
     assert_eq!(changed(&|d| d.host = "DB.prod.internal".into()), key);
 }
 
+/// A password saved under the bare id (before passwords were keyed by the server) is found,
+/// moved to the new key, and the old entry removed only once the move succeeded.
+#[test]
+fn password_saved_under_the_id_is_migrated() {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.host = "db".into();
+    let store = RefCell::new(HashMap::from([(ds.id.clone(), "old-pw".to_string())]));
+    let load = |k: &str| store.borrow().get(k).cloned();
+    let save = |k: &str, v: &str| {
+        store.borrow_mut().insert(k.to_string(), v.to_string());
+        Ok(())
+    };
+    let forget = |k: &str| {
+        store.borrow_mut().remove(k);
+    };
+    assert_eq!(ds.saved_password_in(load, save, forget).as_deref(), Some("old-pw"));
+    assert_eq!(store.borrow().get(&ds.secret_key()).map(String::as_str), Some("old-pw"));
+    assert!(!store.borrow().contains_key(&ds.id), "old entry removed");
+    assert_eq!(ds.saved_password_in(load, save, forget).as_deref(), Some("old-pw"), "found under the new key");
+
+    // A failed save keeps the old entry.
+    let kept = RefCell::new(HashMap::from([(ds.id.clone(), "old-pw".to_string())]));
+    let load = |k: &str| kept.borrow().get(k).cloned();
+    let fail = |_: &str, _: &str| Err(std::io::Error::other("no"));
+    let forget = |k: &str| {
+        kept.borrow_mut().remove(k);
+    };
+    assert_eq!(ds.saved_password_in(load, fail, forget).as_deref(), Some("old-pw"));
+    assert!(kept.borrow().contains_key(&ds.id));
+
+    // The new key wins over a leftover old entry; nothing saved is None.
+    let both = HashMap::from([(ds.id.clone(), "old".to_string()), (ds.secret_key(), "new".to_string())]);
+    assert_eq!(ds.saved_password_in(|k| both.get(k).cloned(), |_, _| Ok(()), |_| {}).as_deref(), Some("new"));
+    assert_eq!(ds.saved_password_in(|_| None, |_, _| Ok(()), |_| {}), None);
+}
+
 /// Live server tests: `BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres cargo test -p brisk-db -- --ignored`
 fn live(var: &str) -> Option<(DataSource, String)> {
     let url = std::env::var(var).ok()?;

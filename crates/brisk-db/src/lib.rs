@@ -277,6 +277,32 @@ impl DataSource {
         format!("db:{}|{:?}|{}@{}:{}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port)
     }
 
+    /// The password saved for it, if any. One saved before passwords were keyed by the server
+    /// too (under the bare id) is moved to [`Self::secret_key`] the first time it is read.
+    /// That old entry says nothing about the server it was saved for, so it is trusted once,
+    /// as the version that saved it did.
+    pub fn saved_password(&self) -> Option<String> {
+        self.saved_password_in(load_password, store_password, forget_password)
+    }
+
+    fn saved_password_in(
+        &self,
+        load: impl Fn(&str) -> Option<String>,
+        store: impl Fn(&str, &str) -> std::io::Result<()>,
+        forget: impl Fn(&str),
+    ) -> Option<String> {
+        let key = self.secret_key();
+        if let Some(p) = load(&key) {
+            return Some(p);
+        }
+        let old = load(&self.id)?;
+        // Removed only once it is safe under the new key: a failed save keeps the old one.
+        if store(&key, &old).is_ok() {
+            forget(&self.id);
+        }
+        Some(old)
+    }
+
     pub fn sqlite_path(&self, project_root: &Path) -> std::path::PathBuf {
         let p = Path::new(self.file.trim());
         if p.is_absolute() {

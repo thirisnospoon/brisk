@@ -223,9 +223,8 @@ impl DbModel {
                 // Nothing is written for it (no dataSources.json in the project, no password in
                 // the secret store) until the user saves it in the data source dialog; till
                 // then it is found again in .env on each open, its password kept in memory.
-                if let Some(pw) = &found.password {
-                    session_passwords.insert(ds.secret_key(), pw.clone());
-                }
+                // A URL without a password connects without one, as it says.
+                session_passwords.insert(ds.secret_key(), found.password.clone().unwrap_or_default());
                 let file = found.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 note = Some(format!("Found data source {} in {} ({})", ds.display_name(), file, found.var));
                 sources.push(ds);
@@ -370,8 +369,10 @@ impl DbModel {
         if let Some(p) = self.session_passwords.get(&key) {
             return Some(p.clone());
         }
+        // Nothing saved: asked for, rather than tried empty (an empty password that was entered
+        // is saved as such).
         if ds.save_password {
-            return Some(brisk_db::load_password(&key).unwrap_or_default());
+            return ds.saved_password();
         }
         None
     }
@@ -1101,24 +1102,33 @@ impl DbModel {
         }
         let id = d.ds.id.clone();
         let key = d.ds.secret_key();
-        // The password saved for the server before this edit is not the new server's.
-        if let Some(old) = d.editing.and_then(|i| self.sources.get(i)).map(DataSource::secret_key).filter(|old| *old != key) {
+        let before = d.editing.and_then(|i| self.sources.get(i)).cloned();
+        // A password typed here (or the one of a new data source) is the password. Left as
+        // "<saved>", it is the one known before this edit (saved, also under the old bare-id
+        // key, or entered this session), kept when the user changed the server here; none known
+        // stays none, so the next connect asks instead of an empty one replacing it.
+        let password = match &before {
+            Some(b) if !d.password_dirty => self.password_for(b),
+            _ => Some(d.password.clone()),
+        };
+        if let Some(old) = before.as_ref().map(DataSource::secret_key).filter(|old| *old != key) {
             brisk_db::forget_password(&old);
             self.session_passwords.remove(&old);
         }
-        brisk_db::forget_password(&id);
         // Password storage: "Forever" keeps it encrypted per user; "Never" only for this session.
         if d.ds.driver != Driver::Sqlite {
-            if d.ds.save_password {
-                if d.password_dirty || d.editing.is_none() || brisk_db::load_password(&key).is_none() {
-                    if let Err(e) = brisk_db::store_password(&key, &d.password) {
+            if !d.ds.save_password {
+                brisk_db::forget_password(&key);
+                brisk_db::forget_password(&id);
+            }
+            if let Some(pw) = password {
+                if d.ds.save_password && brisk_db::load_password(&key).as_deref() != Some(pw.as_str()) {
+                    if let Err(e) = brisk_db::store_password(&key, &pw) {
                         self.toast(format!("Cannot save password: {e}"), true, cx);
                     }
                 }
-            } else {
-                brisk_db::forget_password(&key);
+                self.session_passwords.insert(key, pw);
             }
-            self.session_passwords.insert(key, d.password.clone());
         }
         let di = match d.editing {
             Some(i) if i < self.sources.len() => {
