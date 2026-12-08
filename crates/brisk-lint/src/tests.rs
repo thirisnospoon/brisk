@@ -48,6 +48,9 @@ fn apply_edits_clamps_columns_and_keeps_insertion_order() {
     // A column past the line's end stops at the end, before its newline.
     assert_eq!(apply_edits("ab\ncd\nef\n", &[edit(0, 0, 0, 4, "X")]), "X\ncd\nef\n");
     assert_eq!(apply_edits("ab\ncd", &[edit(1, 9, 1, 9, "!")]), "ab\ncd!");
+    // On CRLF lines too: the `\r` stays.
+    assert_eq!(apply_edits("ab\r\ncd", &[edit(0, 0, 0, 99, "X")]), "X\r\ncd");
+    assert_eq!(apply_edits("ab\r\ncd\r\n", &[edit(0, 9, 0, 9, "!")]), "ab!\r\ncd\r\n");
     // Insertions at one place in the order given, before a replacement starting there.
     assert_eq!(apply_edits("x", &[edit(0, 0, 0, 0, "a"), edit(0, 0, 0, 0, "b")]), "abx");
     assert_eq!(apply_edits("xy", &[edit(0, 0, 0, 1, "R"), edit(0, 0, 0, 0, "a"), edit(0, 0, 0, 0, "b")]), "abRy");
