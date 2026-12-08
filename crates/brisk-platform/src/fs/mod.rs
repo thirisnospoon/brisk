@@ -34,8 +34,31 @@ pub fn strip_verbatim(p: &Path) -> PathBuf {
 
 /// `std::fs::canonicalize` without the verbatim prefix ([`strip_verbatim`]); `p` itself when
 /// it cannot be resolved (it does not exist, or the share is offline).
+///
+/// A path on a mapped network drive keeps its drive letter: canonicalizing `Z:\proj` gives
+/// the share (`\\srv\share\proj`), and cmd.exe refuses a UNC current folder, so terminals and
+/// run configurations started in the project would start elsewhere.
 pub fn canonicalize(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).map(|c| strip_verbatim(&c)).unwrap_or_else(|_| p.to_path_buf())
+    match std::fs::canonicalize(p) {
+        Ok(c) => keep_drive_letter(p, strip_verbatim(&c)),
+        Err(_) => p.to_path_buf(),
+    }
+}
+
+/// `canonical` (the resolved form of `p`), unless it is a UNC path while `p` was on a drive
+/// letter: then `p` made absolute (`..` and `.` resolved) without resolving the drive mapping.
+fn keep_drive_letter(p: &Path, canonical: PathBuf) -> PathBuf {
+    use std::path::{Component, Prefix};
+    fn prefix_is(q: &Path, f: impl Fn(Prefix) -> bool) -> bool {
+        matches!(q.components().next(), Some(Component::Prefix(pre)) if f(pre.kind()))
+    }
+    if !prefix_is(&canonical, |k| matches!(k, Prefix::UNC(..) | Prefix::VerbatimUNC(..))) {
+        return canonical;
+    }
+    match std::path::absolute(p) {
+        Ok(abs) if prefix_is(&abs, |k| matches!(k, Prefix::Disk(_))) => abs,
+        _ => canonical,
+    }
 }
 
 fn strip_verbatim_str(s: &str) -> Option<String> {
@@ -172,6 +195,17 @@ mod tests {
             assert!(c.is_absolute() && !c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
         }
         assert_eq!(canonicalize(Path::new("no/such/dir")), Path::new("no/such/dir"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn mapped_drive_keeps_its_letter() {
+        let share = PathBuf::from(r"\\srv\share\proj");
+        assert_eq!(keep_drive_letter(Path::new(r"Z:\proj"), share.clone()), Path::new(r"Z:\proj"));
+        assert_eq!(keep_drive_letter(Path::new(r"Z:\proj\sub\.."), share.clone()), Path::new(r"Z:\proj"));
+        // A UNC path given as UNC, and a local drive, resolve as before.
+        assert_eq!(keep_drive_letter(Path::new(r"\\srv\share\proj"), share.clone()), share);
+        assert_eq!(keep_drive_letter(Path::new(r"c:\PROJ"), PathBuf::from(r"C:\proj")), Path::new(r"C:\proj"));
     }
 
     #[test]
