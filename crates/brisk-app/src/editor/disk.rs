@@ -169,7 +169,8 @@ impl Editor {
         Ok(true)
     }
 
-    /// Replace the buffer with the file's current contents (one undoable step); true when the
+    /// Replace the buffer with the file's current contents (one undoable step, unless the tab
+    /// could not be read before and shows a placeholder); true when the
     /// text changed. When the file cannot be read as text now, an editable buffer is left
     /// alone under a [`Conflict::Unreadable`] banner, and a read-only one (`read_error`) takes
     /// whatever was read with the new reason.
@@ -182,6 +183,9 @@ impl Editor {
             self.disk_conflict = Some(Conflict::Unreadable { at, reason });
             return false;
         }
+        // The text of a tab that could not be read is a placeholder ("" or U+FFFD text), not
+        // a version of the file: Undo must not bring it back (autosave would write it).
+        let placeholder = self.read_error.is_some();
         self.read_error = err;
         self.encoding = enc;
         self.disk_stamp = at;
@@ -194,6 +198,10 @@ impl Editor {
         if text == self.buffer.text() {
             self.buffer.mark_saved();
             return false;
+        }
+        if placeholder {
+            self.buffer.reset_text(&text);
+            return true;
         }
         // Edits only the changed lines: the caret, breakpoints and bookmarks follow their text.
         self.buffer.set_text(&text);
