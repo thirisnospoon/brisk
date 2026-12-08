@@ -357,44 +357,89 @@ pub fn install_dir() -> Option<PathBuf> {
 /// replaced or added. On a failure the files already swapped are put back. For the setup,
 /// whose zip comes inside its own signed exe; the in-app update uses [`install_update`].
 pub fn install(zip: &Path, dir: &Path) -> Result<usize, String> {
-    install_with(zip, dir, |_| Ok(()))
+    let _lock = InstallLock::take(dir)?;
+    install_locked(zip, dir, None)
 }
 
 /// [`install`] for a downloaded update: when the running exe is signed, the package's
 /// brisk.exe must carry a valid signature of the same publisher, or nothing is swapped in.
 pub fn install_update(zip: &Path, dir: &Path) -> Result<usize, String> {
+    let _lock = InstallLock::take(dir)?;
     let running = std::env::current_exe().map(|e| signature(&e)).unwrap_or(Signature::Unsigned);
-    install_with(zip, dir, |root| {
+    install_locked(zip, dir, Some(&|root: &Path| {
         let exe = if cfg!(windows) { "brisk.exe" } else { "brisk" };
         sign::check(&running, &signature(&root.join(exe))).map_err(|e| format!("not installed: {e}"))
-    })
+    }))
 }
 
-fn install_with(zip: &Path, dir: &Path, check: impl Fn(&Path) -> Result<(), String>) -> Result<usize, String> {
-    let staging = dir.join(".brisk-update");
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
-    if let Err(e) = unpack(zip, &staging) {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(e);
+/// What [`InstallLock::take`] says when another window holds the lock.
+pub const BUSY: &str = "another Brisk window is installing the update";
+/// The lock file in the install folder.
+const LOCK_FILE: &str = ".brisk-update.lock";
+/// The name start of the per-process folders an update unpacks and downloads into.
+const STAGING_PREFIX: &str = ".brisk-update-";
+const DOWNLOAD_PREFIX: &str = ".brisk-download-";
+
+/// Held while an update is downloaded and swapped in, so two windows never install at once:
+/// an exclusive lock on `.brisk-update.lock` in the install folder. The system lets go of it
+/// when the process ends, so a crash leaves no stale lock (the file itself stays, empty).
+struct InstallLock {
+    _file: std::fs::File,
+}
+
+impl InstallLock {
+    fn take(dir: &Path) -> Result<InstallLock, String> {
+        let p = dir.join(LOCK_FILE);
+        let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&p).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
+        match f.try_lock() {
+            Ok(()) => Ok(InstallLock { _file: f }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(BUSY.into()),
+            Err(std::fs::TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", p.display())),
+        }
     }
+}
+
+/// A folder of this process only, `<dir>/<prefix><pid>-<random>`, removed when dropped.
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn new(dir: &Path, prefix: &str) -> Result<WorkDir, String> {
+        let p = dir.join(format!("{prefix}{}-{}", std::process::id(), manifest::hex(&manifest::random::<8>()?)));
+        // create_dir, not create_dir_all: the folder must be a new one.
+        std::fs::create_dir(&p).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
+        Ok(WorkDir(p))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Unpacks `zip` into a staging folder of this process and swaps its files into `dir`. The
+/// caller holds the [`InstallLock`].
+type Check<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+fn install_locked(zip: &Path, dir: &Path, check: Option<Check>) -> Result<usize, String> {
+    let staging = WorkDir::new(dir, STAGING_PREFIX)?;
+    unpack(zip, &staging.0)?;
     // An installed Brisk stays installed: the zip's `portable` marker is not copied in.
     let installed = !dir.join("portable").exists();
-    let res = package_root(&staging).and_then(|root| {
+    let root = package_root(&staging.0)?;
+    if let Some(check) = check {
         check(&root)?;
-        if installed {
-            let _ = std::fs::remove_file(root.join("portable"));
-        }
-        let version = root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string);
-        let n = swap(&root, dir)?;
-        // Apps & features shows the new version.
-        if let (true, Some(v)) = (installed && brisk_platform::install::is_installed_exe(), version) {
-            let _ = brisk_platform::install::set_version(&v);
-        }
-        Ok(n)
-    });
-    let _ = std::fs::remove_dir_all(&staging);
-    res
+    }
+    if installed {
+        let _ = std::fs::remove_file(root.join("portable"));
+    }
+    let version = root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string);
+    let n = swap(&root, dir)?;
+    // Apps & features shows the new version.
+    if let (true, Some(v)) = (installed && brisk_platform::install::is_installed_exe(), version) {
+        let _ = brisk_platform::install::set_version(&v);
+    }
+    Ok(n)
 }
 
 /// Unpacks `zip` into the folder `dest` with the system's `tar` (which reads zips on Windows
@@ -542,18 +587,37 @@ fn made_within(p: &Path, window: std::time::Duration) -> bool {
 }
 
 /// Removes the files a previous update retired, and the folders that held only them. Files
-/// of an exe that still runs stay until a later start. A staging folder of an install in
-/// progress (made in the last ten minutes) stays.
+/// of an exe that still runs stay until a later start. The folders of an update that
+/// stopped half way go too, unless another window is installing one right now.
 pub fn clean_old(dir: &Path) {
     clean_old_with(dir, STAGING_IN_USE)
 }
 
 fn clean_old_with(dir: &Path, in_use: std::time::Duration) {
-    // Another Brisk window may be installing an update from it right now (unpacking, then
-    // moving its files in): a staging folder made in the last minutes is left for later.
-    let staging = dir.join(".brisk-update");
-    if !made_within(&staging, in_use) {
-        let _ = std::fs::remove_dir_all(&staging);
+    // Per-process staging and download folders: only while no window holds the lock, since
+    // the one that does is using its folders.
+    let leftovers: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(STAGING_PREFIX) || n.starts_with(DOWNLOAD_PREFIX)))
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    if !leftovers.is_empty() {
+        if let Ok(_lock) = InstallLock::take(dir) {
+            for p in leftovers {
+                let _ = std::fs::remove_dir_all(p);
+            }
+        }
+    }
+    // The shared folders of Brisk 0.7.2 and older, which take no lock: one made in the last
+    // minutes may be in use by an older window, and is left for later.
+    for old in [".brisk-update", ".brisk-download"] {
+        let staging = dir.join(old);
+        if !made_within(&staging, in_use) {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
     }
     for rel in files(dir) {
         if rel.starts_with("data") || !rel.to_string_lossy().ends_with(OLD_SUFFIX) {
@@ -819,6 +883,29 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         clean_old_with(&dir, std::time::Duration::from_millis(10));
         assert!(!dir.join(".brisk-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two installs never run at once; each process unpacks into its own folder, and leftovers
+    /// of a crashed one go only while nobody holds the lock.
+    #[test]
+    fn one_install_at_a_time_in_folders_of_its_own() {
+        let dir = temp("lock");
+        let lock = InstallLock::take(&dir).unwrap();
+        assert_eq!(InstallLock::take(&dir).err().as_deref(), Some(BUSY));
+        assert_eq!(install(&dir.join("none.zip"), &dir).unwrap_err(), BUSY);
+        let (a, b) = (WorkDir::new(&dir, STAGING_PREFIX).unwrap(), WorkDir::new(&dir, STAGING_PREFIX).unwrap());
+        assert_ne!(a.0, b.0);
+        assert!(a.0.file_name().unwrap().to_string_lossy().starts_with(&format!("{STAGING_PREFIX}{}-", std::process::id())));
+        let left = a.0.clone();
+        std::mem::forget(a);
+        clean_old(&dir);
+        assert!(left.is_dir(), "kept while the lock is held");
+        drop(lock);
+        drop(b);
+        clean_old(&dir);
+        assert!(!left.exists());
+        InstallLock::take(&dir).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
