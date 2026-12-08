@@ -327,6 +327,16 @@ fn replace_ranges_is_one_undo_step() {
 }
 
 #[test]
+fn replace_ranges_puts_insertions_before_a_replacement_at_the_same_place() {
+    // LSP order, as `brisk_lint::apply_edits` gives "abRy".
+    let mut b = Buffer::new("xy");
+    b.replace_ranges(vec![(0..1, "R".into()), (0..0, "a".into()), (0..0, "b".into())]);
+    assert_eq!(b.text(), "abRy");
+    b.undo();
+    assert_eq!(b.text(), "xy");
+}
+
+#[test]
 fn close_carets_with_overlapping_deletes_do_not_panic() {
     // Ctrl+Delete with carets at 1 and 3: edits 1..4 and 3..4 overlap.
     let mut b = Buffer::new("abcd");

@@ -597,10 +597,14 @@ impl Buffer {
     }
 
     /// Apply non-overlapping replacements (char ranges in the current text) as one undoable
-    /// step, keeping the carets where they were relative to the text — quick fixes.
+    /// step, keeping the carets where they were relative to the text — quick fixes. As in LSP
+    /// (and `brisk_lint::apply_edits`), insertions at a place come first, in the order given,
+    /// then a replacement starting there.
     pub fn replace_ranges(&mut self, edits: Vec<(Range<usize>, String)>) {
         let len = self.len_chars();
-        let edits = edits.into_iter().map(|(r, s)| (r.start.min(len)..r.end.min(len).max(r.start.min(len)), s)).collect();
+        let mut edits: Vec<_> = edits.into_iter().map(|(r, s)| (r.start.min(len)..r.end.min(len).max(r.start.min(len)), s)).collect();
+        // Stable: insertions at one place keep their order.
+        edits.sort_by_key(|(r, _)| (r.start, !r.is_empty()));
         let sels = self.selections.clone();
         self.apply_with(edits, EditKind::Other, false, |map, _| {
             sels.iter().map(|s| Selection { anchor: map(s.anchor, false), head: map(s.head, false), goal_col: None }).collect()
