@@ -621,6 +621,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         use brisk_run::devcontainer::{self as dc, DockerMark};
+        // The Compose file or Dockerfile is the project's: it builds and runs its containers.
+        if !self.require_trust(cx) {
+            return;
+        }
         let Ok(rel) = path.strip_prefix(&self.root) else {
             self.show_toast("Only files of the project can be run on a Docker engine".into(), true, cx);
             return;

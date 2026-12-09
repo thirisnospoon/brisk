@@ -126,6 +126,11 @@ impl PythonEnv {
 
     /// The SSH interpreter with this URI, selected or not.
     pub fn ssh_by_uri(&self, uri: &str) -> Option<SshInterpreter> {
+        // The URI often comes from the project's run.json: no host it names is connected to
+        // until the project is trusted.
+        if brisk_platform::trust::restricted() {
+            return None;
+        }
         self.ssh.iter().find(|s| s.uri() == uri).cloned()
     }
 
@@ -546,10 +551,19 @@ impl Workspace {
     }
 
     pub(super) fn sync_env(&mut self, m: Manager, cx: &mut Context<Self>) {
+        // uv and Poetry build and install the project.
+        if !self.require_trust(cx) {
+            return;
+        }
         self.env.update(cx, |e, cx| e.sync_env(m, cx));
     }
 
     pub(super) fn create_venv(&mut self, base: PathBuf, cx: &mut Context<Self>) {
+        // The new environment becomes the project interpreter and is offered the project's
+        // requirements, which run their build code when installed.
+        if !self.require_trust(cx) {
+            return;
+        }
         self.env.update(cx, |e, cx| e.create_venv(base, cx));
     }
 

@@ -334,6 +334,10 @@ impl Workspace {
 
     /// debugpy's adapter (with the project interpreter) injects itself into `pid`.
     pub(super) fn attach_to_process(&mut self, pid: u32, label: String, cx: &mut Context<Self>) {
+        // The adapter runs with the project's interpreter.
+        if !self.require_trust(cx) {
+            return;
+        }
         if self.debug.read(cx).is_live() {
             self.debug.update(cx, |d, cx| d.stop(cx));
         }
