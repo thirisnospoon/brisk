@@ -732,6 +732,8 @@ impl DbModel {
         };
         let driver = self.sources[di].driver;
         let shown = (!brisk_db::safe_to_rerun(&stmt, driver)).then(|| out.clone());
+        // Rows beyond the page exist but are not written: said in the note, not left to guess.
+        let only_shown = shown.as_ref().is_some_and(|o| o.truncated || o.offset > 0);
         let table = match &grid.read(cx).table {
             Some(t) if t.base.is_none() => brisk_db::table_name(driver, &t.schema, &t.table),
             _ => "result".to_string(),
@@ -758,6 +760,11 @@ impl DbModel {
         cx.spawn(async move |_, cx| {
             let r = task.await;
             let _ = grid.update(cx, |g, cx| match r {
+                Ok((n, p)) if only_shown => g.set_note(
+                    format!("Exported only the {n} rows shown to {}: the statement changes data, so it was not run again for the rest", p.display()),
+                    true,
+                    cx,
+                ),
                 Ok((n, p)) => g.set_note(format!("Exported {n} rows to {}", p.display()), false, cx),
                 Err(e) => g.set_note(first_line(&e), true, cx),
             });
