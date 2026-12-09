@@ -211,9 +211,14 @@ impl Repo {
         // `git commit` would finish the operation with this commit: during a merge, a merge
         // commit that records the other branch as merged without all of its changes. git
         // itself refuses `git commit <paths>` there.
-        let pending = self.pending_operation().or_else(|| self.rebase_state().map(|_| "rebase"));
-        if let Some(op) = pending {
+        if let Some(op) = self.pending_operation() {
             return Err(GitError(format!("A {op} is in progress: changes cannot be committed in part now. Include the whole files, or finish the {op} first")));
+        }
+        // A rebase stopped for editing is where commits are split in part, so that is allowed.
+        // Stopped on conflicts, the commit is made from HEAD and would not see them: they are
+        // resolved first, as `git commit` asks.
+        if self.rebase_state().is_some() && !self.conflicts()?.is_empty() {
+            return Err(GitError("The rebase stopped on conflicts: resolve them before committing".into()));
         }
         let git_dir = PathBuf::from(self.git(&["rev-parse", "--absolute-git-dir"])?.trim());
         let index = git_dir.join("brisk-partial-index");

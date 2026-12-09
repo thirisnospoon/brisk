@@ -45,9 +45,7 @@ impl Workspace {
         if self.lsp.ts.state == TyState::Ready {
             if self.lsp.servers.get(TS).is_none() {
                 // Crashed: started again after a pause, unless it keeps crashing.
-                if let Some(stop) = self.lsp.servers.take_exited(TS) {
-                    self.insight_server_stopped(&stop, cx);
-                }
+                self.take_exited_server(TS, cx);
             }
             return;
         }

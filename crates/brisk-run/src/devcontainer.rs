@@ -277,9 +277,35 @@ pub fn project_name(root: &Path) -> String {
 /// project (a dev container and its images): `C:\a\backend` and `C:\b\backend` must not
 /// share a container, or bringing up one removes the other's.
 pub fn unique_name(root: &Path) -> String {
+    format!("{}-{:06x}", project_name(root), path_hash(root))
+}
+
+/// A short hash of the whole project path (as Windows compares paths there), the same on
+/// every open.
+pub(crate) fn path_hash(root: &Path) -> u64 {
     let path = root.to_string_lossy();
     let key = if cfg!(windows) { path.to_lowercase().replace('/', "\\") } else { path.into_owned() };
-    format!("{}-{:06x}", project_name(root), fnv(key.trim_end_matches(['\\', '/']).as_bytes()) & 0xff_ffff)
+    fnv(key.trim_end_matches(['\\', '/']).as_bytes()) & 0xff_ffff
+}
+
+/// The label that records, on each dev container, the project folder it was made for.
+const PROJECT_LABEL: &str = "brisk.project";
+
+/// The dev containers in `listing` (`docker ps` lines of `<name>\t<project folder>`) whose
+/// project folder is gone while the folder it was in is still there: the project was
+/// renamed or deleted. Its container would keep running and holding the forwarded ports.
+/// A folder that is out of reach as a whole (a drive or share not connected) is not taken
+/// for gone.
+fn orphaned_containers(listing: &str, ours: &str) -> Vec<String> {
+    listing
+        .lines()
+        .filter_map(|l| l.trim().split_once('\t'))
+        .filter(|(name, dir)| {
+            let dir = Path::new(dir.trim());
+            *name != ours && !dir.as_os_str().is_empty() && !dir.exists() && dir.parent().is_some_and(Path::exists)
+        })
+        .map(|(name, _)| name.to_string())
+        .collect()
 }
 
 /// A brought-up container: its name, and the project folder inside it when the project is
@@ -491,8 +517,9 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
     let container = format!("brisk-dev-{unique}");
     let workspace = str_of("workspaceFolder")
         .unwrap_or_else(|| format!("/workspaces/{}", root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name.clone())));
-    // A changed devcontainer.json makes a new container; an unchanged one is started again.
-    let stamp = format!("{:016x}", fnv(text.as_bytes()));
+    // A changed devcontainer.json, or project folder on the engine's side (what is mounted),
+    // makes a new container; an unchanged one is started again.
+    let stamp = format!("{:016x}", fnv(format!("{text}\0{}", place.dir).as_bytes()));
     let existing = place.docker(&[
         "ps".into(),
         "-a".into(),
@@ -543,6 +570,14 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
     };
     let image = features::build(place, &spec, &text, folder, &image, &unique, rebuild, progress)?;
 
+    // The containers of this project before it was renamed (or of a deleted project) go:
+    // they would hold the same forwarded ports.
+    let filter = ["ps".into(), "-a".into(), "--filter".into(), format!("label={PROJECT_LABEL}"), "--format".into(), format!("{{{{.Names}}}}\t{{{{.Label \"{PROJECT_LABEL}\"}}}}")];
+    for old in place.docker(&filter).map(|l| orphaned_containers(&l, &container)).unwrap_or_default() {
+        progress(&format!("Removing {old}, the container of a project folder that is gone…"));
+        let _ = place.docker(&["rm".into(), "-f".into(), old]);
+    }
+
     progress("Starting the dev container…");
     let mut a = vec![
         "run".to_string(),
@@ -551,6 +586,8 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         container.clone(),
         "--label".into(),
         format!("brisk.devcontainer={stamp}"),
+        "--label".into(),
+        format!("{PROJECT_LABEL}={}", root.display()),
         "-v".into(),
         format!("{}:{workspace}", place.dir),
         "-w".into(),
@@ -656,6 +693,27 @@ fn fnv(b: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where a project is uploaded on the engine's host, as the live tests' cleanup writes it.
+    fn remote_dir(root: &Path) -> String {
+        format!("~{}", ssh::default_remote_root("", root))
+    }
+
+    #[test]
+    fn containers_of_renamed_projects_are_orphans() {
+        let d = std::env::temp_dir().join(format!("brisk-orphans-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("kept")).unwrap();
+        let listing = format!(
+            "brisk-dev-kept-1\t{}\nbrisk-dev-old-2\t{}\nbrisk-dev-ours-3\t{}\nbrisk-dev-offline-4\t{}\nbrisk-dev-nolabel-5\t\n",
+            d.join("kept").display(),
+            d.join("old-name").display(),
+            d.join("ours").display(),
+            d.join("no-such-drive").join("proj").display(),
+        );
+        assert_eq!(orphaned_containers(&listing, "brisk-dev-ours-3"), ["brisk-dev-old-2"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn jsonc() {
@@ -771,8 +829,9 @@ mod tests {
         ssh::run_script(
             &via,
             &format!(
-                "docker rm -f {c} && docker rmi {c}-features && rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{n}",
+                "docker rm -f {c} && docker rmi {c}-features && rm -rf {d} /tmp/brisk-features-{n}",
                 c = up.container,
+                d = remote_dir(&root),
                 n = root.file_name().unwrap().to_string_lossy()
             ),
             None,
@@ -804,7 +863,7 @@ mod tests {
         let up = up(&root, &t, Some(&via), false, &|_| {}).unwrap();
         let host = ssh::container_host(&up.container, Some(&via));
         assert!(ssh::run_script(&host, "python3 -c 'print(6*7)'", None).unwrap().contains("42"));
-        let dir = format!("~/brisk-projects/{}", root.file_name().unwrap().to_string_lossy());
+        let dir = remote_dir(&root);
         ssh::run_script(&via, &format!("cd {dir} && docker compose -p {} down && cd && rm -rf {dir}", project_name(&root)), None).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -845,12 +904,12 @@ mod tests {
         let order = first.as_ref().ok().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "cat /etc/features-order", None));
         let built = std::cell::Cell::new(false);
         let again = up(&root, &t, Some(&via), false, &|m| built.set(built.get() || m.contains("Installing Features")));
-        let n = root.file_name().unwrap().to_string_lossy().to_string();
+        let d = remote_dir(&root);
         let p = project_name(&root);
         let _ = ssh::run_script(
             &via,
             &format!(
-                "cd ~/brisk-projects/{n}/.devcontainer && docker compose -p {p}_devcontainer down; docker rmi brisk-dev-{p}-app-features {p}_devcontainer-app; rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{p}-app /tmp/brisk-compose-{p}_devcontainer"
+                "cd {d}/.devcontainer && docker compose -p {p}_devcontainer down; docker rmi brisk-dev-{p}-app-features {p}_devcontainer-app; rm -rf {d} /tmp/brisk-features-{p}-app /tmp/brisk-compose-{p}_devcontainer"
             ),
             None,
         );
@@ -881,7 +940,7 @@ mod tests {
         let n = root.file_name().unwrap().to_string_lossy().to_string();
         let c = format!("brisk-dev-{}", unique_name(&root));
         let got = res.as_ref().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "git --version", None));
-        let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf ~/brisk-projects/{n} /tmp/brisk-features-{n}"), None);
+        let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf {} /tmp/brisk-features-{n}", remote_dir(&root)), None);
         let _ = std::fs::remove_dir_all(&root);
         let out = got.unwrap().unwrap();
         assert!(out.starts_with("git version"), "{out}");
