@@ -375,11 +375,14 @@ fn parse_probe(out: &str) -> HostInfo {
     info
 }
 
-/// The default project folder on the host: `<home>/brisk-projects/<project name>`.
+/// The default project folder on the host: `<home>/brisk-projects/<project name>-<hash>`,
+/// the hash of the whole local path, so that `C:\a\backend` and `C:\b\backend` do not upload
+/// over each other, and the same project always finds its copy. (An interpreter keeps the
+/// folder it was set up with.)
 pub fn default_remote_root(home: &str, root: &Path) -> String {
     let name: String = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "project".into());
     let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    format!("{}/brisk-projects/{name}", home.trim_end_matches('/'))
+    format!("{}/brisk-projects/{name}-{:06x}", home.trim_end_matches('/'), crate::devcontainer::path_hash(root))
 }
 
 // --- Upload ---------------------------------------------------------------------------------
@@ -1144,7 +1147,10 @@ mod tests {
         assert_eq!(info.pythons.len(), 2);
         // A native path: on Linux `C:\work\My App` is a single file name.
         let local = Path::new("work").join("My App");
-        assert_eq!(default_remote_root("/home/dev/", &local), "/home/dev/brisk-projects/My_App");
+        let rr = default_remote_root("/home/dev/", &local);
+        assert!(rr.starts_with("/home/dev/brisk-projects/My_App-") && rr.len() == "/home/dev/brisk-projects/My_App-".len() + 6, "{rr}");
+        assert_eq!(default_remote_root("/home/dev", &local), rr, "the same on every call");
+        assert_ne!(default_remote_root("/home/dev", &Path::new("other").join("My App")), rr, "another folder of the same name");
     }
 
     #[test]
