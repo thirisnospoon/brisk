@@ -193,7 +193,9 @@ pub fn record(file: &Path, text: &str, label: Label) {
     if text.len() > MAX_BYTES || std::env::var_os("BRISK_NO_LOCAL_HISTORY").is_some() {
         return;
     }
-    record_in(&root(), file, text, label, MAX_TOTAL, CHECK_EVERY);
+    if record_in(&root(), file, text, label, CHECK_EVERY) {
+        cleanup_later();
+    }
 }
 
 /// Bytes of revisions written since the last check of the [`MAX_TOTAL`] budget.
@@ -201,19 +203,44 @@ static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 /// How much may be written between two checks of the budget (it is checked at startup too).
 const CHECK_EVERY: u64 = 16 * 1024 * 1024;
 
-fn record_in(root: &Path, file: &Path, text: &str, label: Label, max_total: u64, check_every: u64) {
+/// Changes to one file's folder take turns: [`record_in`] for a whole revision, [`cleanup_in`]
+/// one folder (or one file) at a time, so a record on the UI thread never waits for a scan
+/// of all of Local History.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// [`cleanup`] on its own thread, one at a time: [`record`] runs on the UI thread too.
+fn cleanup_later() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("local-history-cleanup".into()).spawn(|| {
+        cleanup();
+        RUNNING.store(false, Ordering::Release);
+    });
+    if spawned.is_err() {
+        RUNNING.store(false, Ordering::Release);
+    }
+}
+
+/// Writes the revision; returns whether the [`MAX_TOTAL`] budget is due a check (every
+/// `check_every` bytes written).
+fn record_in(root: &Path, file: &Path, text: &str, label: Label, check_every: u64) -> bool {
+    let _turn = turn();
     let dir = dir_in(root, file);
     let revs = revisions_in(&dir);
     if revs.first().is_some_and(|r| r.text().is_ok_and(|t| t == text)) {
         // Same text: a delete still marks it, so the folder history shows the file as gone.
         if label != Label::Deleted {
-            return;
+            return false;
         }
     }
     if std::fs::create_dir_all(&dir).is_err() {
-        return;
+        return false;
     }
     // Each file is written whole or not at all (a temp file swapped in): a crash halfway
     // leaves no truncated revision behind.
@@ -230,12 +257,13 @@ fn record_in(root: &Path, file: &Path, text: &str, label: Label, max_total: u64,
         Ok(gz) => (format!("{at}-{}.txt.gz", label.slug()), gz),
         Err(_) => (format!("{at}-{}.txt", label.slug()), text.as_bytes().to_vec()),
     };
+    let mut check_budget = false;
     if brisk_platform::fs::write_atomic(&dir.join(name), &bytes).is_ok() {
         use std::sync::atomic::Ordering;
         // The budget for all files, checked as revisions add up, not only at startup.
         if WRITTEN.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64 >= check_every {
             WRITTEN.store(0, Ordering::Relaxed);
-            cleanup_in(root, now_ms().saturating_sub(KEEP.as_millis() as u64), max_total);
+            check_budget = true;
         }
     }
     // Old revisions go (always keeping the newest).
@@ -245,6 +273,7 @@ fn record_in(root: &Path, file: &Path, text: &str, label: Label, max_total: u64,
             let _ = std::fs::remove_file(&r.file);
         }
     }
+    check_budget
 }
 
 /// Keep `file` (or every text file under it, for a folder) as it is on disk, before a delete,
@@ -321,13 +350,46 @@ fn labels_file() -> PathBuf {
     root().join("labels.tsv")
 }
 
+/// `labels.tsv` is appended to by [`put_label`] and rewritten by [`cleanup`]: in this process
+/// they take turns.
+fn labels_turn() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Put a label on the project at `project` now.
 pub fn put_label(project: &Path, name: &str) -> std::io::Result<()> {
     use std::io::Write;
     std::fs::create_dir_all(root())?;
     let name = name.replace(['\t', '\n', '\r'], " ");
+    let line = format!("{}\t{}\t{}\n", now_ms(), key(project), name.trim());
+    let _turn = labels_turn();
+    // One write of a whole line in append mode: lines from other Brisk windows do not mix.
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(labels_file())?;
-    writeln!(f, "{}\t{}\t{}", now_ms(), key(project), name.trim())
+    f.write_all(line.as_bytes())
+}
+
+/// Drop the labels older than `cutoff`. The file is replaced whole (a temporary file renamed
+/// over it), and only while it still holds what was read: a label another Brisk window put
+/// meanwhile is read again rather than lost.
+fn prune_labels(path: &Path, cutoff: u64) {
+    let _turn = labels_turn();
+    for _ in 0..3 {
+        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let keep: Vec<&str> = text.lines().filter(|l| l.split('\t').next().and_then(|a| a.parse::<u64>().ok()).is_some_and(|a| a >= cutoff)).collect();
+        if keep.len() == text.lines().count() {
+            return;
+        }
+        let tmp = path.with_extension(format!("tsv.tmp{}", std::process::id()));
+        if std::fs::write(&tmp, keep.iter().map(|l| format!("{l}\n")).collect::<String>()).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
+        if std::fs::read_to_string(path).is_ok_and(|now| now == text) && brisk_platform::fs::replace_atomic(&tmp, path).is_ok() {
+            return;
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// The labels of the project that contains `path` (or is `path`), newest first.
@@ -368,6 +430,7 @@ fn cleanup_in(root: &Path, cutoff: u64, max_total: u64) -> (usize, u64) {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
+        let _turn = turn();
         let revs = revisions_in(&e.path());
         if revs.is_empty() {
             let _ = std::fs::remove_dir_all(e.path());
@@ -391,6 +454,7 @@ fn cleanup_in(root: &Path, cutoff: u64, max_total: u64) -> (usize, u64) {
             if total <= max_total {
                 break;
             }
+            let _turn = turn();
             if std::fs::remove_file(file).is_ok() {
                 removed += 1;
                 total -= size;
@@ -402,13 +466,7 @@ fn cleanup_in(root: &Path, cutoff: u64, max_total: u64) -> (usize, u64) {
             }
         }
     }
-    let labels = root.join("labels.tsv");
-    if let Ok(text) = std::fs::read_to_string(&labels) {
-        let keep: Vec<&str> = text.lines().filter(|l| l.split('\t').next().and_then(|a| a.parse::<u64>().ok()).is_some_and(|a| a >= cutoff)).collect();
-        if keep.len() != text.lines().count() {
-            let _ = brisk_platform::fs::write_atomic(&labels, keep.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes());
-        }
-    }
+    prune_labels(&root.join("labels.tsv"), cutoff);
     (removed, total)
 }
 
@@ -505,7 +563,7 @@ mod tests {
                 let root = root.clone();
                 std::thread::spawn(move || {
                     for i in 0..5 {
-                        record_in(&root, file, &format!("thread {t} edit {i}\n"), Label::Saved, u64::MAX, u64::MAX);
+                        record_in(&root, file, &format!("thread {t} edit {i}\n"), Label::Saved, u64::MAX);
                     }
                 })
             })
@@ -519,7 +577,9 @@ mod tests {
         // A budget of a few revisions, checked after every write.
         let other = Path::new("c:/p/b.py");
         for i in 0..20 {
-            record_in(&root, other, &format!("{i} {}", "x".repeat(4000 + i)), Label::Saved, 200, 0);
+            if record_in(&root, other, &format!("{i} {}", "x".repeat(4000 + i)), Label::Saved, 0) {
+                cleanup_in(&root, now_ms().saturating_sub(KEEP.as_millis() as u64), 200);
+            }
         }
         let revs = revisions_in(&dir_in(&root, other));
         let total: u64 = revs.iter().map(|r| std::fs::metadata(&r.file).unwrap().len()).sum();
