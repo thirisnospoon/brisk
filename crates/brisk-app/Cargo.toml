@@ -40,6 +40,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde = "1"
 md-5 = "0.10"
 sha2 = "0.10"
+# Already in the binary through gpui; only the image smoke writes a PNG with it.
+image = { version = "0.25", default-features = false }
+# Already in the binary through brisk-settings: Extract for .zip archives.
+zip = { version = "2", default-features = false, features = ["flate2", "deflate-flate2"] }
 # Already in the binary through gpui (png, usvg): Local History revisions are gzipped.
 
 [build-dependencies]

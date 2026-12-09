@@ -135,6 +135,8 @@ The full list, including the places where Brisk deliberately differs from PyChar
 - Markdown preview beside the editor (or instead of it), with highlighted code blocks,
   tables, local images and links that open project files.
 - Compare any two files, or a file with the clipboard, in the side-by-side diff.
+- Pictures open in a tab of their own; PDF and office documents in their system app; an
+  archive offers to extract itself next to the original.
 - Distraction Free and Zen modes; export and import of settings as one zip.
 - Typing stays smooth in big files while language servers are busy: outline, reparse
   and folding of large files run in the background.
@@ -385,7 +387,8 @@ far less mature.
 - **New in 0.7.2:** partial commit by line and checks before commit; interactive
   rebase; Get from Version Control; Markdown preview; an HTTP client for `.http` files;
   Compare Files and Compare with Clipboard; usages counts above definitions; Auto-test;
-  export and import of settings; Distraction Free and Zen modes.
+  export and import of settings; Distraction Free and Zen modes; pictures, PDF, office
+  files and archives open from the Project tree; faster typing in Markdown files.
 - **New in 0.7.1:** a faster start: 0.19 s to the first frame instead of 0.28 s.
 - **New in 0.7.0:** Notepad++-style text tools (Edit › Lines, Insert Sequence, Convert
   Selection, case changes, Extended mode and Replace Sets in Replace); a map-mode

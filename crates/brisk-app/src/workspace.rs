@@ -57,6 +57,7 @@ mod lsp_ui;
 mod main_menu;
 mod memory_ui;
 mod menu_ui;
+mod open_ui;
 mod places_ui;
 mod plots_ui;
 mod problems_ui;
@@ -255,6 +256,8 @@ pub enum Tab {
     /// View as DataFrame / Array of the paused program.
     Data(Entity<crate::data_view::DataView>),
     Merge(Entity<MergeView>),
+    /// A picture (PNG, JPEG…) opened from the Project tree.
+    Image(Entity<crate::image_view::ImageView>),
 }
 
 impl Tab {
@@ -265,6 +268,7 @@ impl Tab {
             Tab::Grid(g) => g.entity_id(),
             Tab::Data(v) => v.entity_id(),
             Tab::Merge(m) => m.entity_id(),
+            Tab::Image(v) => v.entity_id(),
         }
     }
 
@@ -278,6 +282,7 @@ impl Tab {
             },
             Tab::Grid(g) => g.read(cx).focus_handle(cx),
             Tab::Data(v) => v.read(cx).focus_handle(cx),
+            Tab::Image(v) => v.read(cx).focus_handle(cx),
             // The merge window types into its result.
             Tab::Merge(m) => m.read(cx).editor().read(cx).focus_handle(cx),
         }
@@ -336,6 +341,10 @@ enum Target {
     RunConfig(Option<String>, bool),
     /// The configuration is still running: stop it and run it again.
     StopAndRerun(Box<brisk_run::RunConfig>),
+    /// Extract an archive (it, the new folder).
+    Extract(PathBuf, PathBuf),
+    /// Open a file in the system's app for its type.
+    OpenInSystem(PathBuf),
     EditRunConfigs,
     /// Make a temporary run configuration permanent.
     SaveRunConfig(String),
@@ -953,6 +962,9 @@ impl Workspace {
 
     pub fn open_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.save_all(cx);
+        if self.open_non_text(path, window, cx) {
+            return;
+        }
         let path = path.to_path_buf();
         self.recent.retain(|p| *p != path);
         self.recent.insert(0, path.clone());
@@ -2109,6 +2121,14 @@ impl Workspace {
                     Some(Target::Cancel) => self.focus_after_popup(window, cx),
                     Some(Target::Note | Target::Heading) => {}
                     Some(Target::StopAndRerun(c)) => self.stop_and_rerun(*c, window, cx),
+                    Some(Target::Extract(a, d)) => {
+                        self.focus_after_popup(window, cx);
+                        self.extract_archive(a, d, cx);
+                    }
+                    Some(Target::OpenInSystem(p)) => {
+                        self.focus_after_popup(window, cx);
+                        self.open_in_system_app(&p, cx);
+                    }
                     Some(t @ (Target::RunConfig(..) | Target::EditRunConfigs | Target::SaveRunConfig(_) | Target::Interpreter(_))) => {
                         self.run_popup_pick(t, window, cx)
                     }
@@ -2769,6 +2789,11 @@ impl Workspace {
                     Tab::Grid(g) => (g.read(cx).title.clone(), "▦", gpui::rgb(0x6c9be8).into(), None, false),
                     Tab::Data(v) => (v.read(cx).title.clone(), "▦", gpui::rgb(0xd0a35c).into(), None, false),
                     Tab::Merge(m) => (m.read(cx).title.clone(), "⇆", Theme::error(), None, false),
+                    Tab::Image(v) => {
+                        let title = v.read(cx).title.clone();
+                        let (icon, color) = file_icon(&title, false);
+                        (title, icon, color, None, false)
+                    }
                 };
                 let name_color = name_color.unwrap_or(if active { Theme::text() } else { Theme::text_muted() });
                 let pinned = self.pinned.contains(&t.entity_id());
@@ -3267,6 +3292,8 @@ impl Workspace {
             Target::Tab(_) | Target::CompareWith(_) => file_icon(&it.label, false),
             Target::RunConfig(None, _) => ("▤", Theme::text_muted()),
             Target::RunConfig(Some(_), _) | Target::StopAndRerun(_) => ("▶", gpui::rgb(0x5fb865).into()),
+            Target::Extract(..) => ("ft:archive", Theme::text_muted()),
+            Target::OpenInSystem(_) => ("↗", Theme::text_muted()),
             Target::EditRunConfigs => ("✎", Theme::text_muted()),
             Target::SaveRunConfig(_) => ("⎙", Theme::text_muted()),
             Target::Interpreter(_) => ("◆", gpui::rgb(0x4b8bbe).into()),
