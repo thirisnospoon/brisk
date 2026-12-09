@@ -65,7 +65,7 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 ///
 /// While this holds only the placeholder, no update is installed in place: the dialog sends
 /// the user to the release page.
-pub const UPDATE_PUBLIC_KEYS: &[&str] = &[KEY_PLACEHOLDER];
+pub const UPDATE_PUBLIC_KEYS: &[&str] = &["229d8a4a9540481901a4a77c85b0507e1b5101db283b79bee6565aa911d6829f"];
 
 /// The value of [`UPDATE_PUBLIC_KEYS`] until a real key is put in. Not a key.
 pub const KEY_PLACEHOLDER: &str = "PLACEHOLDER-run-update-sign-keygen-and-paste-the-public-key-here";
