@@ -40,6 +40,12 @@ pub enum EnvEvent {
     Toast(String, bool),
 }
 
+/// Whether `p`, a path written in a project file, is a network or device path while the
+/// project itself is local.
+pub(super) fn remote_in_local(root: &Path, p: &str) -> bool {
+    brisk_platform::fs::remote_or_device(p) && !brisk_platform::fs::is_remote_path(root)
+}
+
 /// The choice (`selected`, `ssh`) is private: it changes only through the methods, which
 /// send the events. The other fields are read directly.
 pub struct PythonEnv {
@@ -105,7 +111,9 @@ impl PythonEnv {
     /// console and the debugger use ([`Self::ssh`] is what runs use).
     pub fn interpreter(&self) -> Option<Interpreter> {
         match &self.selected {
-            Some(p) if !ssh::is_uri(p) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
+            // A network path from the project's run.json is not looked at: that alone
+            // connects to the host with the user's Windows credentials.
+            Some(p) if !ssh::is_uri(p) && !remote_in_local(&self.root, p) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
             _ => self.venvs.first().or_else(|| self.all.as_ref().and_then(|a| a.first())).cloned(),
         }
     }
@@ -126,6 +134,11 @@ impl PythonEnv {
 
     /// The SSH interpreter with this URI, selected or not.
     pub fn ssh_by_uri(&self, uri: &str) -> Option<SshInterpreter> {
+        // The URI often comes from the project's run.json: no host it names is connected to
+        // until the project is trusted.
+        if brisk_platform::trust::restricted() {
+            return None;
+        }
         self.ssh.iter().find(|s| s.uri() == uri).cloned()
     }
 
@@ -546,10 +559,19 @@ impl Workspace {
     }
 
     pub(super) fn sync_env(&mut self, m: Manager, cx: &mut Context<Self>) {
+        // uv and Poetry build and install the project.
+        if !self.require_trust(cx) {
+            return;
+        }
         self.env.update(cx, |e, cx| e.sync_env(m, cx));
     }
 
     pub(super) fn create_venv(&mut self, base: PathBuf, cx: &mut Context<Self>) {
+        // The new environment becomes the project interpreter and is offered the project's
+        // requirements, which run their build code when installed.
+        if !self.require_trust(cx) {
+            return;
+        }
         self.env.update(cx, |e, cx| e.create_venv(base, cx));
     }
 

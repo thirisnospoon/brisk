@@ -105,7 +105,9 @@ impl Workspace {
             }
             return;
         }
-        if state != TyState::Unknown {
+        // After a crash or a stop at the memory cap the manager holds it off for a while (or
+        // for good after too many), as the status message says.
+        if state != TyState::Unknown || !self.lsp.servers.may_start(key) {
             return;
         }
         let (node, volar, eslint) = self.web_found();

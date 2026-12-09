@@ -301,6 +301,7 @@ impl Repo {
             Some(b) => args.push(b),
             None => args.push("--root"),
         }
+        self.allowed(&args)?;
         let out = git_cmd()
             .arg("-C")
             .arg(self.root())
@@ -353,6 +354,7 @@ impl Repo {
         if self.rebase_state().is_none() {
             return Err(GitError("No rebase is in progress".into()));
         }
+        self.allowed(&["rebase", flag])?;
         let out = git_cmd().arg("-C").arg(self.root()).args(["rebase", flag]).env("GIT_EDITOR", ":").output()?;
         self.after_rebase_step(out, || "Rebase finished".into())
     }
@@ -603,6 +605,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("f2.txt")).unwrap(), "amended\n");
     }
 
+    /// Splitting a commit at an edit stop: part of a file is committed, the rest stays a
+    /// local change, and the rebase goes on.
+    #[test]
+    fn partial_commit_at_an_edit_stop() {
+        use crate::{hunk_key, line_key};
+        let (d, repo, h) = repo_with("edit-partial", 3);
+        let out = start(&repo, Some(&h[0]), &[step(&h[1], RebaseAction::Edit), step(&h[2], RebaseAction::Pick)], false).unwrap();
+        assert!(matches!(out, RebaseOutcome::Stopped(_)), "{out:?}");
+        std::fs::write(d.join("split.txt"), "a\nb\n").unwrap();
+        let k = hunk_key(&(0..0), ["a", "b"]);
+        let partial = vec![("split.txt".to_string(), std::collections::HashSet::from([line_key(&k, false, 1)]))];
+        repo.commit_partial("split, first part", &[], &partial, false).unwrap();
+        assert_eq!(repo.file_at("HEAD", "split.txt").unwrap().as_deref(), Some("a\n"));
+        assert_eq!(std::fs::read_to_string(d.join("split.txt")).unwrap(), "a\nb\n");
+        sh(&d, &["commit", "-q", "-a", "-m", "split, second part"]);
+        assert_eq!(repo.rebase_continue().unwrap(), RebaseOutcome::Done("Rebase finished".into()));
+        assert_eq!(subjects(&d), ["c3", "split, second part", "split, first part", "c2", "c1"]);
+    }
+
     #[test]
     fn conflict_stops_then_aborts_or_skips() {
         let (d, repo, h) = repo_with("conflict", 1);
@@ -622,6 +643,9 @@ mod tests {
         }
         assert!(repo.rebase_state().is_some());
         assert_eq!(repo.conflicts().unwrap(), ["a.txt"]);
+        // A commit in part would be made from HEAD, past the conflicts.
+        let e = repo.commit_partial("x", &[], &[("a.txt".to_string(), Default::default())], false).unwrap_err();
+        assert!(e.0.contains("resolve them"), "{e}");
         // Continue with the conflict unresolved changes nothing.
         let _ = repo.rebase_continue();
         assert!(repo.rebase_state().is_some());

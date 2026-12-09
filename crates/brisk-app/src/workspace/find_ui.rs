@@ -92,6 +92,9 @@ struct ReplaceOutcome {
     failed: Vec<String>,
     /// Files left alone because the replace was cancelled first.
     skipped: usize,
+    /// Files changed (by a save in an editor, or another program) between the read and the
+    /// write: left as they are, not overwritten.
+    changed: Vec<String>,
 }
 
 impl ReplaceOutcome {
@@ -100,6 +103,7 @@ impl ReplaceOutcome {
         self.files += o.files;
         self.failed.extend(o.failed);
         self.skipped += o.skipped;
+        self.changed.extend(o.changed);
     }
 
     /// The summary, and whether it reports a problem.
@@ -109,21 +113,29 @@ impl ReplaceOutcome {
         if self.skipped > 0 {
             msg.push_str(&format!("; cancelled, {} file{} left unchanged", self.skipped, s(self.skipped)));
         }
-        if !self.failed.is_empty() {
+        let names = |files: &[String]| {
             const SHOWN: usize = 5;
-            let mut names = self.failed.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
-            if self.failed.len() > SHOWN {
-                names.push_str(&format!(" and {} more", self.failed.len() - SHOWN));
+            let mut names = files.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+            if files.len() > SHOWN {
+                names.push_str(&format!(" and {} more", files.len() - SHOWN));
             }
-            msg.push_str(&format!("; could not change: {names}"));
+            names
+        };
+        if !self.failed.is_empty() {
+            msg.push_str(&format!("; could not change: {}", names(&self.failed)));
         }
-        (msg, self.skipped > 0 || !self.failed.is_empty())
+        if !self.changed.is_empty() {
+            msg.push_str(&format!("; changed meanwhile, left alone: {}", names(&self.changed)));
+        }
+        (msg, self.skipped > 0 || !self.failed.is_empty() || !self.changed.is_empty())
     }
 }
 
 /// Replace `q` by `with` in each file of `targets` (path, name to report), reading and
 /// writing it directly. `before` keeps a file's old text (in Local History) before it is
-/// written. Checks `cancel` between files and counts the files handled in `done`.
+/// written. Checks `cancel` between files and counts the files handled in `done`. A file
+/// whose time or size changed after it was read (an editor saved it meanwhile) is not
+/// written: the replacement would undo that save.
 fn replace_in_files(
     targets: &[(PathBuf, String)],
     q: &Query,
@@ -138,12 +150,15 @@ fn replace_in_files(
             out.skipped = targets.len() - i;
             break;
         }
+        let read_at = file_stamp(path);
         match brisk_search::read_text(path) {
             Some(text) => {
                 let (new, n) = q.replace(&text, with);
                 if n > 0 {
                     before(path, &text);
-                    if crate::editor::write_atomic(path, new.as_bytes()).is_ok() {
+                    if read_at.is_none() || file_stamp(path) != read_at {
+                        out.changed.push(name.clone());
+                    } else if crate::editor::write_atomic(path, new.as_bytes()).is_ok() {
                         out.occurrences += n;
                         out.files += 1;
                     } else {
@@ -157,6 +172,19 @@ fn replace_in_files(
         done.fetch_add(1, Ordering::Relaxed);
     }
     out
+}
+
+/// A file's modification time and size.
+fn file_stamp(p: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+impl Find {
+    /// Replace All in Files is writing files in the background.
+    pub(super) fn replace_running(&self) -> bool {
+        self.replacing.is_some()
+    }
 }
 
 impl FindWindow {
@@ -1318,7 +1346,7 @@ mod tests {
         let (cancel, done) = (AtomicBool::new(false), AtomicUsize::new(0));
         let kept = std::cell::RefCell::new(Vec::new());
         let out = replace_in_files(&targets, &query("old"), "new", &cancel, &done, |p, t| kept.borrow_mut().push((p.to_path_buf(), t.to_string())));
-        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 1, failed: vec!["gone.py".into()], skipped: 0 });
+        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 1, failed: vec!["gone.py".into()], skipped: 0, changed: vec![] });
         assert_eq!(done.load(Ordering::Relaxed), 3);
         // Line endings as they were; the old text went to Local History first.
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "new = 1\r\nprint(new)\r\n");
@@ -1347,11 +1375,35 @@ mod tests {
                 cancel.store(true, Ordering::Relaxed);
             }
         });
-        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 2, failed: vec![], skipped: 2 });
+        assert_eq!(out, ReplaceOutcome { occurrences: 2, files: 2, failed: vec![], skipped: 2, changed: vec![] });
         let texts: Vec<String> = targets.iter().map(|(p, _)| std::fs::read_to_string(p).unwrap()).collect();
         assert_eq!(texts, ["new", "new", "old", "old"]);
         let (msg, problem) = out.message();
         assert!(problem && msg.contains("cancelled, 2 files left unchanged"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_saved_between_read_and_write_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("brisk-replace-raced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.py"), dir.join("b.py"));
+        std::fs::write(&a, "old = 1\n").unwrap();
+        std::fs::write(&b, "old = 2\n").unwrap();
+        let targets: Vec<(PathBuf, String)> = [&a, &b].iter().map(|p| (p.to_path_buf(), p.file_name().unwrap().to_string_lossy().into_owned())).collect();
+        let (cancel, done) = (AtomicBool::new(false), AtomicUsize::new(0));
+        // An editor saves `a` after the worker read it.
+        let out = replace_in_files(&targets, &query("old"), "new", &cancel, &done, |p, _| {
+            if p.ends_with("a.py") {
+                std::fs::write(p, "old = 1  # saved in the editor\n").unwrap();
+            }
+        });
+        assert_eq!(out, ReplaceOutcome { occurrences: 1, files: 1, failed: vec![], skipped: 0, changed: vec!["a.py".into()] });
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "old = 1  # saved in the editor\n");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "new = 2\n");
+        let (msg, problem) = out.message();
+        assert!(problem && msg.contains("changed meanwhile, left alone: a.py"), "{msg}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

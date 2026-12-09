@@ -63,6 +63,7 @@ mod whitespace;
 mod word_complete;
 mod wrap;
 pub use centered::set_distraction_free;
+pub use disk::load as read_file_text;
 pub use disk::write_atomic;
 pub use disk::{Conflict, DiskCheck};
 pub use lsp::Anchor;
@@ -175,10 +176,12 @@ pub struct Editor {
     pub diagnostics: Vec<Diagnostic>,
     /// Each checker's latest results (ruff, ty).
     by_source: [Vec<Diagnostic>; 7],
+    /// The buffer version and text each checker's results were found in: their problem and
+    /// fix positions are in it (a rope copy shares its storage). Checkers report at different
+    /// times, so the shown problems can come from different versions.
+    source_base: [(u64, brisk_text::TextRope); 7],
+    /// The version of the latest results.
     pub diag_version: u64,
-    /// The text of `diag_version`: problem and fix positions are in it (a rope copy shares
-    /// its storage).
-    diag_rope: brisk_text::TextRope,
     /// The buffer version last handed to ruff (the workspace schedules checks).
     pub lint_sent: u64,
     /// Problem under the mouse and where the mouse is.
@@ -395,6 +398,11 @@ fn map_edits(b: &Buffer, edits: &[brisk_lint::Edit], version: u64, rope: &brisk_
     edits.iter().map(|e| brisk_text::map_range_through(pos(e.start)..pos(e.end), &changes).map(|r| (r, e.content.clone()))).collect()
 }
 
+/// The (version, text) of the checker whose results hold a problem `found` picks.
+fn diag_base(by_source: &[Vec<Diagnostic>], bases: &[(u64, brisk_text::TextRope)], found: impl Fn(&Diagnostic) -> bool) -> Option<(u64, brisk_text::TextRope)> {
+    by_source.iter().zip(bases).find(|(ds, _)| ds.iter().any(&found)).map(|(_, b)| b.clone())
+}
+
 fn char_to_byte(s: &str, col: usize) -> usize {
     s.char_indices().nth(col).map(|(b, _)| b).unwrap_or(s.len())
 }
@@ -481,8 +489,8 @@ impl Editor {
             show_gutter: true,
             diagnostics: Vec::new(),
             by_source: Default::default(),
+            source_base: Default::default(),
             diag_version: u64::MAX,
-            diag_rope: Default::default(),
             lint_sent: u64::MAX,
             hover: None,
             tip_hovered: false,
@@ -589,8 +597,8 @@ impl Editor {
             show_gutter: false,
             diagnostics: Vec::new(),
             by_source: Default::default(),
+            source_base: Default::default(),
             diag_version: u64::MAX,
-            diag_rope: Default::default(),
             lint_sent: u64::MAX,
             hover: None,
             tip_hovered: false,
@@ -835,6 +843,7 @@ impl Editor {
             return false;
         }
         self.by_source[source as usize] = diags;
+        self.source_base[source as usize] = (version, self.buffer.rope().clone());
         // ty repeats some ruff findings (undefined names): keep ruff's, it has fixes and noqa.
         // A graver ty finding on the same span stays (`import-not-found` under ruff's F401).
         let ruff = &self.by_source[0];
@@ -847,7 +856,6 @@ impl Editor {
         all.sort_by_key(|d| (d.start, d.severity));
         self.diagnostics = all;
         self.diag_version = version;
-        self.diag_rope = self.buffer.rope().clone();
         self.hover = None;
         self.tip_hovered = false;
         self.caret_tip = None;
@@ -953,14 +961,18 @@ impl Editor {
         map_edits(&self.buffer, edits, version, rope)
     }
 
+    /// The version and text a shown problem was found in (see `source_base`).
+    fn diag_base(&self, found: impl Fn(&Diagnostic) -> bool) -> Option<(u64, brisk_text::TextRope)> {
+        diag_base(&self.by_source, &self.source_base, found)
+    }
+
     /// Apply a quick fix of one of the problems shown as one undoable edit. Its positions are
     /// in the text the problems were found in; edits typed since move them. False (with a
     /// status message) when the fix no longer fits the text.
     pub fn apply_fix(&mut self, fix: &Fix, cx: &mut Context<Self>) -> bool {
         // A fix from a list of problems that has been replaced since: no text to place it in.
-        let known = self.diagnostics.iter().any(|d| d.fix.as_ref() == Some(fix));
-        let rope = self.diag_rope.clone();
-        let Some(edits) = known.then(|| self.map_edits(&fix.edits, self.diag_version, &rope)).flatten() else {
+        let base = self.diag_base(|d| d.fix.as_ref() == Some(fix));
+        let Some(edits) = base.and_then(|(version, rope)| self.map_edits(&fix.edits, version, &rope)) else {
             cx.emit(EditorEvent::Status("The code changed since the problem was found; the fix was not applied".into()));
             return false;
         };
@@ -991,8 +1003,8 @@ impl Editor {
     pub fn suppress(&mut self, d: &Diagnostic, cx: &mut Context<Self>) {
         let Some(line) = d.noqa_line else { return };
         let whole = brisk_lint::Edit { start: brisk_lint::Pos { line, col: 0 }, end: brisk_lint::Pos { line, col: usize::MAX }, content: String::new() };
-        let rope = self.diag_rope.clone();
-        let mapped = self.diagnostics.contains(d).then(|| self.map_edits(&[whole], self.diag_version, &rope)).flatten();
+        let base = self.diag_base(|x| x == d);
+        let mapped = base.and_then(|(version, rope)| self.map_edits(&[whole], version, &rope));
         let Some(line) = mapped.and_then(|m| m.first().map(|(r, _)| self.buffer.pos_to_line_col(r.start).0)) else {
             cx.emit(EditorEvent::Status("The code changed since the problem was found; it was not suppressed".into()));
             return;
@@ -3258,5 +3270,39 @@ mod map_edits_tests {
         assert_eq!(map_edits(&b, &[edit(0, 5, 7, "is")], v, &rope), None);
         // Untouched text elsewhere on the line still maps.
         assert_eq!(map_edits(&b, &[edit(0, 0, 2, "elif")], v, &rope), Some(vec![(0..2, "elif".to_string())]));
+    }
+
+    #[test]
+    fn a_fix_maps_from_the_version_its_checker_saw() {
+        // ruff checked "import os\nx = 1\n"; a line was typed at the top; ty then checked the
+        // new text. ruff's fix (delete line 0, `import os`) is still in ruff's text.
+        let mut b = Buffer::new("import os\nx = 1\n");
+        let ruff_base = (b.version(), b.rope().clone());
+        b.set_caret(0, false);
+        b.insert("# new\n");
+        let ty_base = (b.version(), b.rope().clone());
+        let diag = |code: &str, fix: Option<Fix>| Diagnostic {
+            file: PathBuf::new(),
+            code: code.into(),
+            message: String::new(),
+            severity: Severity::Warning,
+            start: brisk_lint::Pos { line: 0, col: 0 },
+            end: brisk_lint::Pos { line: 0, col: 9 },
+            fix,
+            noqa_line: Some(0),
+        };
+        let del = Edit { start: Pos { line: 0, col: 0 }, end: Pos { line: 1, col: 0 }, content: String::new() };
+        let fix = Fix { message: "Remove unused import".into(), safe: true, edits: vec![del] };
+        let mut by_source: [Vec<Diagnostic>; 7] = Default::default();
+        by_source[0] = vec![diag("F401", Some(fix.clone()))];
+        by_source[1] = vec![diag("unresolved-import", None)];
+        let mut bases: [(u64, brisk_text::TextRope); 7] = Default::default();
+        bases[0] = ruff_base;
+        bases[1] = ty_base;
+        let (v, rope) = diag_base(&by_source, &bases, |d| d.fix.as_ref() == Some(&fix)).unwrap();
+        let edits = map_edits(&b, &fix.edits, v, &rope).unwrap();
+        b.replace_ranges(edits);
+        assert_eq!(b.text(), "# new\nx = 1\n");
+        assert!(diag_base(&by_source, &bases, |d| d.code == "nope").is_none());
     }
 }

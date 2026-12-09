@@ -439,6 +439,36 @@ fn check_sha256(asset: &Asset, file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The text files the package puts next to brisk.exe that a user might also keep in a
+/// folder of their own.
+pub const DOCS: &[&str] = &["README.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES.txt"];
+
+/// Where an install records the SHA-256 of the [`DOCS`] it wrote, so the uninstaller deletes
+/// only those, unchanged.
+pub const MANIFEST: &str = ".brisk-files";
+
+fn sha256_of(file: &Path) -> Option<String> {
+    use sha2::Digest;
+    let mut f = std::fs::File::open(file).ok()?;
+    let mut h = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut h).ok()?;
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Records the [`DOCS`] now in `dir` as the package's ([`MANIFEST`]).
+pub fn record_docs(dir: &Path) -> std::io::Result<()> {
+    let lines: String = DOCS.iter().filter_map(|n| sha256_of(&dir.join(n)).map(|h| format!("{h}  {n}\n"))).collect();
+    std::fs::write(dir.join(MANIFEST), lines)
+}
+
+/// Whether the doc `name` in `dir` is the one the package wrote, unchanged: `None` when the
+/// install has no [`MANIFEST`] (made before there was one).
+pub fn doc_is_ours(dir: &Path, name: &str) -> Option<bool> {
+    let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
+    let recorded = text.lines().find_map(|l| l.split_once("  ").filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(h, _)| h.to_string()));
+    Some(recorded.is_some_and(|h| sha256_of(&dir.join(name)).as_deref() == Some(h.as_str())))
+}
+
 /// The folder that can be updated in place: the running exe's folder when it has the
 /// `portable` marker of the release zip, or when it is the installed Brisk (per user, so
 /// writable without administrator rights).
@@ -567,6 +597,8 @@ fn install_locked(zip: &Path, dir: &Path, manifest: Option<&Manifest>) -> Result
         None => root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string),
     };
     let n = swap(&root, dir)?;
+    // The uninstaller deletes only these texts as written, not a user's own.
+    let _ = record_docs(dir);
     // Apps & features shows the new version.
     if let (true, Some(v)) = (installed && brisk_platform::install::is_installed_exe(), version) {
         let _ = brisk_platform::install::set_version(&v);
@@ -1174,6 +1206,8 @@ mod tests {
             let dir = d.join(format!("install{}", n.get()));
             write(&dir.join("brisk.exe"), "old exe");
             write(&dir.join("portable"), "");
+            // The uninstaller's record of an earlier install: not part of the package, not a problem.
+            write(&dir.join(MANIFEST), "");
             dir
         };
         let run = |r: &Release, dir: &Path, keys: &[[u8; 32]], current: &str| {
@@ -1183,7 +1217,7 @@ mod tests {
         let untouched = |dir: &Path| {
             let left: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
             assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "old exe");
-            assert!(left.iter().all(|n| ["brisk.exe", "portable", LOCK_FILE].contains(&n.as_str())), "{left:?}");
+            assert!(left.iter().all(|n| ["brisk.exe", "portable", MANIFEST, LOCK_FILE].contains(&n.as_str())), "{left:?}");
         };
 
         let dir = fresh();
@@ -1230,7 +1264,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
         assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
         let left: Vec<String> = files(&dir).iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(left, [LOCK_FILE, "brisk.exe", "brisk.exe.brisk-old", "lib/ty.exe", "portable", "portable.brisk-old"]);
+        assert_eq!(left, [MANIFEST, LOCK_FILE, "brisk.exe", "brisk.exe.brisk-old", "lib/ty.exe", "portable", "portable.brisk-old"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

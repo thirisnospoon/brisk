@@ -34,6 +34,9 @@ impl Workspace {
     }
 
     pub(super) fn open_push_dialog(&mut self, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         let Some(mut g) = self.git_mut(cx) else { return };
         g.dialog = Some(GitDialog::Push(PushDialog { outgoing: None, error: None, selected: 0, files: Vec::new() }));
         let repo = g.repo.clone();
@@ -85,6 +88,9 @@ impl Workspace {
     }
 
     pub(super) fn push_confirm(&mut self, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         let Some(o) = self.push_dialog(cx).and_then(|d| d.outgoing.clone()) else { return };
         if let Some(mut g) = self.git_mut(cx) {
             g.dialog = None;

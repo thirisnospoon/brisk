@@ -327,6 +327,37 @@ fn replace_ranges_is_one_undo_step() {
 }
 
 #[test]
+fn replace_ranges_puts_insertions_before_a_replacement_at_the_same_place() {
+    // LSP order, as `brisk_lint::apply_edits` gives "abRy".
+    let mut b = Buffer::new("xy");
+    b.replace_ranges(vec![(0..1, "R".into()), (0..0, "a".into()), (0..0, "b".into())]);
+    assert_eq!(b.text(), "abRy");
+    b.undo();
+    assert_eq!(b.text(), "xy");
+}
+
+#[test]
+fn reset_text_leaves_no_way_back_to_the_old_text() {
+    // A placeholder shown while the file could not be read, then the file's text.
+    let mut b = Buffer::new("\u{fffd}");
+    b.type_char('x');
+    let v = b.version();
+    b.reset_text("a\r\nb\n");
+    assert_eq!(b.text(), "a\nb\n");
+    assert!(!b.is_dirty());
+    assert!(b.version() > v);
+    assert!(!b.undo());
+    assert_eq!(b.text(), "a\nb\n");
+    assert_eq!(b.changes_since(v), Some(vec![(0, 2, 4)]));
+    // Edits after it undo back to it, and it counts as saved.
+    b.type_char('z');
+    assert!(b.is_dirty());
+    b.undo();
+    assert_eq!(b.text(), "a\nb\n");
+    assert!(!b.is_dirty());
+}
+
+#[test]
 fn close_carets_with_overlapping_deletes_do_not_panic() {
     // Ctrl+Delete with carets at 1 and 3: edits 1..4 and 3..4 overlap.
     let mut b = Buffer::new("abcd");

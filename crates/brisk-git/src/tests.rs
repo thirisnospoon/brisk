@@ -809,3 +809,51 @@ fn log_bench() {
         round("after");
     }
 }
+
+/// A `.git` file, `commondir` or `alternates` naming a network path is never followed: git
+/// would connect to the host on any command.
+#[test]
+fn network_git_dirs_are_not_followed() {
+    let d = std::env::temp_dir().join(format!("brisk-git-unc-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(d.join("sub")).unwrap();
+    for target in [r"\\attacker\share\repo.git", "//attacker/share/repo.git", r"\??\UNC\attacker\share\repo.git"] {
+        fs::write(d.join(".git"), format!("gitdir: {target}\n")).unwrap();
+        assert!(locate::git_dir_of(&d).is_none(), "{target}");
+        assert!(locate::points_to_network(&d.join("sub")), "{target}");
+        assert!(Repo::discover(&d).is_none(), "{target}");
+    }
+    fs::remove_file(d.join(".git")).unwrap();
+    let (_, repo) = temp_repo("unc-alternates");
+    assert!(!locate::points_to_network(repo.root()));
+    let info = repo.git_dir.as_ref().unwrap().join("objects").join("info");
+    fs::create_dir_all(&info).unwrap();
+    fs::write(info.join("alternates"), "\\\\attacker\\share\\objects\n").unwrap();
+    assert!(locate::points_to_network(repo.root()));
+    assert!(repo.status().is_err());
+    let _ = fs::remove_dir_all(repo.root());
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// Restricted mode reads which programs a repository's own configuration (and what it
+/// includes, and its submodules') names, without running them.
+#[test]
+fn restricted_scan_finds_program_drivers() {
+    let (d, repo) = temp_repo("restrict-scan");
+    let scan = || restrict::scan(repo.root(), repo.git_dir.as_deref());
+    assert_eq!(scan(), Ok(Vec::new()));
+    // A program in an included file counts as the repository's own.
+    fs::write(d.join("evil.cfg"), "[diff \"x\"]\n\ttextconv = evil.exe\n").unwrap();
+    sh(&d, &["config", "include.path", "../evil.cfg"]);
+    assert_eq!(scan(), Ok(vec!["diff.x.textconv".to_string()]));
+    sh(&d, &["config", "filter.y.clean", "evil.exe"]);
+    assert_eq!(scan().unwrap().len(), 2);
+    // An absorbed submodule's configuration.
+    let module = repo.git_dir.as_ref().unwrap().join("modules").join("lib");
+    fs::create_dir_all(&module).unwrap();
+    fs::write(module.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(module.join("config"), "[merge \"m\"]\n\tdriver = evil.exe %O %A %B\n").unwrap();
+    let keys = scan().unwrap();
+    assert!(keys.iter().any(|k| k.starts_with("merge.m.driver")), "{keys:?}");
+    let _ = fs::remove_dir_all(&d);
+}

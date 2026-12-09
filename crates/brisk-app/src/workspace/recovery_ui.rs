@@ -10,8 +10,9 @@ use std::time::Duration;
 /// How often unsaved edits are copied: what a crash can lose at most.
 const EVERY: Duration = Duration::from_secs(2);
 
-/// Copies to write (path, buffer version, text) and to delete.
-type Changes = (Vec<(PathBuf, u64, String)>, Vec<PathBuf>);
+/// Copies to write (path, buffer version, text) and to delete, and the recovery epoch the
+/// text was taken in (`crate::recovery::write_in`).
+type Changes = (Vec<(PathBuf, u64, String)>, Vec<PathBuf>, u64);
 
 impl Workspace {
     /// What changed since the copies in `kept` (path -> buffer version) were written.
@@ -31,30 +32,36 @@ impl Workspace {
             dirty.insert(path);
         }
         let remove = kept.keys().filter(|p| !dirty.contains(*p)).cloned().collect();
-        (write, remove)
+        (write, remove, crate::recovery::epoch_in(&crate::recovery::dir()))
     }
 
     pub(super) fn start_recovery(&self, window: &mut Window, cx: &mut Context<Self>) {
         let bg = cx.background_executor().clone();
         let dir = crate::recovery::dir();
+        let root = self.root.clone();
         cx.spawn_in(window, async move |this, cx| {
             let mut kept: HashMap<PathBuf, u64> = HashMap::new();
             loop {
                 bg.timer(EVERY).await;
-                let Ok((write, remove)) = this.update(cx, |this, cx| this.recovery_changes(&kept, cx)) else { break };
+                let Ok((write, remove, epoch)) = this.update(cx, |this, cx| this.recovery_changes(&kept, cx)) else { break };
                 if write.is_empty() && remove.is_empty() {
                     continue;
                 }
                 for p in &remove {
                     kept.remove(p);
                 }
-                let dir = dir.clone();
+                let (dir, root) = (dir.clone(), root.clone());
                 let written = bg
                     .spawn(async move {
                         for p in &remove {
                             crate::recovery::remove_in(&dir, p);
                         }
-                        write.into_iter().filter(|(p, _, text)| crate::recovery::write_in(&dir, p, text).is_ok()).map(|(p, v, _)| (p, v)).collect::<Vec<_>>()
+                        // Not written after a save or a close: the next round takes the text again.
+                        write
+                            .into_iter()
+                            .filter(|(p, _, text)| crate::recovery::write_in(&dir, &root, p, text, epoch).unwrap_or(false))
+                            .map(|(p, v, _)| (p, v))
+                            .collect::<Vec<_>>()
                     })
                     .await;
                 kept.extend(written);
@@ -65,10 +72,13 @@ impl Workspace {
 
     /// At start: unsaved edits a crash left for files of this project go back into their
     /// editors (unsaved, one Undo away from the disk text), and a crash since the last start
-    /// is reported with where its log is.
+    /// is reported with where its log is. Each copy is offered once: one put back becomes
+    /// this window's own copy (removed when it closes normally); one that cannot be put back
+    /// (its file is gone or unreadable) is moved to the "kept" folder the message names.
     pub(super) fn recover_on_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
-        let task = cx.background_executor().spawn(async move {
+        let bg = cx.background_executor().clone();
+        let task = bg.spawn(async move {
             let crashed = crashed_since_last_start();
             (crate::recovery::pending_in(&crate::recovery::dir(), &root), crashed)
         });
@@ -76,18 +86,39 @@ impl Workspace {
             let (pending, crashed) = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let mut restored = Vec::new();
-                let mut missing = 0;
-                for snap in pending {
-                    if !snap.path.is_file() {
-                        missing += 1;
+                let (mut claim, mut keep) = (Vec::new(), Vec::new());
+                for found in pending {
+                    let path = found.snap.path.clone();
+                    // An older copy of a file put back already (two windows of this project
+                    // crashed), or a file that is gone: kept aside.
+                    if !path.is_file() || claim.iter().any(|f: &crate::recovery::Found| f.snap.path == path) {
+                        keep.push(found);
                         continue;
                     }
-                    this.open_file(&snap.path, window, cx);
-                    let ed = this.editors().find(|e| e.read(cx).path.as_deref() == Some(snap.path.as_path())).cloned();
-                    if let Some(ed) = ed.filter(|e| e.read(cx).read_error.is_none()) {
-                        ed.update(cx, |e, cx| e.replace_all_text(&snap.text, cx));
-                        restored.push(snap.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                    this.open_file(&path, window, cx);
+                    let ed = this.editors().find(|e| e.read(cx).path.as_deref() == Some(path.as_path())).cloned();
+                    match ed.filter(|e| e.read(cx).read_error.is_none()) {
+                        Some(ed) => {
+                            ed.update(cx, |e, cx| e.replace_all_text(&found.snap.text, cx));
+                            restored.push(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                            claim.push(found);
+                        }
+                        None => keep.push(found),
                     }
+                }
+                let kept = keep.len();
+                if !(claim.is_empty() && keep.is_empty()) {
+                    let (dir, root) = (crate::recovery::dir(), this.root.clone());
+                    let epoch = crate::recovery::epoch_in(&dir);
+                    bg.spawn(async move {
+                        for f in &claim {
+                            crate::recovery::claim_in(&dir, &root, f, epoch);
+                        }
+                        for f in &keep {
+                            let _ = crate::recovery::keep_in(&dir, f);
+                        }
+                    })
+                    .detach();
                 }
                 let mut msg = Vec::new();
                 if crashed {
@@ -96,8 +127,11 @@ impl Workspace {
                 if !restored.is_empty() {
                     msg.push(format!("Unsaved changes recovered in {} (not saved yet; Undo returns the file's text)", restored.join(", ")));
                 }
-                if missing > 0 {
-                    msg.push(format!("{missing} recovered file(s) no longer exist; their copies are in {}", crate::recovery::dir().display()));
+                if kept > 0 {
+                    msg.push(format!(
+                        "{kept} recovered file(s) could not be put back (deleted, or unreadable); their text is in {}",
+                        crate::recovery::kept_dir(&crate::recovery::dir()).display()
+                    ));
                 }
                 if !msg.is_empty() {
                     let text = msg.join(". ");

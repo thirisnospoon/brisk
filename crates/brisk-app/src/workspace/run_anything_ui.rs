@@ -49,6 +49,11 @@ impl Workspace {
         if line.is_empty() {
             return;
         }
+        // The history lives in the project, so its lines may not be the user's; and a shell
+        // command finds programs in the project folder before PATH.
+        if !self.require_trust(cx) {
+            return;
+        }
         run_anything::remember(&self.root, &mut self.ra_history, &line);
         self.focus_editor(window, cx);
         if let Some(cfg) = self.runs.file.get(&line).cloned() {

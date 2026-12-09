@@ -92,6 +92,10 @@ impl Workspace {
 
     /// "Install …": pip in the background, then the launch that needed the package.
     pub(super) fn install_offered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // pip runs with the project's interpreter.
+        if !self.require_trust(cx) {
+            return;
+        }
         let Some(InstallOffer { package, python, then }) = self.install_offer.take() else { return };
         self.status = format!("Installing {package}…");
         let (py, root) = (python.clone(), self.root.clone());

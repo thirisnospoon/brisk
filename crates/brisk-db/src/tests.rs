@@ -222,8 +222,79 @@ fn secret_key_follows_the_server() {
     assert_ne!(changed(&|d| d.port = 6543), key);
     assert_ne!(changed(&|d| d.user = "admin".into()), key);
     assert_ne!(changed(&|d| d.driver = Driver::Mysql), key);
+    assert_ne!(changed(&|d| d.ssl = Ssl::Disable), key);
+    assert_ne!(changed(&|d| d.ssl_root_cert = "evil-ca.pem".into()), key);
     assert_eq!(changed(&|d| d.name = "renamed".into()), key);
     assert_eq!(changed(&|d| d.host = "DB.prod.internal".into()), key);
+}
+
+/// `sslrootcert` (libpq) and `ssl-ca` (MySQL) name the CA file; it is used, relative to the
+/// project, only in the modes that check the certificate.
+#[test]
+fn root_certificate_from_the_url() {
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.apply_url("postgresql://u@h/db?sslmode=verify-ca&sslrootcert=certs%2Fca.pem").unwrap();
+    assert_eq!((ds.ssl, ds.ssl_root_cert.as_str()), (Ssl::VerifyCa, "certs/ca.pem"));
+    let root = Path::new("proj");
+    assert_eq!(ds.root_cert_path(root), Some(root.join("certs/ca.pem")));
+    ds.ssl = Ssl::Require;
+    assert_eq!(ds.root_cert_path(root), None);
+    let mut my = DataSource::new(Driver::Mysql);
+    my.apply_url("mysql://u@h/db?ssl-mode=VERIFY_IDENTITY&ssl-ca=/etc/ca.pem").unwrap();
+    assert_eq!((my.ssl, my.ssl_root_cert.as_str()), (Ssl::VerifyFull, "/etc/ca.pem"));
+    // Saved only when set.
+    assert!(!serde_json::to_string(&DataSource::new(Driver::Postgres)).unwrap().contains("sslRootCert"));
+    assert!(serde_json::to_string(&my).unwrap().contains("\"sslRootCert\":\"/etc/ca.pem\""));
+}
+
+#[test]
+fn root_certificate_files() {
+    let dir = std::env::temp_dir().join(format!("brisk-ca-{}", new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let missing = root_certs(&dir.join("none.pem")).err().unwrap();
+    assert!(missing.contains("none.pem"), "{missing}");
+    let junk = dir.join("junk.pem");
+    std::fs::write(&junk, "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n").unwrap();
+    assert!(root_certs(&junk).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A password saved under the bare id (before passwords were keyed by the server) is found,
+/// moved to the new key, and the old entry removed only once the move succeeded.
+#[test]
+fn password_saved_under_the_id_is_migrated() {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.host = "db".into();
+    let store = RefCell::new(HashMap::from([(ds.id.clone(), "old-pw".to_string())]));
+    let load = |k: &str| store.borrow().get(k).cloned();
+    let save = |k: &str, v: &str| {
+        store.borrow_mut().insert(k.to_string(), v.to_string());
+        Ok(())
+    };
+    let forget = |k: &str| {
+        store.borrow_mut().remove(k);
+    };
+    assert_eq!(ds.saved_password_in(load, save, forget).as_deref(), Some("old-pw"));
+    assert_eq!(store.borrow().get(&ds.secret_key()).map(String::as_str), Some("old-pw"));
+    assert!(!store.borrow().contains_key(&ds.id), "old entry removed");
+    assert_eq!(ds.saved_password_in(load, save, forget).as_deref(), Some("old-pw"), "found under the new key");
+
+    // A failed save keeps the old entry.
+    let kept = RefCell::new(HashMap::from([(ds.id.clone(), "old-pw".to_string())]));
+    let load = |k: &str| kept.borrow().get(k).cloned();
+    let fail = |_: &str, _: &str| Err(std::io::Error::other("no"));
+    let forget = |k: &str| {
+        kept.borrow_mut().remove(k);
+    };
+    assert_eq!(ds.saved_password_in(load, fail, forget).as_deref(), Some("old-pw"));
+    assert!(kept.borrow().contains_key(&ds.id));
+
+    // The new key wins over a leftover old entry; nothing saved is None.
+    let both = HashMap::from([(ds.id.clone(), "old".to_string()), (ds.secret_key(), "new".to_string())]);
+    assert_eq!(ds.saved_password_in(|k| both.get(k).cloned(), |_, _| Ok(()), |_| {}).as_deref(), Some("new"));
+    assert_eq!(ds.saved_password_in(|_| None, |_, _| Ok(()), |_| {}), None);
 }
 
 /// Live server tests: `BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres cargo test -p brisk-db -- --ignored`
@@ -459,6 +530,10 @@ fn database_url_from_env() {
     );
     assert_eq!(f.password.as_deref(), Some("s@cret"));
     assert_eq!(ds.name, "shop@db.local (SQLALCHEMY_DATABASE_URI)");
+    // The same id on every open (consoles are kept by id), and a valid one.
+    assert_eq!(find_env_source(&root).unwrap().source.id, ds.id);
+    assert!(valid_id(&ds.id) && ds.id.starts_with("env-"), "{}", ds.id);
+    assert_ne!(ds.id, env_id(".env", "SQLALCHEMY_DATABASE_URI"));
     std::fs::write(root.join(".env"), "DATABASE_URL=sqlite:///data/app.db\n").unwrap();
     let f = find_env_source(&root).unwrap();
     assert_eq!((f.source.driver, f.source.file.as_str(), f.password), (Driver::Sqlite, "data/app.db", None));
@@ -538,6 +613,14 @@ fn which_statements_run_again() {
     assert!(!pg("explain analyze delete from t"));
     assert!(!pg("select * from t for update"));
     assert!(!safe_to_rerun("call refresh()", Driver::Mysql));
+    assert!(pg("select id as merge from t where lock in (1, 2)"));
+    assert!(!safe_to_rerun("select * from t lock in share mode", Driver::Mysql));
+    // A PRAGMA may write (`journal_mode = wal`, `user_version = 3`): none runs again; the
+    // table-valued pragma functions are plain reads.
+    let lite = |s: &str| safe_to_rerun(s, Driver::Sqlite);
+    assert!(!lite("pragma journal_mode = wal"));
+    assert!(!lite("PRAGMA table_info(t)"));
+    assert!(lite("select * from pragma_table_info('t')"));
 }
 
 #[test]

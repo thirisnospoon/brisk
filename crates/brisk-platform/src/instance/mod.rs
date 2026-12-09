@@ -54,6 +54,19 @@ pub fn serve(root: &Path, on: impl Fn(Request) + Send + 'static) {
     });
 }
 
+/// Whether process `pid` is still running (on Linux, whether `/proc/<pid>` exists; false
+/// where that cannot be told).
+pub fn process_alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        sys::alive(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        Path::new("/proc").join(pid.to_string()).exists()
+    }
+}
+
 /// The running windows: (process id, project root). Entries of processes that are gone are
 /// removed on the way.
 fn windows() -> Vec<(u32, PathBuf)> {

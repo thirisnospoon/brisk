@@ -3,6 +3,7 @@
 use crate::{Canceller, Connection, DataSource, Driver, QueryOutput, Ssl};
 use mysql::prelude::Queryable;
 use mysql::{Conn, Opts, OptsBuilder, SslOpts, Value};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,8 +24,9 @@ pub struct My {
     opts: Opts,
 }
 
-/// `ssl`: None for a plain connection, else the mode whose checks the TLS connection makes.
-fn opts(ds: &DataSource, password: &str, ssl: Option<Ssl>) -> Opts {
+/// `ssl`: None for a plain connection, else the mode whose checks the TLS connection makes
+/// (`root_cert`: the CA file to check against in the verifying modes).
+fn opts(ds: &DataSource, password: &str, ssl: Option<Ssl>, root_cert: Option<&PathBuf>) -> Opts {
     let mut b = OptsBuilder::new()
         .ip_or_hostname(Some(if ds.host.is_empty() { "localhost".to_string() } else { ds.host.clone() }))
         .tcp_port(if ds.port == 0 { 3306 } else { ds.port })
@@ -34,31 +36,42 @@ fn opts(ds: &DataSource, password: &str, ssl: Option<Ssl>) -> Opts {
         .tcp_connect_timeout(Some(Duration::from_secs(10)))
         .prefer_socket(false);
     if let Some(ssl) = ssl {
-        b = b.ssl_opts(Some(ssl_opts(ssl)));
+        b = b.ssl_opts(Some(ssl_opts(ssl, root_cert)));
     }
     b.into()
 }
 
 /// The TLS checks of a mode, as in libpq: `prefer`/`require` encrypt without checking the
-/// certificate, `verify-ca` checks its chain, `verify-full` its chain and host name.
-fn ssl_opts(ssl: Ssl) -> SslOpts {
-    SslOpts::default().with_danger_accept_invalid_certs(!ssl.verify_cert()).with_danger_skip_domain_validation(!ssl.verify_host())
+/// certificate, `verify-ca` checks its chain, `verify-full` its chain and host name. A CA
+/// file (`ssl-ca`) is trusted in the verifying modes; unlike libpq's `sslrootcert`, the
+/// `mysql` crate adds it to the system's roots rather than replacing them.
+fn ssl_opts(ssl: Ssl, root_cert: Option<&PathBuf>) -> SslOpts {
+    SslOpts::default()
+        .with_danger_accept_invalid_certs(!ssl.verify_cert())
+        .with_danger_skip_domain_validation(!ssl.verify_host())
+        .with_root_cert_path(root_cert.filter(|_| ssl.verify_cert()).cloned())
 }
 
 /// `prefer` may fall back to a plain connection only when the server said it has no TLS.
 /// Any other failure (a wrong password, a broken or refused handshake) is not a reason to
-/// send the password again without encryption.
+/// send the password again without encryption. That is stricter than libpq on purpose:
+/// libpq's `prefer` retries without TLS after any failed TLS attempt, so whoever can break
+/// the handshake can read the password; here such a server is an error to look into.
 fn plain_fallback(ssl: Ssl, e: &mysql::Error) -> bool {
     ssl == Ssl::Prefer && matches!(e, mysql::Error::DriverError(mysql::DriverError::TlsNotSupported))
 }
 
-pub fn connect(ds: &DataSource, password: &str) -> Result<My, String> {
-    let first = opts(ds, password, (ds.ssl != Ssl::Disable).then_some(ds.ssl));
+pub fn connect(ds: &DataSource, password: &str, root_cert: Option<PathBuf>) -> Result<My, String> {
+    if let Some(ca) = &root_cert {
+        // Read here so a missing file says so, rather than as a failed handshake.
+        std::fs::metadata(ca).map_err(|e| format!("Cannot read the CA certificate {}: {e}", ca.display()))?;
+    }
+    let first = opts(ds, password, (ds.ssl != Ssl::Disable).then_some(ds.ssl), root_cert.as_ref());
     match Conn::new(first.clone()) {
         Ok(conn) => Ok(My { conn, opts: first }),
         Err(e) if plain_fallback(ds.ssl, &e) => {
             // Server without TLS: fall back to plain, like `prefer` in libpq.
-            let plain = opts(ds, password, None);
+            let plain = opts(ds, password, None, None);
             Conn::new(plain.clone()).map(|conn| My { conn, opts: plain }).map_err(fmt_err)
         }
         Err(e) => Err(fmt_err(e)),
@@ -201,14 +214,18 @@ mod t {
         for (ssl, invalid_certs, skip_host) in
             [(Ssl::Prefer, true, true), (Ssl::Require, true, true), (Ssl::VerifyCa, false, true), (Ssl::VerifyFull, false, false)]
         {
-            let o = super::ssl_opts(ssl);
+            let o = super::ssl_opts(ssl, None);
             assert_eq!((o.accept_invalid_certs(), o.skip_domain_validation()), (invalid_certs, skip_host), "{ssl:?}");
         }
         let ds = crate::DataSource::new(crate::Driver::Mysql);
-        assert!(super::opts(&ds, "", None).get_ssl_opts().is_none());
-        let full = super::opts(&ds, "", Some(Ssl::VerifyFull));
+        assert!(super::opts(&ds, "", None, None).get_ssl_opts().is_none());
+        let full = super::opts(&ds, "", Some(Ssl::VerifyFull), None);
         let o = full.get_ssl_opts().unwrap();
         assert!(!o.accept_invalid_certs() && !o.skip_domain_validation());
+        // A CA file is used only where the certificate is checked.
+        let ca = std::path::PathBuf::from("ca.pem");
+        assert_eq!(super::ssl_opts(Ssl::VerifyCa, Some(&ca)).root_cert_path(), Some(ca.as_path()));
+        assert_eq!(super::ssl_opts(Ssl::Require, Some(&ca)).root_cert_path(), None);
     }
 
     /// `prefer` sends the password in plain text again only to a server without TLS.

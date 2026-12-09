@@ -596,11 +596,35 @@ impl Buffer {
         self.apply_with(diff_edits(&old, text), EditKind::Other, false, |map, _| vec![Selection::caret(map(caret, false))]);
     }
 
+    /// Replace the whole text with no undo history, before or after: the old text was not a
+    /// version of this file (a placeholder shown while it could not be read), so Undo must not
+    /// bring it back. The buffer is clean afterwards.
+    pub fn reset_text(&mut self, text: &str) {
+        let normalized = if text.contains("\r\n") { text.replace("\r\n", "\n") } else { text.to_string() };
+        let old_len = self.len_chars();
+        self.rope = Rope::from_str(&normalized);
+        self.log_change(0, old_len, self.rope.len_chars());
+        self.version += 1;
+        self.undo.clear();
+        self.redo.clear();
+        self.undo_bytes = 0;
+        self.base_state = self.next_id;
+        self.next_id += 1;
+        self.saved_state = self.base_state;
+        let mut sels = vec![Selection::caret(0)];
+        normalize(&mut sels, self.len_chars());
+        self.selections = sels;
+    }
+
     /// Apply non-overlapping replacements (char ranges in the current text) as one undoable
-    /// step, keeping the carets where they were relative to the text — quick fixes.
+    /// step, keeping the carets where they were relative to the text — quick fixes. As in LSP
+    /// (and `brisk_lint::apply_edits`), insertions at a place come first, in the order given,
+    /// then a replacement starting there.
     pub fn replace_ranges(&mut self, edits: Vec<(Range<usize>, String)>) {
         let len = self.len_chars();
-        let edits = edits.into_iter().map(|(r, s)| (r.start.min(len)..r.end.min(len).max(r.start.min(len)), s)).collect();
+        let mut edits: Vec<_> = edits.into_iter().map(|(r, s)| (r.start.min(len)..r.end.min(len).max(r.start.min(len)), s)).collect();
+        // Stable: insertions at one place keep their order.
+        edits.sort_by_key(|(r, _)| (r.start, !r.is_empty()));
         let sels = self.selections.clone();
         self.apply_with(edits, EditKind::Other, false, |map, _| {
             sels.iter().map(|s| Selection { anchor: map(s.anchor, false), head: map(s.head, false), goal_col: None }).collect()

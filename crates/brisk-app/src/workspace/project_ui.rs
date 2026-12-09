@@ -639,9 +639,10 @@ impl Workspace {
                 return;
             }
         };
+        // The new window keeps this one's current folder, not the project: Windows looks
+        // for DLLs and programs started by bare name in a process's current folder.
         let spawned = std::process::Command::new(exe)
             .arg(p)
-            .current_dir(p)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

@@ -412,6 +412,8 @@ pub fn apply_edits(text: &str, edits: &[Edit]) -> String {
         let Some(&ls) = line_starts.get(p.line) else { return text.len() };
         let line = &text[ls..];
         let line = &line[..line.find('\n').unwrap_or(line.len())];
+        // On a CRLF line the end is before the `\r`, or a replacement to the end eats it.
+        let line = line.strip_suffix('\r').unwrap_or(line);
         ls + line.char_indices().nth(p.col).map_or(line.len(), |(b, _)| b)
     };
     // Back to front. At one place a replacement goes first, then the insertions there from

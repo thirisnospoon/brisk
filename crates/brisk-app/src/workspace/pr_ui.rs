@@ -81,6 +81,8 @@ pub enum PrEvent {
     /// A checkout changed the branch: Git views refresh.
     GitChanged,
     FocusEditor,
+    /// The action needs a trusted project (restricted mode): the workspace asks.
+    NeedTrust,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -325,6 +327,11 @@ impl PrModel {
     fn checkout(&mut self, cx: &mut Context<Self>) {
         let (Some(gh), Some(n)) = (self.gh.clone(), self.shown.as_ref().map(|s| s.number)) else { return };
         if self.busy.is_some() {
+            return;
+        }
+        // gh fetches and checks out with plain git: the repository's hooks and filters run.
+        if brisk_platform::trust::restricted() {
+            cx.emit(PrEvent::NeedTrust);
             return;
         }
         self.busy = Some(format!("Checking out #{n}…"));
@@ -1128,6 +1135,9 @@ impl Workspace {
             PrEvent::Toast(m, err) => self.show_toast(m.clone(), *err, cx),
             PrEvent::GitChanged => self.refresh_git_now(cx),
             PrEvent::FocusEditor => self.focus_editor(window, cx),
+            PrEvent::NeedTrust => {
+                self.require_trust(cx);
+            }
         }
         cx.notify();
     }

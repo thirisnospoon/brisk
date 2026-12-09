@@ -68,6 +68,7 @@ impl Repo {
     /// Blame `rel`; `contents` blames the editor's text instead of the file on disk, so
     /// unsaved lines show as not committed.
     pub fn blame(&self, rel: &str, contents: Option<&str>) -> Result<Vec<BlameLine>> {
+        self.allowed(&["blame"])?;
         let mut c = git_cmd();
         c.arg("-C").arg(self.root()).args(["blame", "--porcelain"]);
         if contents.is_some() {

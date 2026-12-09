@@ -77,6 +77,10 @@ pub struct Pending {
 impl Workspace {
     /// Run › Run with Coverage: the selected configuration, else the current file.
     pub(super) fn run_with_coverage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Checking for coverage.py already starts the configuration's interpreter.
+        if !self.require_trust(cx) {
+            return;
+        }
         self.reload_runs(cx);
         let Some(cfg) = self.runs.file.selected_config().cloned().or_else(|| self.context_config(window, cx)) else {
             self.status = "Nothing to run with coverage: open a Python file or select a configuration".into();
@@ -149,6 +153,9 @@ impl Workspace {
     }
 
     pub(super) fn start_coverage_run(&mut self, cfg: RunConfig, python: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         if self.before_launch(&cfg, super::before_launch_ui::Then::Coverage(python.clone()), window, cx) {
             return;
         }

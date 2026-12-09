@@ -31,22 +31,20 @@ pub fn read_msg(r: &mut impl BufRead) -> Option<Value> {
 fn read_body(r: &mut impl BufRead) -> Option<Vec<u8>> {
     let mut len = None;
     loop {
-        let mut line = String::new();
-        let n = r.by_ref().take(MAX_HEADER_LINE + 1).read_line(&mut line).ok()?;
+        let mut line = Vec::new();
+        let n = r.by_ref().take(MAX_HEADER_LINE + 1).read_until(b'\n', &mut line).ok()?;
         if n == 0 || n as u64 > MAX_HEADER_LINE {
             return None;
         }
-        let line = line.trim();
+        let line = line.trim_ascii();
         if line.is_empty() {
             if len.is_some() {
                 break;
             }
             continue;
         }
-        if let Some((k, v)) = line.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                len = v.trim().parse::<usize>().ok();
-            }
+        if let Some(n) = content_length(line) {
+            len = n;
         }
     }
     let len = len?;
@@ -56,6 +54,17 @@ fn read_body(r: &mut impl BufRead) -> Option<Vec<u8>> {
     let mut body = vec![0u8; len];
     r.read_exact(&mut body).ok()?;
     Some(body)
+}
+
+/// The value of a `Content-Length` header line: `Some(None)` when its number does not parse.
+/// Stray bytes before the name (a server's stray print, the end of a body that was not
+/// framed as its length said) are skipped, so the stream finds its framing again at the
+/// next header instead of reading every later message out of step.
+fn content_length(line: &[u8]) -> Option<Option<usize>> {
+    const NAME: &[u8] = b"content-length:";
+    let at = line.windows(NAME.len()).rposition(|w| w.eq_ignore_ascii_case(NAME))?;
+    let value = std::str::from_utf8(&line[at + NAME.len()..]).ok().map(str::trim);
+    Some(value.and_then(|v| v.parse::<usize>().ok()))
 }
 
 /// The body as JSON. Node servers (`JSON.stringify`) can send a lone UTF-16 surrogate such as
@@ -140,6 +149,14 @@ mod tests {
         assert_eq!(read_all(data.as_bytes()), [None]);
         let data = format!("Content-Length: {}\r\n\r\n{{}}", MAX_BODY + 1);
         assert_eq!(read_all(data.as_bytes()), [None]);
+    }
+
+    #[test]
+    fn stray_bytes_before_a_header_are_skipped() {
+        // A stray byte, a body shorter than its length said (its tail glued to the next
+        // header), and bytes that are not UTF-8.
+        let data = b"xContent-Length: 2\r\n\r\n{}junk{\"a\":1}Content-Length: 7\r\n\r\n{\"b\":2}\xff\xfeContent-Length: 2\r\n\r\n[]";
+        assert_eq!(read_all(data), [Some(json!({})), Some(json!({"b": 2})), Some(json!([])), None]);
     }
 
     #[test]

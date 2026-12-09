@@ -88,9 +88,7 @@ impl Workspace {
             if self.lsp.ty().is_none() {
                 // Crashed: started again after a pause, unless it keeps crashing. (One the
                 // sweep found first is handled where its stop arrives.)
-                if let Some(stop) = self.lsp.servers.take_exited(TY) {
-                    self.insight_server_stopped(&stop, cx);
-                }
+                self.take_exited_server(TY, cx);
             }
             return;
         }
@@ -221,6 +219,19 @@ impl Workspace {
             }) else {
                 return;
             };
+        })
+        .detach();
+    }
+
+    /// ty or TypeScript found dead: the manager counts the crash and reads the end of its
+    /// stderr, which waits a moment for the last of it, so that is done off the UI thread.
+    pub(super) fn take_exited_server(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let servers = self.lsp.servers.clone();
+        cx.spawn(async move |this, cx| {
+            let stop = cx.background_executor().spawn(async move { servers.take_exited(key) }).await;
+            if let Some(stop) = stop {
+                let _ = this.update(cx, |this, cx| this.insight_server_stopped(&stop, cx));
+            }
         })
         .detach();
     }

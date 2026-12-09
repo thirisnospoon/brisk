@@ -19,13 +19,14 @@ const HIDDEN: &[&str] = &[".git", ".hg", ".svn", "__pycache__", ".DS_Store", ".m
 const HIDDEN_EXT: &[&str] = &["pyc", "pyo"];
 /// Shown but marked excluded and never indexed, wherever they are: names nothing else uses.
 const EXCLUDED: &[&str] = &[".venv", "node_modules", ".tox", ".next", ".nuxt"];
-/// Excluded only where they are a Python environment (`pyvenv.cfg` or `conda-meta` inside):
+/// Excluded only where they are a Python environment (see [`is_python_env`]):
 /// `app/config/env/` of settings modules is source.
 const ENV_NAMES: &[&str] = &["venv", "env"];
 /// Excluded only as a build's output: in the project root, or next to a project file.
 const OUTPUT_NAMES: &[&str] = &["build", "dist", "target"];
 /// Files that make a folder a project whose `build`, `dist` or `target` is its output.
-const MANIFESTS: &[&str] = &["pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml"];
+const MANIFESTS: &[&str] =
+    &["pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt"];
 
 pub fn is_hidden(name: &str) -> bool {
     HIDDEN.contains(&name) || Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| HIDDEN_EXT.contains(&e))
@@ -41,13 +42,31 @@ pub fn is_excluded_dir(dir: &Path, root: &Path) -> bool {
         return true;
     }
     if ENV_NAMES.contains(&name) {
-        return dir.join("pyvenv.cfg").is_file() || dir.join("conda-meta").is_dir();
+        return is_python_env(dir);
     }
     if OUTPUT_NAMES.contains(&name) {
         let Some(parent) = dir.parent() else { return false };
         return parent == root || MANIFESTS.iter().any(|m| parent.join(m).is_file());
     }
     false
+}
+
+/// A virtual environment: `pyvenv.cfg` or `conda-meta` inside, or, for one made by the old
+/// `virtualenv` without `pyvenv.cfg`, an activate script beside installed packages
+/// (`Scripts/activate` and `Lib/site-packages` on Windows, `bin/activate` and
+/// `lib/python3.x/site-packages` elsewhere).
+fn is_python_env(dir: &Path) -> bool {
+    if dir.join("pyvenv.cfg").is_file() || dir.join("conda-meta").is_dir() {
+        return true;
+    }
+    let activate = dir.join("Scripts").join("activate").is_file() || dir.join("bin").join("activate").is_file();
+    let packages = || {
+        dir.join("Lib").join("site-packages").is_dir()
+            || std::fs::read_dir(dir.join("lib")).is_ok_and(|rd| {
+                rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("python") && e.path().join("site-packages").is_dir())
+            })
+    };
+    activate && packages()
 }
 
 pub type NodeId = usize;
@@ -555,15 +574,40 @@ mod tests {
         file("web/dist/bundle.js");
         file("web/node_modules/a/index.js");
         file("deep/a/node_modules/b/index.js");
+        // An old virtualenv without pyvenv.cfg, both layouts; an `env` with only one half.
+        file("old/env/Scripts/activate");
+        file("old/env/Lib/site-packages/six.py");
+        file("posix/env/bin/activate");
+        file("posix/env/lib/python2.7/site-packages/six.py");
+        file("half/env/bin/activate");
+        file("half/env/settings.py");
+        // Java and C++ build output.
+        file("java/pom.xml");
+        file("java/target/classes/a.py");
+        file("cpp/CMakeLists.txt");
+        file("cpp/build/gen.py");
+        file("gradle/build.gradle.kts");
+        file("gradle/build/gen.py");
         let list = super::FileList::scan(&d);
         let has = |p: &str| list.files.iter().any(|f| f == p);
         assert!(has("app/config/env/production.py"));
         assert!(has("app/build/steps.py"));
         assert!(has("app/target/aim.py"));
         assert!(has("web/package.json"));
-        for gone in
-            ["venv/lib/site.py", "tools/env/lib/x.py", "build/out.py", "web/dist/bundle.js", "web/node_modules/a/index.js", "deep/a/node_modules/b/index.js"]
-        {
+        assert!(has("half/env/settings.py"));
+        for gone in [
+            "venv/lib/site.py",
+            "tools/env/lib/x.py",
+            "build/out.py",
+            "web/dist/bundle.js",
+            "web/node_modules/a/index.js",
+            "deep/a/node_modules/b/index.js",
+            "old/env/Lib/site-packages/six.py",
+            "posix/env/lib/python2.7/site-packages/six.py",
+            "java/target/classes/a.py",
+            "cpp/build/gen.py",
+            "gradle/build/gen.py",
+        ] {
             assert!(!has(gone), "{gone} listed");
         }
         // The tree marks the same folders.

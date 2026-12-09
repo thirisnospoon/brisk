@@ -4,6 +4,8 @@ pub fn no_window(c: &mut Command) -> &mut Command {
     c
 }
 
+pub fn harden_dll_search() {}
+
 pub fn adopt(_: &Child) {}
 
 pub fn adopt_pid(_: u32) {}

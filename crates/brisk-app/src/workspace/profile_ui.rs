@@ -107,6 +107,10 @@ impl Workspace {
     }
 
     pub(super) fn profile_config(&mut self, cfg: brisk_run::RunConfig, window: &mut Window, cx: &mut Context<Self>) {
+        // Profiling runs the configuration (its interpreter, its Before launch command).
+        if !self.require_trust(cx) {
+            return;
+        }
         if cfg.kind == RunKind::Compound {
             self.show_toast(format!("'{}' is a Compound: profile its configurations one at a time", cfg.name), true, cx);
             return;
