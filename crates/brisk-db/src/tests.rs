@@ -498,6 +498,10 @@ fn database_url_from_env() {
     );
     assert_eq!(f.password.as_deref(), Some("s@cret"));
     assert_eq!(ds.name, "shop@db.local (SQLALCHEMY_DATABASE_URI)");
+    // The same id on every open (consoles are kept by id), and a valid one.
+    assert_eq!(find_env_source(&root).unwrap().source.id, ds.id);
+    assert!(valid_id(&ds.id) && ds.id.starts_with("env-"), "{}", ds.id);
+    assert_ne!(ds.id, env_id(".env", "SQLALCHEMY_DATABASE_URI"));
     std::fs::write(root.join(".env"), "DATABASE_URL=sqlite:///data/app.db\n").unwrap();
     let f = find_env_source(&root).unwrap();
     assert_eq!((f.source.driver, f.source.file.as_str(), f.password), (Driver::Sqlite, "data/app.db", None));

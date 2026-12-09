@@ -186,6 +186,9 @@ pub struct DbModel {
     sources: Vec<DataSource>,
     states: HashMap<String, ConnState>,
     session_passwords: HashMap<String, String>,
+    /// The id of the data source found in `.env`, while it is not saved: it is left out of
+    /// dataSources.json until the user saves it in the data source dialog.
+    env_source: Option<String>,
     expanded: HashSet<String>,
     rows: Vec<Row>,
     selected: usize,
@@ -217,18 +220,23 @@ impl DbModel {
         let (mut sources, imported) = brisk_db::load_sources(&root);
         let mut note = imported.then(|| format!("Imported {} data source(s) from .idea/dataSources.xml", sources.len()));
         let mut session_passwords = HashMap::new();
-        if sources.is_empty() {
-            if let Some(found) = brisk_db::find_env_source(&root) {
-                let ds = found.source;
-                // Nothing is written for it (no dataSources.json in the project, no password in
-                // the secret store) until the user saves it in the data source dialog; till
-                // then it is found again in .env on each open, its password kept in memory.
-                // A URL without a password connects without one, as it says.
-                session_passwords.insert(ds.secret_key(), found.password.clone().unwrap_or_default());
+        let mut env_source = None;
+        // Unless it was saved (its id is stable: see `find_env_source`) or the same server and
+        // database are configured already.
+        let found = brisk_db::find_env_source(&root).filter(|f| !sources.iter().any(|s| s.id == f.source.id || s.url() == f.source.url()));
+        if let Some(found) = found {
+            let ds = found.source;
+            // Nothing is written for it (not in dataSources.json, no password in the secret
+            // store) until the user saves it in the data source dialog; till then it is found
+            // again in .env on each open, its password kept in memory. A URL without a password
+            // connects without one, as it says.
+            session_passwords.insert(ds.secret_key(), found.password.clone().unwrap_or_default());
+            if sources.is_empty() {
                 let file = found.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 note = Some(format!("Found data source {} in {} ({})", ds.display_name(), file, found.var));
-                sources.push(ds);
             }
+            env_source = Some(ds.id.clone());
+            sources.push(ds);
         }
         let mut db = Self {
             root,
@@ -236,6 +244,7 @@ impl DbModel {
             sources,
             states: HashMap::new(),
             session_passwords,
+            env_source,
             expanded: HashSet::new(),
             rows: Vec::new(),
             selected: 0,
@@ -345,8 +354,11 @@ impl DbModel {
         last.or_else(|| (self.sources.len() == 1).then_some(0)).or_else(|| self.selected_source())
     }
 
+    /// Writes dataSources.json: every data source but the one from `.env` the user has not
+    /// saved.
     fn save(&self) -> Result<(), String> {
-        brisk_db::save_sources(&self.root, &self.sources).map_err(|e| format!("Cannot save {}: {e}", brisk_db::CONFIG_FILE))
+        let saved: Vec<DataSource> = self.sources.iter().filter(|s| self.env_source.as_ref() != Some(&s.id)).cloned().collect();
+        brisk_db::save_sources(&self.root, &saved).map_err(|e| format!("Cannot save {}: {e}", brisk_db::CONFIG_FILE))
     }
 
     fn toast(&mut self, msg: String, error: bool, cx: &mut Context<Self>) {
@@ -1103,6 +1115,10 @@ impl DbModel {
         let id = d.ds.id.clone();
         let key = d.ds.secret_key();
         let before = d.editing.and_then(|i| self.sources.get(i)).cloned();
+        // The user saves the one from .env: from now on it is in dataSources.json.
+        if self.env_source.as_ref() == Some(&id) {
+            self.env_source = None;
+        }
         // A password typed here (or the one of a new data source) is the password. Left as
         // "<saved>", it is the one known before this edit (saved, also under the old bare-id
         // key, or entered this session), kept when the user changed the server here; none known

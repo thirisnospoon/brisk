@@ -38,6 +38,16 @@ pub fn env_value(text: &str, var: &str) -> Option<String> {
     None
 }
 
+/// The id of the data source found in `file` (relative to the project) under `var`: the same
+/// on every open, so its consoles and its saved copy are found again.
+pub fn env_id(file: &str, var: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in file.bytes().chain([b'|']).chain(var.bytes()) {
+        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    format!("env-{h:016x}")
+}
+
 /// The first database URL in the project's `.env` files, as a data source named after it.
 pub fn find_env_source(root: &Path) -> Option<EnvSource> {
     for f in ENV_FILES {
@@ -51,6 +61,7 @@ pub fn find_env_source(root: &Path) -> Option<EnvSource> {
             let mut ds = DataSource::new(Driver::Postgres);
             let Some(password) = ds.apply_url(&url) else { continue };
             ds.name = format!("{} ({var})", ds.display_name());
+            ds.id = env_id(f, var);
             return Some(EnvSource { file: path, var: var.to_string(), source: ds, password });
         }
     }

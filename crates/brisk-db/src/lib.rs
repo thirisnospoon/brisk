@@ -18,7 +18,7 @@ mod tests;
 pub use brisk_platform::secrets::{forget_password, load_password, store_password};
 pub use config::{config_dir, load as load_sources, save as save_sources, CONFIG_FILE};
 pub use data::{apply_changes, change_sql, sql_literal, table_name, to_csv, to_inserts, to_json, to_tsv, RowChange, Statement};
-pub use env::{env_value, find_env_source, EnvSource, ENV_FILES, URL_VARS};
+pub use env::{env_id, env_value, find_env_source, EnvSource, ENV_FILES, URL_VARS};
 pub use meta::{error_position, line_col, run_page, table_ddl, table_details, Index, Key, KeyKind, TableDetails, TableView, Trigger};
 pub use split::{split_statements, statement_at};
 
