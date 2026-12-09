@@ -1,0 +1,12 @@
+[package]
+name = "web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Django, FastAPI and Flask awareness: URL routes, templates and the references between them"
+
+[dependencies]
+aho-corasick = "1"
+project.workspace = true
+tree-sitter.workspace = true
+tree-sitter-python.workspace = true

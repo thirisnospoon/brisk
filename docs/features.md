@@ -35,7 +35,7 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 
 ### Icons
 
-- Icons are SVG files embedded in the executable (`crates/brisk-app/assets/icons`, about 13 KB). General-purpose icons come from [Lucide](https://lucide.dev) (ISC license). Tool window, Run / Debug toolbar, file type and folder icons are Brisk's own, drawn in a matching line style. `LICENSE-lucide.txt` in the same folder lists which is which.
+- Icons are SVG files embedded in the executable (`crates/litebrisk-ide/assets/icons`, about 13 KB). General-purpose icons come from [Lucide](https://lucide.dev) (ISC license). Tool window, Run / Debug toolbar, file type and folder icons are Brisk's own, drawn in a matching line style. `LICENSE-lucide.txt` in the same folder lists which is which.
 - Sizes: 16 px in toolbars and tool window stripes, 12 to 14 px in the gutter. Breakpoint circles and gutter icons snap to the physical pixel grid, so their edges stay sharp at any Windows scale.
 - File type icons (16 px): Python, stubs, Jupyter, JSON, TOML, YAML, ini / cfg / `.env`, Markdown, text, requirements, Rust, JS / TS, HTML, CSS / SCSS, SQL, shell / bat / PowerShell, XML, CSV, lock files, `.gitignore` / `.dockerignore`, Dockerfile, images, archives. Folders: plain, sources (`src`), tests (`tests`), excluded (`.venv`, `node_modules`, `__pycache__`, `build`, `dist` and similar). The same icons are used in Project, tabs, Commit, Log, Find, Recent Files, Search Everywhere and breadcrumbs.
 - Tool window and Run / Debug toolbar icons use the same line style (24×24 grid, stroke 1.6) and scale with the UI.

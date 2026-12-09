@@ -37,16 +37,16 @@ pub fn run(args: &[String]) -> ExitCode {
 pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     let zip = crate::package::package(root, no_build)?;
     if !no_build {
-        crate::cargo(&["build", "--release", "-p", "brisk-setup"])?;
+        crate::cargo(&["build", "--release", "-p", "setup"])?;
     }
     let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let version = crate::package::version(&toml).ok_or("no version in Cargo.toml")?;
     let built = root.join("target").join("release").join("brisk-setup.exe");
     let exe = root.join("dist").join(format!("Brisk-{version}-setup.exe"));
     std::fs::copy(&built, &exe).map_err(|e| format!("cannot copy {}: {e}", built.display()))?;
-    let manifest = std::fs::read_to_string(root.join("crates").join("brisk-setup").join("setup.manifest")).map_err(|e| format!("setup.manifest: {e}"))?;
-    brisk_platform::install::set_manifest(&exe, &manifest)?;
-    brisk_platform::install::payload::append(&exe, &zip).map_err(|e| format!("cannot append the zip: {e}"))?;
+    let manifest = std::fs::read_to_string(root.join("crates").join("setup").join("setup.manifest")).map_err(|e| format!("setup.manifest: {e}"))?;
+    platform::install::set_manifest(&exe, &manifest)?;
+    platform::install::payload::append(&exe, &zip).map_err(|e| format!("cannot append the zip: {e}"))?;
     crate::sign(&exe)?;
     Ok(exe)
 }

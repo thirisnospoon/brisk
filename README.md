@@ -282,7 +282,7 @@ git clone https://github.com/thirisnospoon/brisk
 cd brisk
 powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1     # ty and ruff into vendor\tools
 powershell -ExecutionPolicy Bypass -File scripts\fetch-debugpy.ps1   # debugpy for the debugger
-cargo run --release -p brisk-app -- examples\demo_project
+cargo run --release -p litebrisk-ide -- examples\demo_project
 ```
 
 `scripts\package-portable.ps1` builds the release zip, and `cargo xtask package-setup`
@@ -313,29 +313,29 @@ memory cap. Child processes live in one Windows Job Object, so nothing outlives 
 
 | Crate | Purpose |
 |---|---|
-| `brisk-app` | Window, editor, tool windows, dialogs |
-| `brisk-text` | Rope buffer, undo, encodings, smart editing |
-| `brisk-syntax` | tree-sitter parsing, highlighting, folding, outline, intentions |
-| `brisk-lsp` | Language server client and manager: ty, TypeScript, Biome, Volar, ESLint |
-| `brisk-lint` | ruff integration |
-| `brisk-format` | Reformat Code for files without a formatter in the project |
-| `brisk-dap` | Debug Adapter Protocol client for debugpy, and a DevTools protocol adapter for browsers and Node |
-| `brisk-settings` | User settings and `settings.json` |
-| `brisk-run` | Run configurations (including `.idea` import), test runners, SSH and Docker interpreters, dev containers |
-| `brisk-git` | Git through the `git` CLI, the commit-graph reader, GitHub pull requests through `gh` |
-| `brisk-project` | Project tree and the fuzzy file index behind Go to File |
-| `brisk-index` | Persistent indexes: symbols of the project and of installed packages, trigrams for Find in Files |
-| `brisk-search` | Find / Replace in Files |
-| `brisk-web` | Django, FastAPI and Flask routes; CSS and Tailwind awareness |
-| `brisk-terminal` | ConPTY plus `alacritty_terminal` for VT emulation |
-| `brisk-docker` | Docker Engine API client for Services and container interpreters |
-| `brisk-db` | Database access (SQLite, PostgreSQL, MySQL) |
-| `brisk-history` | Local History: file revisions and labels |
-| `brisk-keymap` | Actions and the PyCharm keymap |
-| `brisk-platform` | The OS-specific parts behind one API per concern: processes, Job Object, trash, secrets, thread priority |
-| `brisk-update` | Updates from GitHub Releases: check, download, swap in the new files |
-| `brisk-setup` | The Windows installer |
-| `brisk-vm` | Groundwork for a Linux VM that runs containers without Docker Desktop (experimental, not used yet) |
+| `litebrisk-ide` | Window, editor, tool windows, dialogs |
+| `text` | Rope buffer, undo, encodings, smart editing |
+| `syntax` | tree-sitter parsing, highlighting, folding, outline, intentions |
+| `lsp` | Language server client and manager: ty, TypeScript, Biome, Volar, ESLint |
+| `lint` | ruff integration |
+| `format` | Reformat Code for files without a formatter in the project |
+| `dap` | Debug Adapter Protocol client for debugpy, and a DevTools protocol adapter for browsers and Node |
+| `settings` | User settings and `settings.json` |
+| `run` | Run configurations (including `.idea` import), test runners, SSH and Docker interpreters, dev containers |
+| `git` | Git through the `git` CLI, the commit-graph reader, GitHub pull requests through `gh` |
+| `project` | Project tree and the fuzzy file index behind Go to File |
+| `index` | Persistent indexes: symbols of the project and of installed packages, trigrams for Find in Files |
+| `search` | Find / Replace in Files |
+| `web` | Django, FastAPI and Flask routes; CSS and Tailwind awareness |
+| `terminal` | ConPTY plus `alacritty_terminal` for VT emulation |
+| `docker` | Docker Engine API client for Services and container interpreters |
+| `db` | Database access (SQLite, PostgreSQL, MySQL) |
+| `history` | Local History: file revisions and labels |
+| `keymap` | Actions and the PyCharm keymap |
+| `platform` | The OS-specific parts behind one API per concern: processes, Job Object, trash, secrets, thread priority |
+| `update` | Updates from GitHub Releases: check, download, swap in the new files |
+| `setup` | The Windows installer |
+| `vm` | Groundwork for a Linux VM that runs containers without Docker Desktop (experimental, not used yet) |
 
 Design notes are in [docs/architecture.md](docs/architecture.md).
 

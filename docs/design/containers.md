@@ -19,7 +19,7 @@ Docker Desktop or WSL, and without administrator rights in daily use.
 ## Architecture
 
 ```
-Brisk (brisk-vm)                                   Linux VM ("Brisk Engine")
+Brisk (vm)                                   Linux VM ("Brisk Engine")
 -----------------                                  -------------------------
 engine manager ── starts ──> qemu-system-x86_64 -accel whpx (headless)
                               kernel + initramfs (direct boot), read-only base image,
@@ -30,7 +30,7 @@ control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, 
   ├─ port-forward streams                            ├─ file sync receiver (inotify back)
   └─ file sync                                       └─ memory stats, balloon
 127.0.0.1:<published port> listeners  <── mux ──>  guest 127.0.0.1:<port>
-\\.\pipe\brisk-docker (Docker API for CLI tools)
+\\.\pipe\docker (Docker API for CLI tools)
 ```
 
 - **VM.** QEMU with the WHPX accelerator, no display, 2 vCPUs and up to 2 GB by default.
@@ -44,8 +44,8 @@ control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, 
 - **brisk-agent** runs in the guest: starts dockerd, watches Docker events, forwards
   connections, applies file changes and reports memory use.
 - **Docker API.** Brisk talks the Docker Engine API (HTTP over a mux stream) for its UI;
-  no `docker.exe` is needed. For other tools Brisk also serves `\\.\pipe\brisk-docker` and
-  sets `DOCKER_HOST=npipe:////./pipe/brisk-docker` in its terminal, so an installed
+  no `docker.exe` is needed. For other tools Brisk also serves `\\.\pipe\docker` and
+  sets `DOCKER_HOST=npipe:////./pipe/docker` in its terminal, so an installed
   `docker` / `docker compose` CLI works against the engine.
 
 ## Networking
@@ -115,17 +115,17 @@ base image (Alpine Linux packages under their own licenses), Docker Engine and c
 
 | Phase | Content | Estimate |
 |---|---|---|
-| 0 | `brisk-vm` crate: virtualization check, one-click enable, setup card | days |
+| 0 | `vm` crate: virtualization check, one-click enable, setup card | days |
 | 1 | Engine bundle (built in CI), QEMU launch, agent over virtio-serial, `docker info` round trip; boot time and memory measured | 2–3 weeks |
 | 2 | Docker API client; Services → Docker: lists, start / stop / remove, logs, exec terminal | 2 weeks |
 | 3 | Automatic port forwarding, `host.docker.internal` | 1 week |
 | 4 | File sync and bind mounts; Compose up / down / logs; run marks | 3–4 weeks |
 | 5 | Python interpreter in a container or Compose service, debugging | 2 weeks |
-| 6 | Auto-stop, balloon, settings, `\\.\pipe\brisk-docker` for CLI tools | 1–2 weeks |
+| 6 | Auto-stop, balloon, settings, `\\.\pipe\docker` for CLI tools | 1–2 weeks |
 
 ## Where it stands
 
-Phase 0 is in the tree (`crates/brisk-vm`: `check()` and `enable()`), not yet wired into
+Phase 0 is in the tree (`crates/vm`: `check()` and `enable()`), not yet wired into
 the UI. Phase 1 is paused; what has been checked so far:
 
 - QEMU for Windows 11.1.0 (the `qemu-w64-setup` build from qemu.weilnetz.de, linked from
@@ -135,13 +135,13 @@ the UI. Phase 1 is paused; what has been checked so far:
 - Alpine 3.24 netboot `vmlinuz-virt` (12 MB) and `initramfs-virt` (9 MB) are the candidate
   guest kernel and early userspace; `modloop-virt` (22 MB) carries the kernel modules.
 
-Phase 2 came first, against engines that already exist: `crates/brisk-docker` speaks the
+Phase 2 came first, against engines that already exist: `crates/docker` speaks the
 Engine API over a named pipe, a Unix socket or `ssh host docker system dial-stdio`, and
 Services → Docker lists containers and images with start, stop, restart, remove, logs,
 inspect and an exec terminal. When Brisk's own engine exists it becomes one more pipe.
 Parts of phases 4 and 5 followed on those engines too: a Python interpreter inside a
 running container, a project's `devcontainer.json` or Compose service brought up for one
-(`crates/brisk-run/src/devcontainer.rs`), and its web server forwarded to localhost.
+(`crates/run/src/devcontainer.rs`), and its web server forwarded to localhost.
 
 Next, when phase 1 resumes: boot that kernel under `-accel whpx -m 512 -nographic`, measure
 cold start and host memory, then build the guest image with Docker and brisk-agent (in CI,

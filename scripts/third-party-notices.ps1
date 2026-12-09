@@ -1,5 +1,5 @@
 # Writes THIRD-PARTY-NOTICES.txt: the licenses of everything compiled into brisk.exe (the Rust
-# crates brisk-app depends on at run time for Windows x64, and the Lucide icons). The portable
+# crates litebrisk-ide depends on at run time for Windows x64, and the Lucide icons). The portable
 # package ships it next to brisk.exe. Rerun after changing dependencies.
 # Usage (from the repository root): powershell -ExecutionPolicy Bypass -File scripts\third-party-notices.ps1
 $ErrorActionPreference = 'Stop'
@@ -15,7 +15,7 @@ $nodes = @{}; foreach ($n in $meta.resolve.nodes) { $nodes[$n.id] = $n }
 $members = @{}; foreach ($m in $meta.workspace_members) { $members[$m] = $true }
 
 # Run-time dependencies only: dev- and build-dependencies are not part of the executable.
-$app = ($meta.packages | Where-Object { $_.name -eq 'brisk-app' }).id
+$app = ($meta.packages | Where-Object { $_.name -eq 'litebrisk-ide' }).id
 $seen = @{ $app = $true }
 $queue = New-Object System.Collections.Queue
 $queue.Enqueue($app)
@@ -45,7 +45,7 @@ Add ""
 Add $rule
 Add "Lucide icons (https://lucide.dev)"
 Add $rule
-Add (Get-Content -Raw -Encoding UTF8 'crates\brisk-app\assets\icons\LICENSE-lucide.txt')
+Add (Get-Content -Raw -Encoding UTF8 'crates\litebrisk-ide\assets\icons\LICENSE-lucide.txt')
 Add ""
 
 $texts = @{}

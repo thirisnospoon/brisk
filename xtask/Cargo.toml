@@ -7,8 +7,8 @@ publish = false
 description = "Release tasks run with `cargo xtask`: the portable package and the size, startup and memory budget"
 
 [dependencies]
-brisk-platform.workspace = true
+platform.workspace = true
 # The signed update manifest of the zip (BRISK_UPDATE_KEY_FILE).
-brisk-update.workspace = true
+update.workspace = true
 serde_json = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }

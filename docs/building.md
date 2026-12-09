@@ -3,7 +3,7 @@
 ## From source
 
 ```sh
-cargo build --release -p brisk-app
+cargo build --release -p litebrisk-ide
 ```
 
 The binary is `target\release\brisk.exe`. Pass a project folder as the argument:
@@ -15,13 +15,13 @@ target\release\brisk.exe <project folder>
 Or build and run in one step:
 
 ```sh
-cargo run --release -p brisk-app -- examples/demo_project
+cargo run --release -p litebrisk-ide -- examples/demo_project
 ```
 
 `examples/demo_project` is a small Python project for trying things out. Its SQLite data source `data/shop.db` is generated:
 
 ```sh
-cargo run -p brisk-db --example make_demo
+cargo run -p db --example make_demo
 ```
 
 ## Bundled tools
@@ -69,7 +69,7 @@ Saved database passwords are encrypted with DPAPI for the current Windows user. 
 cargo xtask package-setup   # --no-build uses the exes already in target\release
 ```
 
-This builds the portable zip as above, then `crates\brisk-setup` (the installer, a small GPUI app), and writes `dist\Brisk-<version>-setup.exe` (about 43 MB). The zip rides at the end of the setup exe. The setup's manifest is swapped for `crates\brisk-setup\setup.manifest`, which asks for no elevation: without it Windows guesses from the name "setup" that it needs administrator rights.
+This builds the portable zip as above, then `crates\setup` (the installer, a small GPUI app), and writes `dist\Brisk-<version>-setup.exe` (about 43 MB). The zip rides at the end of the setup exe. The setup's manifest is swapped for `crates\setup\setup.manifest`, which asks for no elevation: without it Windows guesses from the name "setup" that it needs administrator rights.
 
 The setup installs for the current user only, with no administrator rights:
 
@@ -96,28 +96,28 @@ This Authenticode signature is for Windows (SmartScreen, "Verified publisher"). 
 
 ### Signed update manifest
 
-The in-app updater installs a release only when it comes with `Brisk-<version>-windows-x64.zip.sig.json`, a manifest signed with Brisk's own ed25519 key. The manifest holds the version, the SHA-256 of the zip and the SHA-256 of every file in it. The public key is compiled into Brisk (`UPDATE_PUBLIC_KEYS` in `crates/brisk-update/src/lib.rs`); the secret key is never in the repository. An update is refused, and the dialog sends the user to the release page instead, when any of these fail: the manifest is there and its signature verifies, its version is the release's and newer than the running one, the zip matches it (and GitHub's digest), and the unpacked files are exactly the manifest's files. The format is described in `crates/brisk-update/src/manifest.rs`.
+The in-app updater installs a release only when it comes with `Brisk-<version>-windows-x64.zip.sig.json`, a manifest signed with Brisk's own ed25519 key. The manifest holds the version, the SHA-256 of the zip and the SHA-256 of every file in it. The public key is compiled into Brisk (`UPDATE_PUBLIC_KEYS` in `crates/update/src/lib.rs`); the secret key is never in the repository. An update is refused, and the dialog sends the user to the release page instead, when any of these fail: the manifest is there and its signature verifies, its version is the release's and newer than the running one, the zip matches it (and GitHub's digest), and the unpacked files are exactly the manifest's files. The format is described in `crates/update/src/manifest.rs`.
 
-The key file is the 32-byte ed25519 seed as 64 hex digits on one line. The tool for it is an example of `brisk-update`:
+The key file is the 32-byte ed25519 seed as 64 hex digits on one line. The tool for it is an example of `update`:
 
 ```powershell
-cargo run -p brisk-update --example update-sign -- keygen <key file>                 # once: a new key, prints the public key
-cargo run -p brisk-update --example update-sign -- pubkey <key file>                 # the public key of a key file
-cargo run -p brisk-update --example update-sign -- sign <key file> <zip> <version>   # writes <zip>.sig.json
-cargo run -p brisk-update --example update-sign -- verify <zip> [<public key>]      # checks it as an update would
+cargo run -p update --example update-sign -- keygen <key file>                 # once: a new key, prints the public key
+cargo run -p update --example update-sign -- pubkey <key file>                 # the public key of a key file
+cargo run -p update --example update-sign -- sign <key file> <zip> <version>   # writes <zip>.sig.json
+cargo run -p update --example update-sign -- verify <zip> [<public key>]      # checks it as an update would
 ```
 
 Once, before the first signed release:
 
-1. `cargo run -p brisk-update --example update-sign -- keygen D:\keys\brisk-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Brisk accepts.
+1. `cargo run -p update --example update-sign -- keygen D:\keys\brisk-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Brisk accepts.
 2. Put the printed public key into `UPDATE_PUBLIC_KEYS`, replacing the placeholder, and commit that. Until then every Brisk built from this tree refuses in-place updates.
 
-`scripts\set-update-key.ps1 [-KeyFile <path>]` (by default `%USERPROFILE%\.brisk-keys\brisk-update.key`) does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the brisk-update tests. The commit is left to you.
+`scripts\set-update-key.ps1 [-KeyFile <path>]` (by default `%USERPROFILE%\.brisk-keys\brisk-update.key`) does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the update tests. The commit is left to you.
 
 For each release:
 
 1. Bump the version and build the packages with the key: `$env:BRISK_UPDATE_KEY_FILE = 'D:\keys\brisk-update.key'; cargo xtask package-setup` (or `scripts\package-portable.ps1 -KeyFile D:\keys\brisk-update.key`). `cargo xtask package-portable` and `package-setup` then write `dist\Brisk-<version>-windows-x64.zip.sig.json` next to the zip and check it. Without `BRISK_UPDATE_KEY_FILE` they warn and write no manifest.
-2. `cargo run -p brisk-update --example update-sign -- verify dist\Brisk-<version>-windows-x64.zip` checks it against the key compiled into this tree.
+2. `cargo run -p update --example update-sign -- verify dist\Brisk-<version>-windows-x64.zip` checks it against the key compiled into this tree.
 3. Upload the zip, its `.sig.json` and the setup to the GitHub release (tag `v<version>`). A release without the `.sig.json` is still offered, but only as a manual download.
 
 To rotate the key, add the new public key to `UPDATE_PUBLIC_KEYS` next to the old one, release with the old key until most installs have that version, then sign with the new key and later drop the old one. In a GitHub Actions workflow, keep the key file's text in a repository secret (for example `BRISK_UPDATE_KEY`), write it to a file in `$env:RUNNER_TEMP` in the step that packages, and point `BRISK_UPDATE_KEY_FILE` at that file.
@@ -163,4 +163,4 @@ The icon is `assets/brisk.ico`. It is drawn by `assets/make_icon.py`, which need
 python assets/make_icon.py
 ```
 
-On Windows, `crates/brisk-app/build.rs` compiles `crates/brisk-app/brisk.rc` into the executable with the `embed-resource` crate. The resource file holds the icon (resource ID 1, which GPUI uses as the window and taskbar icon) and the version information. The version numbers in `brisk.rc` are written out by hand and are not read from `Cargo.toml`.
+On Windows, `crates/litebrisk-ide/build.rs` compiles `crates/litebrisk-ide/brisk.rc` into the executable with the `embed-resource` crate. The resource file holds the icon (resource ID 1, which GPUI uses as the window and taskbar icon) and the version information. The version numbers in `brisk.rc` are written out by hand and are not read from `Cargo.toml`.

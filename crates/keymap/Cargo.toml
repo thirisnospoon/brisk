@@ -1,0 +1,13 @@
+[package]
+name = "keymap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+platform.workspace = true
+serde = { version = "1", features = ["derive"] }
+roxmltree = "0.20"
+
+[dev-dependencies]
+serde_json = "1"

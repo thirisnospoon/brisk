@@ -50,7 +50,7 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let version = version(&toml).ok_or("no version in Cargo.toml")?;
     if !no_build {
-        crate::cargo(&["build", "--release", "-p", "brisk-app"])?;
+        crate::cargo(&["build", "--release", "-p", "litebrisk-ide"])?;
     }
     let name = format!("Brisk-{version}-windows-x64");
     let dist = root.join("dist");
@@ -101,7 +101,7 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
 /// The vendored tools, through the fetch script (it does nothing when they are already
 /// there). Without PowerShell they have to be there already.
 fn fetch(root: &Path, script: &str, needed: &[PathBuf]) -> Result<(), String> {
-    let run = brisk_platform::process::command("powershell")
+    let run = platform::process::command("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(root.join("scripts").join(script))
         .current_dir(root)

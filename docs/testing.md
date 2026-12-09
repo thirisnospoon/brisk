@@ -12,19 +12,19 @@ Tests against live servers are skipped by default:
 
 ```sh
 # ty: without BRISK_TEST_TY the test takes ty from PATH, or is skipped
-BRISK_TEST_TY=/path/to/ty cargo test -p brisk-lsp
+BRISK_TEST_TY=/path/to/ty cargo test -p lsp
 
 # Biome: the real_biome test runs only with BRISK_BIOME set
-BRISK_BIOME=/path/to/biome cargo test -p brisk-lsp real_biome
+BRISK_BIOME=/path/to/biome cargo test -p lsp real_biome
 
 # PostgreSQL and MySQL: ignored tests, run them explicitly
 BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres \
 BRISK_TEST_MYSQL_URL=mysql://root:pw@127.0.0.1:3306/shop \
-cargo test -p brisk-db -- --ignored
+cargo test -p db -- --ignored
 
 # Git log load time: status, refs, git log, layout; then the commit-graph is written if it
 # is missing or stale and the load is timed again. It writes into the repository: use a copy.
-BRISK_LOG_BENCH=/path/to/a/copy/of/a/big/repo cargo test --release -p brisk-git log_bench -- --ignored --nocapture
+BRISK_LOG_BENCH=/path/to/a/copy/of/a/big/repo cargo test --release -p git log_bench -- --ignored --nocapture
 ```
 
 ## Smoke tests
@@ -34,7 +34,7 @@ A smoke test starts Brisk on a project folder, performs a scripted sequence of a
 Smokes and the `BRISK_OPEN_*` helpers are compiled only with the `smoke` feature; the release exe has none of them. Build the smoke exe with the `smoke` profile. It is the release build without LTO, so a rebuild after a change takes about a minute, and it lands in `target\smoke`, beside the release exe instead of over it:
 
 ```powershell
-cargo build --profile smoke -p brisk-app --features smoke
+cargo build --profile smoke -p litebrisk-ide --features smoke
 ```
 
 To run a smoke, set the variable and pass the project folder as the argument:
@@ -321,7 +321,7 @@ Folder: empty. Needs `BRISK_TSC` set to TypeScript 7's native `tsc` (the `lib/ts
 
 Checks that the TypeScript server starts, that the type error in `u.greet('x')` shows in the editor, that typing `u.` lists `greet`, that `Ctrl+B` on `User` goes to `user.ts`, and that Quick Documentation on `greet` shows its signature.
 
-The `brisk-lsp` test `real_typescript` runs against the same server when `BRISK_TEST_TSC` is set, with a line holding an emoji to check the UTF-16 position conversion.
+The `lsp` test `real_typescript` runs against the same server when `BRISK_TEST_TSC` is set, with a line holding an emoji to check the UTF-16 position conversion.
 
 ### `BRISK_SMOKE_PROBE=ts` / `BRISK_SMOKE_PROBE=stage1`
 
@@ -339,11 +339,11 @@ Checks the folder browser of Open… and New Project…: the listing (the hidden
 
 ### `BRISK_SMOKE_UPDATE=1`
 
-Folder: any. The exe must run from a copy of a portable install (a `portable` file next to it), and `BRISK_UPDATE_FEED` must point at a release JSON (`file:///…/feed.json`, GitHub's `/releases/latest` format) whose `.zip` asset is a `file://` URL with its `"digest": "sha256:<hex>"`, next to a `<zip name>.sig.json` asset (also `file://`) signed for a version newer than the build's. Make a test key and the manifest with `cargo run -p brisk-update --example update-sign -- keygen <key file>` and `... sign <key file> <zip> <version>`, and set `BRISK_UPDATE_TEST_KEY` to the printed public key: the update refuses a zip without a matching digest and a signed manifest (docs/building.md, "Signed update manifest"). Only debug builds and the smoke build (the `smoke` feature turns on `brisk-update/test-feed`) read `BRISK_UPDATE_FEED` and `BRISK_UPDATE_TEST_KEY`; a release build ignores them. Without the feed the smoke never reaches the network: the check stays off under smokes.
+Folder: any. The exe must run from a copy of a portable install (a `portable` file next to it), and `BRISK_UPDATE_FEED` must point at a release JSON (`file:///…/feed.json`, GitHub's `/releases/latest` format) whose `.zip` asset is a `file://` URL with its `"digest": "sha256:<hex>"`, next to a `<zip name>.sig.json` asset (also `file://`) signed for a version newer than the build's. Make a test key and the manifest with `cargo run -p update --example update-sign -- keygen <key file>` and `... sign <key file> <zip> <version>`, and set `BRISK_UPDATE_TEST_KEY` to the printed public key: the update refuses a zip without a matching digest and a signed manifest (docs/building.md, "Signed update manifest"). Only debug builds and the smoke build (the `smoke` feature turns on `update/test-feed`) read `BRISK_UPDATE_FEED` and `BRISK_UPDATE_TEST_KEY`; a release build ignores them. Without the feed the smoke never reaches the network: the check stays off under smokes.
 
 Checks the update flow end to end: the startup check shows the balloon for the newer version, the dialog parses the release notes, Update downloads the zip, swaps its files into the install folder and reaches Restart Now, and the running `brisk.exe` was renamed to `brisk.exe.brisk-old`. `=balloon`, `=dialog` and `=ready` stop at those points, for screenshots. Exits with code 1 on a failure.
 
-`cargo test -p brisk-update -- --ignored` asks the real GitHub for the latest release and the one of the running version.
+`cargo test -p update -- --ignored` asks the real GitHub for the latest release and the one of the running version.
 
 ### `BRISK_SMOKE_PIN=1`
 
@@ -381,7 +381,7 @@ Folder: empty. Writes `demo.ipynb` (a Markdown cell and three code cells) and `b
 
 Checks: the notebook opens in a notebook tab with four cells; typing goes into the cell with the caret and selects it; a new line makes the cell one line taller; Save All writes the edit in Jupyter's format and leaves nothing unsaved; `broken.ipynb` shows its error and is not written. With `BRISK_SMOKE_NB_PYTHON` set to an interpreter that has ipykernel (and matplotlib for the picture), it also runs the cells: Shift+Enter selects the next cell, Run All gives `hello`, `42` and a picture, the counts follow the run order and the outputs are saved. Without it the run is skipped and said so. `=view` stays open after the run for `scripts/ui-shot.ps1`.
 
-`cargo test -p brisk-notebook` runs cells in a real kernel when `BRISK_TEST_IPYKERNEL` names an interpreter with ipykernel (or `python` on PATH has it): variables between cells, an error stopping the queue, Interrupt, a matplotlib picture and Restart.
+`cargo test -p notebook` runs cells in a real kernel when `BRISK_TEST_IPYKERNEL` names an interpreter with ipykernel (or `python` on PATH has it): variables between cells, an error stopping the queue, Interrupt, a matplotlib picture and Restart.
 
 ### `BRISK_SMOKE_HTTPCLIENT=1`
 
@@ -425,7 +425,7 @@ Writes `backend/app/__init__.py` and `main.py` with `import app`. Checks that ty
 
 Folder: empty. Needs a host reachable with `ssh <host>` without a password, with Python 3.
 
-Makes the host's first Python the project interpreter, runs `app.py` (it imports `pkg/util.py` and raises), checks the output and that the first traceback link opens the local `app.py`, edits it and runs again (one file uploaded), debugs it with a breakpoint on its `print` line (the stop must be in the local `app.py`), then removes `~/brisk-projects/<folder>` on the host. A container works as the host too: `BRISK_SMOKE_SSH=docker:<container>@<engine host>` (for example a dev container Brisk brought up), which checks running and debugging inside it. `cargo test -p brisk-run ssh -- --ignored` with `BRISK_SSH_TEST_HOST=<host>` checks the upload and a run without the UI.
+Makes the host's first Python the project interpreter, runs `app.py` (it imports `pkg/util.py` and raises), checks the output and that the first traceback link opens the local `app.py`, edits it and runs again (one file uploaded), debugs it with a breakpoint on its `print` line (the stop must be in the local `app.py`), then removes `~/brisk-projects/<folder>` on the host. A container works as the host too: `BRISK_SMOKE_SSH=docker:<container>@<engine host>` (for example a dev container Brisk brought up), which checks running and debugging inside it. `cargo test -p run ssh -- --ignored` with `BRISK_SSH_TEST_HOST=<host>` checks the upload and a run without the UI.
 
 ### `BRISK_SMOKE_WEBNAV=1`
 
@@ -497,7 +497,7 @@ Debugging a page in Chrome or Edge (a JavaScript Debug configuration). Folder: a
 
 Sets the breakpoint, debugs `url` and prints the frames (at the original file and line), the variables, a watch, then steps once, resumes and stops. With `BRISK_SMOKE_BROWSER_DEBUG_HOLD=1` it stays paused for a screenshot.
 
-`cargo test -p brisk-dap browser_session -- --ignored` checks the same without the UI: it serves such a site itself, starts the browser found on the machine and checks the stop in the TypeScript file, a local variable, an evaluation and a step.
+`cargo test -p dap browser_session -- --ignored` checks the same without the UI: it serves such a site itself, starts the browser found on the machine and checks the stop in the TypeScript file, a local variable, an evaluation and a step.
 
 ### `BRISK_SMOKE_JSTEST=1`
 
@@ -508,7 +508,7 @@ Vitest in the app. Folder: a package with Vitest in `node_modules` and two files
 
 Checks the gutter marks of the test file, runs the file (summary "Tests failed: 1, passed: 3, ignored: 1 of 5 tests"), the jump to the failed test's line, the gutter results, Rerun Failed Tests (only the failed test runs), then debugs `adds` with a breakpoint in `math.ts` (the stop, its locals) and resumes until the session ends with the runner's summary in the Debug console. `=tree` stays after the first run, `=debug` stays paused, for screenshots.
 
-The reporters themselves are checked without a runner by `cargo test -p brisk-run jstest`: Node runs each reporter with fake Vitest (current and 1.x / 2.x hooks) and Jest objects, and the events it writes are read into the test tree (skipped when node is not on PATH).
+The reporters themselves are checked without a runner by `cargo test -p run jstest`: Node runs each reporter with fake Vitest (current and 1.x / 2.x hooks) and Jest objects, and the events it writes are read into the test tree (skipped when node is not on PATH).
 
 ### `BRISK_SMOKE_DEBUGPY_OFFER=1`
 
@@ -617,18 +617,18 @@ Runs the SQL in the console of the first data source, prints the result and open
 
 ### `BRISK_SMOKE_DB_MORE=1` (with `BRISK_SMOKE_DB`)
 
-Folder: `examples/demo_project` with a fresh `data/shop.db` (`cargo run -p brisk-db --example make_demo`). Writes `ddl/…/main.orders.sql` in the config folder and changes rows of `orders` and `customers`.
+Folder: `examples/demo_project` with a fresh `data/shop.db` (`cargo run -p db --example make_demo`). Writes `ddl/…/main.orders.sql` in the config folder and changes rows of `orders` and `customers`.
 
 After the `BRISK_SMOKE_DB` steps: the keys, foreign keys, indexes and triggers of `orders` in the tree; Jump to DDL; the data tab's three pages (500, 500, 200 rows), a sort by `total` descending and a WHERE filter; an edit of a cell, a new row and a deleted row, the SQL preview and the submit, then a failing submit that changes nothing; and an error in the second statement of the console, with its line and column and the caret on it. Prints `smoke-db: ok …` or `smoke-db: FAIL …` per check. `=tree` and `=grid` stop after the tree or the grid, for screenshots.
 
 ### Live servers
 
-`cargo test -p brisk-db -- --ignored` runs `postgres_live`, `postgres_live_tree_and_edits` and `mysql_live` against the servers in `BRISK_TEST_PG_URL` and `BRISK_TEST_MYSQL_URL` (they skip when unset). They create and drop their own schema or tables. For PostgreSQL in a container on dev-server, reached through an SSH tunnel (Git Bash):
+`cargo test -p db -- --ignored` runs `postgres_live`, `postgres_live_tree_and_edits` and `mysql_live` against the servers in `BRISK_TEST_PG_URL` and `BRISK_TEST_MYSQL_URL` (they skip when unset). They create and drop their own schema or tables. For PostgreSQL in a container on dev-server, reached through an SSH tunnel (Git Bash):
 
 ```sh
 ssh dev-server 'docker run -d --name brisk-pg-test --label brisk.test=1 -e POSTGRES_PASSWORD=brisk -p 127.0.0.1:55432:5432 postgres:16-alpine'
 ssh -N -L 55432:127.0.0.1:55432 dev-server &
-BRISK_TEST_PG_URL=postgresql://postgres:brisk@127.0.0.1:55432/postgres cargo test -p brisk-db -- --ignored postgres_live
+BRISK_TEST_PG_URL=postgresql://postgres:brisk@127.0.0.1:55432/postgres cargo test -p db -- --ignored postgres_live
 kill %1; ssh dev-server 'docker rm -f brisk-pg-test'
 ```
 
@@ -666,7 +666,7 @@ A long session in a loop, to find leaks: 10 minutes by default, `=<minutes>` set
 
 `BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only the listed steps, to find which one grows. With all steps a cycle takes about 6 s. Caches fill for the first few minutes, so the slope over the second half (least squares) is the line that tells a leak. "heap" is what Rust code holds, counted by the allocator; the rest of private memory is mostly GPU and font buffers, which swing by a few MB. A clean 30-minute run grows by 0 handles and 0 editors per cycle, with a heap slope near 0.
 
-`BRISK_SMOKE_SOAK_SITES=1` also samples allocations from halfway on and, at the end, lists where the ones still alive were made, biggest first. For function names and lines, build with debug info in a separate target folder, so the usual smoke build is kept: `CARGO_TARGET_DIR=target-dbg CARGO_PROFILE_SMOKE_DEBUG=line-tables-only CARGO_PROFILE_SMOKE_STRIP=none cargo build --profile smoke -p brisk-app --features smoke`.
+`BRISK_SMOKE_SOAK_SITES=1` also samples allocations from halfway on and, at the end, lists where the ones still alive were made, biggest first. For function names and lines, build with debug info in a separate target folder, so the usual smoke build is kept: `CARGO_TARGET_DIR=target-dbg CARGO_PROFILE_SMOKE_DEBUG=line-tables-only CARGO_PROFILE_SMOKE_STRIP=none cargo build --profile smoke -p litebrisk-ide --features smoke`.
 
 ### `BRISK_SMOKE_PULLS=1`
 
@@ -674,7 +674,7 @@ Folder: a Git repository whose `origin` is a GitHub repository with open pull re
 
 Opens Git › View Pull Requests and waits for the list and the first pull request with its diff. It goes through the tabs, checks that `Down` selects the next pull request, then opens Create Pull Request…, which has to say the branch is not pushed and fill in the default branch as the base. Nothing is created. Exits with code 1 on a failure. `=hold` leaves the window open; `BRISK_SMOKE_PULLS_TAB=overview|files|checks` closes the form and shows that tab, for screenshots. `BRISK_SMOKE_PULLS_WRITE=comment,line,review,merge` then opens the write bar for each step and takes it up to its question, never sending: a comment, a pending comment on the first added line, a Request changes review that carries it, and the merge bar (the last one stays open with `=hold`).
 
-The live test `cargo test -p brisk-git -- --ignored live_writes` does send. It writes only to the repository named by `BRISK_PR_TEST_REPO` (`owner/name`, a scratch one), on its pull request `BRISK_PR_TEST_PR`: a comment, a line comment and a reply, resolve and unresolve, and a review. It never merges. Without `BRISK_PR_TEST_REPO` it sends nothing.
+The live test `cargo test -p git -- --ignored live_writes` does send. It writes only to the repository named by `BRISK_PR_TEST_REPO` (`owner/name`, a scratch one), on its pull request `BRISK_PR_TEST_PR`: a comment, a line comment and a reply, resolve and unresolve, and a review. It never merges. Without `BRISK_PR_TEST_REPO` it sends nothing.
 
 ### `BRISK_SMOKE_SEQCONV=1|hold`
 

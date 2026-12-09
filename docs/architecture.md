@@ -6,7 +6,7 @@ wants to work on the code. What Brisk is meant to be (targets, principles, PyCha
 compatibility, resource limits) is in [goals.md](goals.md).
 
 Numbers in this document were measured on `main` at `a59b7de` (0.3.0). File paths that name
-no crate are in `crates/brisk-app/src/`. Line numbers drift; search for the named item if a line no longer matches.
+no crate are in `crates/litebrisk-ide/src/`. Line numbers drift; search for the named item if a line no longer matches.
 
 ## Bird's eye view
 
@@ -16,18 +16,18 @@ state of every subsystem (git, runs, debugger, database, language servers).
 
 Work that is not drawing is done in library crates that do not depend on GPUI: the text
 buffer, syntax, git, run configurations, the DAP and LSP clients, database drivers. They
-are called from `brisk-app` and their results come back to the UI thread through GPUI's
+are called from `litebrisk-ide` and their results come back to the UI thread through GPUI's
 executors.
 
 ```
-            ┌───────────────────────── brisk-app (GPUI) ─────────────────────────┐
+            ┌───────────────────────── litebrisk-ide (GPUI) ─────────────────────────┐
 key / mouse │ Workspace ──► Editor, TerminalPanel, DiffView, MergeView, GridView │
   events  ──►   │  dispatch(Action)                                              │
             │   ├─ git_ui, run_ui, debug_ui, db_ui, lsp_ui, find_ui, ...         │
             │   │   (impl Workspace blocks, one file per area)                   │
             └───┼────────────────────────────────────────────────────────────────┘
                 │ plain function calls, background tasks
-   brisk-text  brisk-syntax  brisk-git  brisk-run  brisk-dap  brisk-lsp  brisk-db ...
+   text  syntax  git  run  dap  lsp  db ...
                 │
            child processes: git, ty, ruff, debugpy, python, shells (all in one Job Object)
 ```
@@ -42,30 +42,30 @@ of `src/`.
 | Crate | Lines | Tests | Depends on | Owns |
 |---|---|---|---|---|
 | `brisk-proc` | 178 | 2 | | The kill-on-close Job Object every long-lived child is adopted into. |
-| `brisk-keymap` | 1,512 | 13 | | The `Action` enum (238 actions, `action.rs`), the `KeyContext` enum of focus contexts (`context.rs`), the PyCharm default keymap (`pycharm.rs`), the user keymap and its import from PyCharm XML, and `KeyResolver` (chords, double Shift). |
-| `brisk-text` | 2,459 | 40 | | The rope buffer, multi-caret selections, undo / redo, edit operations. |
-| `brisk-project` | 672 | 6 | | The lazy project tree, the flat file list for Go to File, and `.editorconfig` (`editorconfig`). |
-| `brisk-syntax` | 3,396 | 35 | | tree-sitter parsing, highlighting of the visible range, folding, outline, the symbol index. |
-| `brisk-search` | 398 | 7 | project | Find / Replace in Files, and the TODO / FIXME scan of the TODO tool window (`todo`). |
-| `brisk-index` | 1,776 | 6 | project, platform, syntax, search | The indexes saved in Brisk's cache folder: the memory-mapped symbol index of Search Everywhere (`symbols`) and the trigram index of Find in Files (`trigram`), on a common file format with a checked header and generation files (`store`). |
-| `brisk-lint` | 472 | 4 | proc, run | ruff: discovery, checks, fixes, noqa. |
-| `brisk-lsp` | 1,436 | 10 | proc, lint | JSON-RPC over stdio and a typed API for ty. |
-| `brisk-dap` | 1,047 | 13 | proc | The Debug Adapter Protocol client for debugpy, and the debugger logic the Debug window shows: hover expressions, inline values, Smart Step Into targets, exception breakpoints, console completion, the Attach to Process list. |
-| `brisk-settings` | 590 | 4 | platform | The `Settings` type, `settings.json` (load, merged save, `.bak` of a broken file) and the globals painting code reads. |
-| `brisk-run` | 4,555 | 44 | project | Interpreter discovery, run configurations (`.brisk/run.json`, `.idea` and `.run/*.xml` import), command lines, pytest / unittest runners, traceback links, uv / Poetry detection, SSH interpreters, Run with Coverage and Profile (`coverage`, `profile`), Run Anything's parsing and history (`run_anything`), the Python Console's process and protocol (`console`). `env`: creating a venv and installing requirements, uv / Poetry sync and dependency changes, an interpreter's packages and the PyPI name list, the Terminal's activation of the project environment. |
-| `brisk-git` | 2,384 | 23 | proc | Git through the `git` CLI: status, log with its lane layout and filters, diff, merge, stash, blame; a reader of the commit-graph file. |
-| `brisk-terminal` | 1,282 | 6 | proc | The PTY (ConPTY, openpty) and VT emulation through `alacritty_terminal`. |
-| `brisk-db` | 1,777 | 14 | | PostgreSQL, MySQL / MariaDB and SQLite: connections, schema, queries. |
-| `brisk-history` | 465 | 3 | platform, git | Local History: revisions of a file at every save and before risky edits (gzip, in the settings folder), folder history, labels, pruning. |
-| `brisk-web` | 1,087 | 7 | project | Django / FastAPI / Flask routes and template references. |
-| `brisk-vm` | 198 | 3 | | The Windows Hypervisor Platform check for the planned container VM (`docs/design/containers.md`). |
-| `brisk-update` | 1,174 | 21 | platform | Updates from GitHub Releases: the latest release and its notes, version order, the zip download, the ed25519-signed update manifest that every in-place update must pass (`manifest`, and the `update-sign` example that makes keys and signs releases), the install lock, the file swap of a portable install and its rollback. HTTP through the system `curl`, unpacking through `tar`, so no HTTP or TLS code is added to the exe. |
-| `brisk-setup` | | | platform, update | The Windows installer and uninstaller (`Brisk-<version>-setup.exe`), a small GPUI app. The registry, shortcut and payload code it uses is in `brisk-platform::install`. |
+| `keymap` | 1,512 | 13 | | The `Action` enum (238 actions, `action.rs`), the `KeyContext` enum of focus contexts (`context.rs`), the PyCharm default keymap (`pycharm.rs`), the user keymap and its import from PyCharm XML, and `KeyResolver` (chords, double Shift). |
+| `text` | 2,459 | 40 | | The rope buffer, multi-caret selections, undo / redo, edit operations. |
+| `project` | 672 | 6 | | The lazy project tree, the flat file list for Go to File, and `.editorconfig` (`editorconfig`). |
+| `syntax` | 3,396 | 35 | | tree-sitter parsing, highlighting of the visible range, folding, outline, the symbol index. |
+| `search` | 398 | 7 | project | Find / Replace in Files, and the TODO / FIXME scan of the TODO tool window (`todo`). |
+| `index` | 1,776 | 6 | project, platform, syntax, search | The indexes saved in Brisk's cache folder: the memory-mapped symbol index of Search Everywhere (`symbols`) and the trigram index of Find in Files (`trigram`), on a common file format with a checked header and generation files (`store`). |
+| `lint` | 472 | 4 | proc, run | ruff: discovery, checks, fixes, noqa. |
+| `lsp` | 1,436 | 10 | proc, lint | JSON-RPC over stdio and a typed API for ty. |
+| `dap` | 1,047 | 13 | proc | The Debug Adapter Protocol client for debugpy, and the debugger logic the Debug window shows: hover expressions, inline values, Smart Step Into targets, exception breakpoints, console completion, the Attach to Process list. |
+| `settings` | 590 | 4 | platform | The `Settings` type, `settings.json` (load, merged save, `.bak` of a broken file) and the globals painting code reads. |
+| `run` | 4,555 | 44 | project | Interpreter discovery, run configurations (`.brisk/run.json`, `.idea` and `.run/*.xml` import), command lines, pytest / unittest runners, traceback links, uv / Poetry detection, SSH interpreters, Run with Coverage and Profile (`coverage`, `profile`), Run Anything's parsing and history (`run_anything`), the Python Console's process and protocol (`console`). `env`: creating a venv and installing requirements, uv / Poetry sync and dependency changes, an interpreter's packages and the PyPI name list, the Terminal's activation of the project environment. |
+| `git` | 2,384 | 23 | proc | Git through the `git` CLI: status, log with its lane layout and filters, diff, merge, stash, blame; a reader of the commit-graph file. |
+| `terminal` | 1,282 | 6 | proc | The PTY (ConPTY, openpty) and VT emulation through `alacritty_terminal`. |
+| `db` | 1,777 | 14 | | PostgreSQL, MySQL / MariaDB and SQLite: connections, schema, queries. |
+| `history` | 465 | 3 | platform, git | Local History: revisions of a file at every save and before risky edits (gzip, in the settings folder), folder history, labels, pruning. |
+| `web` | 1,087 | 7 | project | Django / FastAPI / Flask routes and template references. |
+| `vm` | 198 | 3 | | The Windows Hypervisor Platform check for the planned container VM (`docs/design/containers.md`). |
+| `update` | 1,174 | 21 | platform | Updates from GitHub Releases: the latest release and its notes, version order, the zip download, the ed25519-signed update manifest that every in-place update must pass (`manifest`, and the `update-sign` example that makes keys and signs releases), the install lock, the file swap of a portable install and its rollback. HTTP through the system `curl`, unpacking through `tar`, so no HTTP or TLS code is added to the exe. |
+| `setup` | | | platform, update | The Windows installer and uninstaller (`Brisk-<version>-setup.exe`), a small GPUI app. The registry, shortcut and payload code it uses is in `platform::install`. |
 | `xtask` | | | platform, update | `cargo xtask package-portable`, `package-setup` and `cargo xtask budget`, the release tasks (not part of Brisk). |
 
-The dependency graph is shallow and has no cycles. Only `brisk-app` depends on GPUI.
+The dependency graph is shallow and has no cycles. Only `litebrisk-ide` depends on GPUI.
 
-### `brisk-app`
+### `litebrisk-ide`
 
 57,457 lines, 86 unit tests. It is a binary crate (`[[bin]] brisk`), so it has no library
 target and nothing outside it can link against its code.
@@ -83,7 +83,7 @@ target and nothing outside it can link against its code.
   tab (`Tab`, `workspace.rs:238`).
 - UI-free modules that live here anyway: `keymap_store.rs`. None of them imports `gpui`.
 - `theme.rs`, `icons.rs`, `ui_kit.rs`, `scrollbar.rs`: drawing helpers. Colors and sizes are
-  read from global state (`brisk-settings` keeps them in statics).
+  read from global state (`settings` keeps them in statics).
 - `crash.rs` (panic log) and `stall.rs` (main-thread watchdog and frame timing).
 
 ### The `Workspace` entity
@@ -183,7 +183,7 @@ smoke drivers, uses `background_executor().timer` in a loop.
 
 - Library crates: 217 unit tests. Some need tools on `PATH` (ty, ruff) or a database server
   and are skipped or `#[ignore]`d; see [testing.md](testing.md).
-- `brisk-app`: 86 unit tests, mostly on the UI-free modules listed above.
+- `litebrisk-ide`: 86 unit tests, mostly on the UI-free modules listed above.
 - Smokes: 41 `*_smoke.rs` files under `workspace/` (7,803 lines), plus smoke functions in
   ordinary files such as `debug_ui.rs:3584`. Each is started by an environment variable,
   drives the real window from inside the process, prints to stderr and quits. They are
@@ -256,16 +256,16 @@ and a new tool window or action is easy to wire half-way.
 | `workspace/run_config_ui.rs` | 1,554 | the Run Configurations dialog |
 | `workspace/git_ui.rs` | 1,541 | Commit, Git log, branches sidebar, commit details |
 
-### 5. Logic that is not UI lives in `brisk-app`
+### 5. Logic that is not UI lives in `litebrisk-ide`
 
-About 2,900 lines in `brisk-app` do not import `gpui` and belong to a library crate:
+About 2,900 lines in `litebrisk-ide` do not import `gpui` and belong to a library crate:
 `local_history.rs`, `py_packages.rs`, `py_venv.rs`, `py_manager.rs`, `py_console.rs`,
 `todo_scan.rs`, `coverage.rs`, `profile.rs`, `editorconfig.rs`, `run_anything.rs`,
 `terminal_env.rs`, and the file format and load / save half of `settings.rs`. More is
 inside UI files: the DAP parsing in `debug_ui.rs` above, `run_file_stamp` in `run_ui.rs`,
 the log filter matching in `git_log_filter.rs`.
 
-Because `brisk-app` is a binary, this code can only be tested by `cargo test -p brisk-app`,
+Because `litebrisk-ide` is a binary, this code can only be tested by `cargo test -p litebrisk-ide`,
 which builds GPUI and the whole app.
 
 ### 6. No CI, no formatter, no linter
@@ -277,7 +277,7 @@ below).
 
 ### 7. Error handling at the edges
 
-70 `.unwrap()` calls in `brisk-app` outside `#[cfg(test)]` modules; about 20 of them are in
+70 `.unwrap()` calls in `litebrisk-ide` outside `#[cfg(test)]` modules; about 20 of them are in
 smoke files. The densest production case is `editor/find.rs:80`–`104`, which re-borrows
 `self.find` with `as_mut().unwrap()` six times in one function. None of these is on input
 from disk or a process, but they are where a refactor would introduce a panic.
@@ -299,22 +299,22 @@ Keymap contexts are `&'static str` (`"Editor"`, `"ToolWindow"`, `"GitLog"`) writ
 ### 10. Platform code is spread over the crates
 
 Brisk ships for Windows only, but most of its code is not tied to Windows: GPUI, the PTY
-(`brisk-terminal` has ConPTY and openpty), git, the DAP and LSP clients and the database
+(`terminal` has ConPTY and openpty), git, the DAP and LSP clients and the database
 drivers all work on Linux and macOS. What is tied to Windows is scattered:
 
 - 53 `#[cfg(windows)]` / `target_os = "windows"` items in 34 files across 11 crates.
 - Virtualenv layout (`Scripts\python.exe` against `bin/python`): 47 references in 12 files,
-  most in `brisk-run/src/ssh.rs` (13, for the remote host), `terminal_env.rs` (11) and
-  `brisk-run/src/interp.rs` (8).
+  most in `run/src/ssh.rs` (13, for the remote host), `terminal_env.rs` (11) and
+  `run/src/interp.rs` (8).
 - Default shells (`cmd`, PowerShell, `$SHELL`) are chosen in 9 files, among them
-  `brisk-terminal`, `brisk-run`, `terminal_view.rs` and `run_anything.rs`.
+  `terminal`, `run`, `terminal_view.rs` and `run_anything.rs`.
 - `CREATE_NO_WINDOW` is set by hand at 24 call sites in 22 files; the kill-on-close Job
   Object lives in `brisk-proc`, but every call site has to remember `adopt`.
 - The atomic replace uses `ReplaceFileW` in `editor/disk.rs:121`, with its own fallback.
-- Saved database passwords use DPAPI (`brisk-db/src/secrets.rs`); without it they are stored
+- Saved database passwords use DPAPI (`db/src/secrets.rs`); without it they are stored
   as `plain:` hex, which a Linux build would do.
 - The settings folder (`%APPDATA%\Brisk`, or `data` in the portable build) is defined in
-  `brisk-db/src/config.rs:24` and used by the whole app; `APPDATA` is also read directly in 6
+  `db/src/config.rs:24` and used by the whole app; `APPDATA` is also read directly in 6
   other files.
 - Build and release tooling is PowerShell only, and the mouse smokes post Win32 messages
   (`workspace/smoke/win_input.rs`).
@@ -367,28 +367,28 @@ change applies the same pattern to the areas that are still `impl Workspace`.
 
 ### Logic in library crates
 
-| From `brisk-app` | To |
+| From `litebrisk-ide` | To |
 |---|---|
-| `py_venv.rs`, `py_manager.rs`, `py_packages.rs`, `terminal_env.rs` | `brisk-run::env` (environments next to interpreter discovery) |
-| `coverage.rs`, `profile.rs`, `run_anything.rs`, `py_console.rs` (the protocol), `run_file_stamp` | `brisk-run` |
-| the free functions in `debug_ui.rs` from line 561 | `brisk-dap` (`stack`, `hover`, `targets`) |
-| log filter matching in `git_log_filter.rs` | `brisk-git::log` |
-| `todo_scan.rs` | `brisk-search` |
-| `editorconfig.rs` | `brisk-project` |
-| `local_history.rs` | a new `brisk-history` crate (storage format, pruning; it has no other natural owner) |
-| the `Settings` type, its JSON format, load / save with `.bak` | a new `brisk-settings` crate; the statics and `Theme` stay in the app |
+| `py_venv.rs`, `py_manager.rs`, `py_packages.rs`, `terminal_env.rs` | `run::env` (environments next to interpreter discovery) |
+| `coverage.rs`, `profile.rs`, `run_anything.rs`, `py_console.rs` (the protocol), `run_file_stamp` | `run` |
+| the free functions in `debug_ui.rs` from line 561 | `dap` (`stack`, `hover`, `targets`) |
+| log filter matching in `git_log_filter.rs` | `git::log` |
+| `todo_scan.rs` | `search` |
+| `editorconfig.rs` | `project` |
+| `local_history.rs` | a new `history` crate (storage format, pruning; it has no other natural owner) |
+| the `Settings` type, its JSON format, load / save with `.bak` | a new `settings` crate; the statics and `Theme` stay in the app |
 
 Each move brings its tests along, and the moved code gets tests where it has none
 (`settings.rs` and `keymap_store.rs` have none today).
 
-`brisk-app` becomes a library plus a thin `main.rs`, so its UI-free parts and the sub-models
+`litebrisk-ide` becomes a library plus a thin `main.rs`, so its UI-free parts and the sub-models
 can be tested without starting the binary.
 
 ### Smokes behind a feature
 
-- `brisk-app` gets a `smoke` cargo feature, off by default. Release builds and the portable
+- `litebrisk-ide` gets a `smoke` cargo feature, off by default. Release builds and the portable
   zip are built without it.
-- All smoke code moves to `brisk-app/src/workspace/smoke/`, compiled only with the feature.
+- All smoke code moves to `litebrisk-ide/src/workspace/smoke/`, compiled only with the feature.
   It stays a child of `workspace` until the sub-models of phase 4 give the smokes a public
   API to drive. One function, `workspace::smoke::schedule(window, cx)`, called once at the
   end of `Workspace::new`, reads the environment and starts the matching smoke. Without the
@@ -441,14 +441,14 @@ one.
 
 `on_key_down` keeps its order of precedence, but each special case becomes a key handler
 registered by the view that needs it, checked in a defined order, instead of a new `if` in
-`workspace.rs`. Key contexts become an enum in `brisk-keymap`, so a misspelt context does
+`workspace.rs`. Key contexts become an enum in `keymap`, so a misspelt context does
 not compile.
 
-`Action` itself stays a static enum in `brisk-keymap`: it is what keymap files and the
+`Action` itself stays a static enum in `keymap`: it is what keymap files and the
 PyCharm import refer to by id.
 
 
-### `brisk-platform`
+### `platform`
 
 One crate at the bottom of the dependency graph holds everything that differs between
 operating systems. It has no `brisk-*` dependencies, so every crate can use it. Inside, each
@@ -468,7 +468,7 @@ this crate; callers do not change.
 
 Rules:
 
-- No `cfg(windows)` outside `brisk-platform`, `main.rs` (the window subsystem attribute) and
+- No `cfg(windows)` outside `platform`, `main.rs` (the window subsystem attribute) and
   the smoke input module. CI checks this with a grep.
 - Paths are built with `Path::join`, never with `\` or `/` in string literals. Tests compare
   `Path`s, not strings.
@@ -499,7 +499,7 @@ A GitHub Actions workflow on `windows-latest`, on every push and pull request:
 
 
 Workspace lints in the root `Cargo.toml` (`[workspace.lints]`) so every crate gets the same
-set, including `clippy::unwrap_used` for non-test code in `brisk-app`.
+set, including `clippy::unwrap_used` for non-test code in `litebrisk-ide`.
 
 ## Migration path
 
@@ -534,7 +534,7 @@ Left, in this order:
 4. Step 20, `LangModel` and `SearchModel`.
 5. Steps 12 and 13, the tool window and action registries. They touch the code every split
    touches, so they go after the splits.
-6. Step 11, `brisk-app` as library plus binary, then step 22, what is left of `Workspace`.
+6. Step 11, `litebrisk-ide` as library plus binary, then step 22, what is left of `Workspace`.
 
 Items 1 and 2 of this list can run in parallel (different files); the rest go one at a time.
 
@@ -558,11 +558,11 @@ Checks still owed, all needing a visible window:
 Smaller items left along the way: `[workspace.lints]` with `clippy::unwrap_used`; the smoke
 functions inside ordinary files (`smoke.rs` hooks are moved, the functions are not);
 adopting a child into the job on spawn needs a wrapper around `Command`; the `taskkill` in
-`brisk-terminal` keeps its own no-window flag; `brisk-app` lists `brisk-vm` without using it,
-and `brisk-vm` has dead code on Linux.
+`terminal` keeps its own no-window flag; `litebrisk-ide` lists `vm` without using it,
+and `vm` has dead code on Linux.
 
 CI is off: GitHub Actions is not used. The Linux check is
-`cargo check --workspace --all-targets` and `cargo test --workspace --exclude brisk-app` on a
+`cargo check --workspace --all-targets` and `cargo test --workspace --exclude litebrisk-ide` on a
 Linux machine; both pass as of this status.
 
 ### Phase 0: tooling
@@ -588,7 +588,7 @@ One pull request per crate or two, fixing what `cargo clippy` reports, starting 
 library crates. The last one adds `[workspace.lints]` and the clippy job with
 `-D warnings`. No `#[allow]` to get there, per the project rules.
 Files: wherever clippy points. Verify: tests, CI. Risk: low to medium; clippy fixes in
-`brisk-app` UI code need the smokes of the touched area.
+`litebrisk-ide` UI code need the smokes of the touched area.
 
 Done on branch `batch1` in one commit: 74 warnings, about half fixed by `cargo clippy --fix`,
 the rest by hand (type aliases for complex types, `Box` in two large enum variants,
@@ -628,7 +628,7 @@ ordinary files stay where they are for now: each one needs a check of which modu
 items it reaches, and that is left for later.
 
 
-### Phase 1b: `brisk-platform`
+### Phase 1b: `platform`
 
 This comes before the code moves of phase 2, so the code that moves into library crates
 already calls the platform API.
@@ -641,7 +641,7 @@ Files: the workflow, whatever fails. Verify: the job passes, Windows CI unchange
 Risk: low.
 
 Started on branch `batch1`: the `linux` job runs `cargo check --workspace --all-targets` and
-the tests of every crate but `brisk-app` on `ubuntu-latest`. Nothing here can build for Linux
+the tests of every crate but `litebrisk-ide` on `ubuntu-latest`. Nothing here can build for Linux
 (no target, no WSL), so the job is `continue-on-error` until its first green run; the fixes
 follow from its log.
 
@@ -660,29 +660,29 @@ the windows that redraw when it changes kept an entry for every entity ever draw
 file opened and closed left a little behind (about 3 KB a minute in the soak smoke). The copy
 removes entries for released entities; `BRISK.md` there lists the lines.
 
-#### Step P2. Create `brisk-platform` from `brisk-proc`
+#### Step P2. Create `platform` from `brisk-proc`
 
-Rename `brisk-proc` to `brisk-platform::process` and add `command()`. Replace the 24
+Rename `brisk-proc` to `platform::process` and add `command()`. Replace the 24
 `creation_flags` sites with it, and the `adopt` calls where `command()` now does it.
 Files: `crates/brisk-proc`, the 22 files with `creation_flags`, every `Cargo.toml` that
 names `brisk-proc`. Verify: tests; RUN, DEBUG, LSP, LINT, GIT smokes; MEMBUDGET reports 0
 live children after exit. Risk: medium: a missed `adopt` leaves a child running after a
 crash.
 
-Done on branch `batch1`. `crates/brisk-proc` became `crates/brisk-platform` with one module,
+Done on branch `batch1`. `crates/brisk-proc` became `crates/platform` with one module,
 `process` (`mod.rs` for the API, `windows.rs` and `unix.rs` behind one `cfg_attr` on the `mod`
 line). 21 of the `#[cfg(windows)] { ... creation_flags(...) }` blocks became
 `process::no_window(&mut c)`; `process::command(program)` does the same for new code. The
 `adopt` calls stay where they are: a `std::process::Command` cannot run code on spawn, so
 adopting on spawn needs a wrapper type, left for later. Two Windows-only sites keep their
-flag: the `taskkill` in `brisk-terminal` and the PowerShell process list in `debug_ui.rs`.
+flag: the `taskkill` in `terminal` and the PowerShell process list in `debug_ui.rs`.
 
 #### Step P3. `python` and `shell`
 
 Move the venv layout and the default shell choice into the crate. Replace the 47 layout
 references and the shell choice in the 9 files.
-Files: `brisk-run/src/interp.rs`, `pyproj.rs`, `ssh.rs`, `terminal_env.rs`,
-`terminal_view.rs`, `run_anything.rs`, `brisk-lint`, `brisk-lsp`, `brisk-terminal`,
+Files: `run/src/interp.rs`, `pyproj.rs`, `ssh.rs`, `terminal_env.rs`,
+`terminal_view.rs`, `run_anything.rs`, `lint`, `lsp`, `terminal`,
 `debug_ui.rs`. Verify: unit tests for both layouts; venv, packages, LSP, RUN, Terminal
 smokes; an SSH interpreter still resolves `bin/python`. Risk: medium.
 
@@ -696,7 +696,7 @@ Windows.
 #### Step P4. `fs`, `dirs` and `fonts`
 
 `replace_atomic` from `editor/disk.rs` (`crate::editor::write_atomic` keeps its name and
-calls it). `config_dir` moves out of `brisk-db` into `dirs`, and the 6 direct `APPDATA`
+calls it). `config_dir` moves out of `db` into `dirs`, and the 6 direct `APPDATA`
 reads go through it. The default fonts move out of `theme.rs` and the font folders out of
 `main.rs`.
 Verify: tests (atomic write round trip, portable mode); DISK, SETTINGS smokes; budget.
@@ -706,26 +706,26 @@ mode.
 Done on branch `batch2`. `fs::replace_atomic` uses `ReplaceFileW` on Windows when the target
 exists and falls back to copying the permissions and renaming. `dirs::config_dir` resolves as
 before (portable `data`, then `%APPDATA%\Brisk`, `~/Library/Application Support/Brisk` or the
-XDG folder); `brisk_db::config::config_dir` re-exports it, and the three `APPDATA` reads that
+XDG folder); `db::config::config_dir` re-exports it, and the three `APPDATA` reads that
 were left go through `dirs::roaming_app_data`. The path logic takes the environment as a
 function, so portable and installed mode are unit tests.
 
 On branch `arch1`, the folder picker's home folder and drive list moved from
-`brisk-project/src/folders.rs` to `dirs::home` and `dirs::roots` (`GetLogicalDrives` on
-Windows, `/` elsewhere), and `brisk-project` no longer depends on `windows-sys`.
+`project/src/folders.rs` to `dirs::home` and `dirs::roots` (`GetLogicalDrives` on
+Windows, `/` elsewhere), and `project` no longer depends on `windows-sys`.
 
 #### Step P5. `secrets`
 
 Move DPAPI into the crate. On other platforms, refuse to save a password without a keyring.
-Files: `brisk-db/src/secrets.rs`, the data source dialog. Verify: `cargo test -p brisk-db`
+Files: `db/src/secrets.rs`, the data source dialog. Verify: `cargo test -p db`
 (round trip, damaged file kept). Risk: low on Windows.
 
-Done on branch `arch3`. `brisk-db/src/secrets.rs` is `brisk_platform::secrets`: the
+Done on branch `arch3`. `db/src/secrets.rs` is `platform::secrets`: the
 `credentials.json` map, the atomic write and the refusal to overwrite a damaged file are
 unchanged in `mod.rs`; `windows.rs` seals with DPAPI (`dpapi:<hex>`, and still reads `plain:`).
 `unix.rs` has no keyring yet, so saving fails with an `Unsupported` error that the data source
 dialog shows (the password is kept for the session), and loading returns nothing; before, it
-wrote `plain:<hex>`. `brisk-db` re-exports the three functions, so its callers are unchanged.
+wrote `plain:<hex>`. `db` re-exports the three functions, so its callers are unchanged.
 Tests: round trip (DPAPI on Windows, the refusal elsewhere) and the damaged file. A Secret
 Service or Keychain backend is left for the Linux and macOS ports.
 
@@ -741,76 +741,76 @@ Done on branch `arch1`. `xtask/` is a workspace crate, `cargo xtask` its alias i
 `.ps1` files call them with the same parameters. The fetch scripts stay PowerShell: the
 package task runs them where PowerShell is found and otherwise needs `vendor/` filled. The
 budget's process sampling (`processes`, `descendants`, `memory_of`, `start_unix_ms`,
-`has_window`) is in `brisk_platform::process`. Compared on the same release exe: the zip has
+`has_window`) is in `platform::process`. Compared on the same release exe: the zip has
 the same 317 entries with the same sizes and SHA-256 (it is 5 KB smaller: another deflate),
 `--size-only` gives the same numbers, and MEMBUDGET agrees within run-to-run noise. The
 startup launches were not compared: they show the release window on screen. The workflow
 still calls the scripts; it changes when CI is back on.
 
-### Phase 2: move logic out of `brisk-app`
+### Phase 2: move logic out of `litebrisk-ide`
 
 Each of these is independent of the others. They come after phase 1b, so the code they move
-already calls `brisk-platform`, and they touch files that the `Workspace` split does not, so
+already calls `platform`, and they touch files that the `Workspace` split does not, so
 they can be done in parallel.
 
-#### Step 6. Python environment code to `brisk-run::env`
+#### Step 6. Python environment code to `run::env`
 
 `py_venv.rs`, `py_manager.rs`, `py_packages.rs`, `terminal_env.rs` with their tests.
-Verify: `cargo test -p brisk-run`; smokes for packages, venv, terminal env. Risk: low.
+Verify: `cargo test -p run`; smokes for packages, venv, terminal env. Risk: low.
 
 Done on branch `arch1`. The four files moved unchanged, with their tests, to
-`brisk-run/src/env/` as `venv.rs`, `manager.rs`, `packages.rs` and `terminal.rs`; brisk-app
-calls `brisk_run::env::*` from `venv_ui.rs`, `packages_ui.rs`, `install_offer_ui.rs`,
+`run/src/env/` as `venv.rs`, `manager.rs`, `packages.rs` and `terminal.rs`; litebrisk-ide
+calls `run::env::*` from `venv_ui.rs`, `packages_ui.rs`, `install_offer_ui.rs`,
 `terminal_env_ui.rs` and `terminal_view.rs`. The two `crate::smoke::active()` checks (pip
 without an index, no PyPI name list from the network) became `env::set_offline`, which
 `main.rs` sets from `smoke::active()` at start; `env::pip_offline` is the same check for a
 pip started elsewhere (the DataView smoke). The pip command of `venv` and `packages` is one
-function, `env::pip_command`. The names cache uses `brisk_platform::dirs::config_dir`. The
+function, `env::pip_command`. The names cache uses `platform::dirs::config_dir`. The
 tests now also run in the Linux CI job.
 
-#### Step 7. Run outputs to `brisk-run`
+#### Step 7. Run outputs to `run`
 
 `coverage.rs`, `profile.rs`, `run_anything.rs`, the protocol half of `py_console.rs`,
-`run_file_stamp`. Verify: `cargo test -p brisk-run`; RUN, RUNANYTHING, PYCON, coverage and
+`run_file_stamp`. Verify: `cargo test -p run`; RUN, RUNANYTHING, PYCON, coverage and
 profile smokes. Risk: low.
 
 Done on branch `arch1`. None of the four files had UI code, so all of each moved with its
-tests: `brisk-run/src/coverage.rs`, `profile.rs`, `run_anything.rs`, and `console.rs` with
+tests: `run/src/coverage.rs`, `profile.rs`, `run_anything.rs`, and `console.rs` with
 `console_boot.py` (was `py_console.rs` and `py_console_boot.py`). The Python Console window
-stays in `workspace/console_ui.rs`. `run_file_stamp` is `brisk_run::run_file_stamp`, next to
+stays in `workspace/console_ui.rs`. `run_file_stamp` is `run::run_file_stamp`, next to
 `load` and `save`, with a test of its own. `Console::start` returns an error instead of
 panicking when a pipe is missing.
 
-#### Step 8. DAP helpers to `brisk-dap`
+#### Step 8. DAP helpers to `dap`
 
 The free functions of `debug_ui.rs` (lines 561–846) and their tests from the test
-module at line 4260. Verify: `cargo test -p brisk-dap`; DEBUG smoke. Risk: low.
+module at line 4260. Verify: `cargo test -p dap`; DEBUG smoke. Risk: low.
 
-Done on branch `arch2`. The helpers went into five `brisk-dap` modules, with their tests:
+Done on branch `arch2`. The helpers went into five `dap` modules, with their tests:
 `source` (hover expressions, inline values, the statement and Smart Step Into targets),
 `values` (full values through hex, return value labels, tracebacks in Python order),
 `exceptions` (`ExcClass` and the setExceptionBreakpoints arguments), `console` (completion
 start, common prefix, order) and `attach` (the process list and its labels). `process_lines`
-now starts its command through `brisk_platform::process::command`, which removes one of the
+now starts its command through `platform::process::command`, which removes one of the
 two `creation_flags` sites left after step P2. Left in `debug_ui.rs`: `launch_for`, which
-reads a `brisk_run::Command` (`brisk-dap` does not depend on `brisk-run`);
+reads a `run::Command` (`dap` does not depend on `run`);
 `ConsoleCompletion`, the console's popup state; and the files of breakpoints, watches and
 console history, which are app settings.
 
 #### Step 9. Smaller moves
 
-`todo_scan.rs` to `brisk-search`, `editorconfig.rs` to `brisk-project`, the log filter
-matching to `brisk-git`. One pull request each. Risk: low.
+`todo_scan.rs` to `search`, `editorconfig.rs` to `project`, the log filter
+matching to `git`. One pull request each. Risk: low.
 
-Done on branch `arch3`, one commit each. `todo_scan.rs` is `brisk_search::todo`, unchanged,
-with its tests; `brisk-search` now depends on `brisk-project` for the file list.
-`editorconfig.rs` is `brisk_project::editorconfig`, unchanged, with its tests. The log
-filter's matching was already in `brisk-git` (`Repo::log_query` turns a `LogQuery` into `git log`
-arguments); what moved from `git_log_filter.rs` to `brisk_git::log_query` is the rest that has
+Done on branch `arch3`, one commit each. `todo_scan.rs` is `search::todo`, unchanged,
+with its tests; `search` now depends on `project` for the file list.
+`editorconfig.rs` is `project::editorconfig`, unchanged, with its tests. The log
+filter's matching was already in `git` (`Repo::log_query` turns a `LogQuery` into `git log`
+arguments); what moved from `git_log_filter.rs` to `git::log_query` is the rest that has
 no UI: the Date choices and the two chip labels, the top-level folders and the entries of the
 Paths menu. `git_log_filter.rs` keeps the field, the menus and the chips.
 
-#### Step 10. `brisk-history` and `brisk-settings`
+#### Step 10. `history` and `settings`
 
 New crates for `local_history.rs` and for the settings type and its file handling. Add the
 tests `settings.rs` lacks: round trip, unknown keys kept, broken file kept as `.bak`.
@@ -818,20 +818,20 @@ Verify: new crate tests; SETTINGS and DISK smokes; budget (startup reads setting
 Risk: medium for settings, since a format slip loses user settings; the round-trip tests
 are the guard.
 
-Done on branch `arch4`. `local_history.rs` is the `brisk-history` crate, unchanged but for
-the settings folder, which now comes from `brisk_platform::dirs::config_dir`; the popup stays
-in `workspace/history_ui.rs`. `settings.rs` is the `brisk-settings` crate, with the dialog
+Done on branch `arch4`. `local_history.rs` is the `history` crate, unchanged but for
+the settings folder, which now comes from `platform::dirs::config_dir`; the popup stays
+in `workspace/history_ui.rs`. `settings.rs` is the `settings` crate, with the dialog
 left in `workspace/settings_ui.rs`. Its JSON code is unchanged; `load` and `save` call
 `read` and `save_at`, which take the file path, so the tests use a temporary file: round
 trip, the key names and value forms of the file, unknown keys and another window's change
 kept on save, a broken file copied to `settings.json.bak`. Two helpers it used moved into
-`brisk-platform` so the crate does not depend on `brisk-app`: `fs::write_atomic` (from
+`platform` so the crate does not depend on `litebrisk-ide`: `fs::write_atomic` (from
 `editor/disk.rs`, which re-exports it) and `fonts::ui` / `fonts::mono` with the
 `BRISK_UI_FONT` / `BRISK_MONO_FONT` overrides (from `theme.rs`, which calls them). The
-statics stay as they are (problem 8); call sites use `brisk_settings::` instead of
+statics stay as they are (problem 8); call sites use `settings::` instead of
 `crate::settings::`.
 
-#### Step 11. `brisk-app` as library plus binary
+#### Step 11. `litebrisk-ide` as library plus binary
 
 Add `src/lib.rs`; `main.rs` keeps only `main`. Verify: tests, budget (no size change
 expected). Risk: low.
@@ -860,11 +860,11 @@ Risk: medium.
 
 #### Step 14. Typed key contexts
 
-A `KeyContext` enum in `brisk-keymap`; `pycharm.rs`, `user.rs` and `Workspace::contexts`
-use it; user keymap files keep the string form. Verify: `cargo test -p brisk-keymap`;
+A `KeyContext` enum in `keymap`; `pycharm.rs`, `user.rs` and `Workspace::contexts`
+use it; user keymap files keep the string form. Verify: `cargo test -p keymap`;
 KEYMAP smoke. Risk: low.
 
-Done on branch `arch2`. `brisk_keymap::KeyContext` has the 13 contexts the keymap and
+Done on branch `arch2`. `keymap::KeyContext` has the 13 contexts the keymap and
 `Workspace` use. `Binding::context`, `Keymap::bind`, `KeyResolver::key_down`,
 `Keymap::context_of` and `Workspace::contexts` take it instead of `&'static str`, so a
 misspelt context no longer compiles. `as_str` and `parse` give the string form (`parse`
@@ -890,7 +890,7 @@ pattern is settled on easy cases.
 
 Reached from 3 files (`workspace.rs`, `db_ui.rs`,
 `services_ui.rs`). Events: open a grid tab, toast. Verify: SERVICES, DATAVIEW smokes;
-`brisk-db` tests. Risk: low.
+`db` tests. Risk: low.
 
 Done on branch `arch4`, in two commits as described above. `DbModel` (in `db_ui.rs`) owns
 the data sources, connections, tree, Data Source dialog, the console's result grid and the
@@ -928,7 +928,7 @@ The pattern, for the steps that follow:
 Reached from 3 files, but `debug_ui.rs` is the largest file:
 split it while moving (session, breakpoints, variables, console, views). It needs the run
 configuration (from `RunModel` later, from `Workspace` until then) and opens files at
-lines. Verify: DEBUG smoke, `brisk-dap` tests. Risk: medium.
+lines. Verify: DEBUG smoke, `dap` tests. Risk: medium.
 
 Done on branch `arch2`, in three commits, with the pattern of step 15. `debug_ui.rs` is now
 the folder `workspace/debug/`: `mod.rs` (types, stored settings, `DebugEvent`,
@@ -956,7 +956,7 @@ editor. `workspace.rs` changed in two lines.
 
 Reached from 12 files, all git ones plus `workspace.rs` and
 `status_ui.rs`. The Commit and Git windows become views of it. Verify: GIT, GITX and VCS smokes
-(all three are in `testing.md`), `brisk-git` tests. Risk: medium.
+(all three are in `testing.md`), `git` tests. Risk: medium.
 
 Part 1 done on branch `arch3`: the repository, the startup branch, the `git init` flag and
 the Commit window's focus moved into `workspace/vcs_model.rs`, an entity created on first
@@ -1036,7 +1036,7 @@ model. Packages and Python Console are left for after step 18 (`PythonEnv`).
 #### Step 22. What is left of `Workspace`
 
 Split `workspace.rs` into the struct and startup,
-keys and dispatch, popups, tabs, and render. Target: no file in `brisk-app` over 1,500
+keys and dispatch, popups, tabs, and render. Target: no file in `litebrisk-ide` over 1,500
 lines, and `Workspace` holding layout, tabs, popups and the sub-model handles. Risk: low;
 by now it is file moves.
 

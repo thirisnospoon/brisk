@@ -1,0 +1,10 @@
+[package]
+name = "terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+platform.workspace = true
+alacritty_terminal = { version = "0.26", default-features = false }
+unicode-width = "0.2"

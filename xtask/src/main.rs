@@ -69,7 +69,7 @@ fn sign(file: &Path) -> Result<(), String> {
         return Ok(());
     };
     let line = template.replace("{file}", &format!("\"{}\"", file.display()));
-    let status = brisk_platform::process::command("cmd").arg("/C").arg(&line).status().map_err(|e| format!("cannot run the signing command: {e}"))?;
+    let status = platform::process::command("cmd").arg("/C").arg(&line).status().map_err(|e| format!("cannot run the signing command: {e}"))?;
     if status.success() {
         println!("Signed {}", file.display());
         Ok(())
@@ -79,24 +79,24 @@ fn sign(file: &Path) -> Result<(), String> {
 }
 
 /// Writes `<zip>.sig.json`, the signed update manifest of `zip` (see
-/// `brisk_update::manifest`), with the ed25519 key in the file named by
+/// `update::manifest`), with the ed25519 key in the file named by
 /// `BRISK_UPDATE_KEY_FILE`. Without it the zip gets no manifest (with a warning), so local
 /// builds still work; installed copies then refuse to update to it in place.
 fn sign_update(zip: &Path, version: &str) -> Result<(), String> {
-    let manifest = brisk_update::manifest::path_for(zip);
+    let manifest = update::manifest::path_for(zip);
     // A manifest of an earlier build of the same version would not match this zip.
     let _ = std::fs::remove_file(&manifest);
     let Some(key) = std::env::var_os("BRISK_UPDATE_KEY_FILE").filter(|k| !k.is_empty()) else {
         eprintln!("warning: BRISK_UPDATE_KEY_FILE is not set, so {} gets no signed update manifest", zip.display());
         return Ok(());
     };
-    let seed = brisk_update::manifest::read_key_file(Path::new(&key))?;
-    let out = brisk_update::manifest::sign_zip(&seed, zip, version)?;
-    let public = brisk_update::manifest::public_key_of(&seed)?;
-    let key = brisk_update::manifest::public_key(&public).ok_or("not an ed25519 key")?;
-    brisk_update::manifest::verify_zip(zip, &[key])?;
+    let seed = update::manifest::read_key_file(Path::new(&key))?;
+    let out = update::manifest::sign_zip(&seed, zip, version)?;
+    let public = update::manifest::public_key_of(&seed)?;
+    let key = update::manifest::public_key(&public).ok_or("not an ed25519 key")?;
+    update::manifest::verify_zip(zip, &[key])?;
     println!("Signed update manifest {} (public key {public})", out.display());
-    if !brisk_update::UPDATE_PUBLIC_KEYS.iter().any(|k| brisk_update::manifest::public_key(k) == Some(key)) {
+    if !update::UPDATE_PUBLIC_KEYS.iter().any(|k| update::manifest::public_key(k) == Some(key)) {
         eprintln!("warning: the key in BRISK_UPDATE_KEY_FILE is not in UPDATE_PUBLIC_KEYS, so this Brisk will not install the release in place");
     }
     Ok(())

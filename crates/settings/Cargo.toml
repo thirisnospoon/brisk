@@ -1,0 +1,13 @@
+[package]
+name = "settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Brisk's user settings: the Settings type, settings.json, and the globals painting code reads."
+
+[dependencies]
+platform.workspace = true
+serde_json = "1"
+# Export / Import Settings. Deflate through flate2, already in the binary (Local History).
+zip = { version = "2", default-features = false, features = ["flate2", "deflate-flate2"] }
+flate2 = "1"

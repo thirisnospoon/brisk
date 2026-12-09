@@ -1,0 +1,55 @@
+[package]
+name = "litebrisk-ide"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "brisk"
+path = "src/main.rs"
+
+[dependencies]
+platform.workspace = true
+keymap.workspace = true
+text.workspace = true
+project.workspace = true
+syntax.workspace = true
+terminal.workspace = true
+git.workspace = true
+search.workspace = true
+index.workspace = true
+db.workspace = true
+history.workspace = true
+run.workspace = true
+docker.workspace = true
+settings.workspace = true
+lint.workspace = true
+format.workspace = true
+lsp.workspace = true
+dap.workspace = true
+web.workspace = true
+update.workspace = true
+markdown.workspace = true
+notebook.workspace = true
+http-client.workspace = true
+gpui = "0.2.2"
+# Already in the binary through gpui: the window handle for painting right after a key.
+raw-window-handle = "0.6"
+futures = "0.3"
+serde_json = { version = "1", features = ["preserve_order"] }
+# Already in Cargo.lock: Edit › Convert Selection (JSON pretty print, MD5, SHA-256).
+serde = "1"
+md-5 = "0.10"
+sha2 = "0.10"
+# Already in the binary through gpui; only the image smoke writes a PNG with it.
+image = { version = "0.25", default-features = false }
+# Already in the binary through settings: Extract for .zip archives.
+zip = { version = "2", default-features = false, features = ["flate2", "deflate-flate2"] }
+# Already in the binary through gpui (png, usvg): Local History revisions are gzipped.
+
+[build-dependencies]
+embed-resource = "3"
+
+[features]
+# Smoke tests and screenshot helpers (docs/testing.md). Off in release builds.
+smoke = ["update/test-feed"]

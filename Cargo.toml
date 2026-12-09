@@ -1,32 +1,32 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/brisk-platform",
-    "crates/brisk-keymap",
-    "crates/brisk-text",
-    "crates/brisk-project",
-    "crates/brisk-syntax",
-    "crates/brisk-terminal",
-    "crates/brisk-git",
-    "crates/brisk-search",
-    "crates/brisk-index",
-    "crates/brisk-db",
-    "crates/brisk-history",
-    "crates/brisk-run",
-    "crates/brisk-settings",
-    "crates/brisk-lint",
-    "crates/brisk-format",
-    "crates/brisk-lsp",
-    "crates/brisk-dap",
-    "crates/brisk-docker",
-    "crates/brisk-vm",
-    "crates/brisk-web",
-    "crates/brisk-markdown",
-    "crates/brisk-http",
-    "crates/brisk-notebook",
-    "crates/brisk-update",
-    "crates/brisk-app",
-    "crates/brisk-setup",
+    "crates/platform",
+    "crates/keymap",
+    "crates/text",
+    "crates/project",
+    "crates/syntax",
+    "crates/terminal",
+    "crates/git",
+    "crates/search",
+    "crates/index",
+    "crates/db",
+    "crates/history",
+    "crates/run",
+    "crates/settings",
+    "crates/lint",
+    "crates/format",
+    "crates/lsp",
+    "crates/dap",
+    "crates/docker",
+    "crates/vm",
+    "crates/web",
+    "crates/markdown",
+    "crates/http-client",
+    "crates/notebook",
+    "crates/update",
+    "crates/litebrisk-ide",
+    "crates/setup",
     "xtask",
 ]
 exclude = ["third_party"]
@@ -49,29 +49,29 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-brisk-platform = { path = "crates/brisk-platform" }
-brisk-keymap = { path = "crates/brisk-keymap" }
-brisk-text = { path = "crates/brisk-text" }
-brisk-project = { path = "crates/brisk-project" }
-brisk-syntax = { path = "crates/brisk-syntax" }
-brisk-terminal = { path = "crates/brisk-terminal" }
-brisk-git = { path = "crates/brisk-git" }
-brisk-search = { path = "crates/brisk-search" }
-brisk-db = { path = "crates/brisk-db" }
-brisk-history = { path = "crates/brisk-history" }
-brisk-run = { path = "crates/brisk-run" }
-brisk-settings = { path = "crates/brisk-settings" }
-brisk-lint = { path = "crates/brisk-lint" }
-brisk-format = { path = "crates/brisk-format" }
-brisk-lsp = { path = "crates/brisk-lsp" }
-brisk-dap = { path = "crates/brisk-dap" }
-brisk-docker = { path = "crates/brisk-docker" }
-brisk-web = { path = "crates/brisk-web" }
-brisk-update = { path = "crates/brisk-update" }
-brisk-index = { path = "crates/brisk-index" }
-brisk-markdown = { path = "crates/brisk-markdown" }
-brisk-http = { path = "crates/brisk-http" }
-brisk-notebook = { path = "crates/brisk-notebook" }
+platform = { path = "crates/platform" }
+keymap = { path = "crates/keymap" }
+text = { path = "crates/text" }
+project = { path = "crates/project" }
+syntax = { path = "crates/syntax" }
+terminal = { path = "crates/terminal" }
+git = { path = "crates/git" }
+search = { path = "crates/search" }
+db = { path = "crates/db" }
+history = { path = "crates/history" }
+run = { path = "crates/run" }
+settings = { path = "crates/settings" }
+lint = { path = "crates/lint" }
+format = { path = "crates/format" }
+lsp = { path = "crates/lsp" }
+dap = { path = "crates/dap" }
+docker = { path = "crates/docker" }
+web = { path = "crates/web" }
+update = { path = "crates/update" }
+index = { path = "crates/index" }
+markdown = { path = "crates/markdown" }
+http-client = { path = "crates/http-client" }
+notebook = { path = "crates/notebook" }
 
 ropey = { version = "1.6", default-features = false, features = ["simd"] } # only LF breaks lines, as in tree-sitter/ruff/git
 ignore = "0.4"

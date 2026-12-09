@@ -126,9 +126,9 @@ struct Kids {
 }
 
 fn child_memory(pid: u32) -> Kids {
-    let all = brisk_platform::process::processes();
+    let all = platform::process::processes();
     let mut k = Kids::default();
-    for p in brisk_platform::process::descendants(&all, pid) {
+    for p in platform::process::descendants(&all, pid) {
         let name = Path::new(&p.name).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
         let m = mb(p.working_set as f64);
         match name.as_str() {
@@ -175,7 +175,7 @@ fn spawn(mut c: Command) -> Result<(Child, u64), String> {
     let before = unix_ms(SystemTime::now());
     let child = c.spawn().map_err(|e| format!("cannot start {:?}: {e}", c.get_program()))?;
     // The system's creation time, like PowerShell's Process.StartTime.
-    let start = brisk_platform::process::start_unix_ms(&child).unwrap_or(before);
+    let start = platform::process::start_unix_ms(&child).unwrap_or(before);
     Ok((child, start))
 }
 
@@ -241,7 +241,7 @@ fn start_from_outside(exe: &Path, project: &Path, full: bool) -> Result<Run, Str
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut window = false;
     while Instant::now() < deadline && !matches!(child.try_wait(), Ok(Some(_))) {
-        if brisk_platform::process::has_window(child.id()) {
+        if platform::process::has_window(child.id()) {
             window = true;
             break;
         }
@@ -253,7 +253,7 @@ fn start_from_outside(exe: &Path, project: &Path, full: bool) -> Result<Run, Str
         run.marks.push(("window_created".into(), ms));
         if full {
             std::thread::sleep(Duration::from_secs(5));
-            if let Some((ws, private)) = brisk_platform::process::memory_of(child.id()) {
+            if let Some((ws, private)) = platform::process::memory_of(child.id()) {
                 run.idle_ws_mb = Some(mb(ws as f64));
                 run.idle_private_mb = Some(mb(private as f64));
             }
@@ -420,11 +420,11 @@ pub fn run(args: &[String]) -> ExitCode {
     let project = absolute(o.project.take().unwrap_or_else(|| root.join("examples").join("demo_project")));
 
     if o.build {
-        if crate::cargo(&["build", "--release", "-p", "brisk-app"]).is_err() {
+        if crate::cargo(&["build", "--release", "-p", "litebrisk-ide"]).is_err() {
             println!("cargo build failed");
             return ExitCode::from(2);
         }
-        if !o.no_membudget && !o.size_only && crate::cargo(&["build", "--profile", "smoke", "-p", "brisk-app", "--features", "smoke"]).is_err() {
+        if !o.no_membudget && !o.size_only && crate::cargo(&["build", "--profile", "smoke", "-p", "litebrisk-ide", "--features", "smoke"]).is_err() {
             println!("cargo build --features smoke failed");
             return ExitCode::from(2);
         }
