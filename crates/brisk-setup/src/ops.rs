@@ -56,11 +56,16 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
     let integration = install::unregister().err();
     report(0.35, "Deleting files");
     let (left, at_restart, kept) = remove_install(dir);
+    let mut settings_kept = None;
     if settings {
         report(0.85, "Deleting settings");
-        let cfg = brisk_platform::dirs::config_dir();
+        let cfg = settings_dir(dir);
         if cfg.is_dir() {
-            let _ = remove_dir(&cfg);
+            if is_brisk_settings(&cfg) {
+                let _ = remove_dir(&cfg);
+            } else {
+                settings_kept = Some(cfg);
+            }
         }
     }
     if kept > 0 {
@@ -69,6 +74,9 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
         report(1.0, "Done");
     }
     let mut problems: Vec<String> = integration.into_iter().collect();
+    if let Some(cfg) = settings_kept {
+        problems.push(format!("{} was kept: it does not look like Brisk's settings folder", cfg.display()));
+    }
     if left > 0 && at_restart {
         problems.push(format!("{left} file(s) were in use; Windows removes them at the next restart"));
     } else if left > 0 {
@@ -81,6 +89,31 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
     }
 }
 
+/// The settings of the Brisk in `dir`: its `data` folder when it is portable, else the
+/// user's (`%APPDATA%\Brisk`). Not this exe's: the uninstaller runs from a copy in the
+/// temporary folder.
+fn settings_dir(dir: &Path) -> PathBuf {
+    if dir.join("portable").is_file() {
+        dir.join("data")
+    } else {
+        brisk_platform::dirs::user_config_dir()
+    }
+}
+
+/// Whether `cfg` is Brisk's settings folder: named after Brisk, or marked by Brisk
+/// ([`brisk_platform::dirs::SETTINGS_MARKER`]). A `data` folder that is someone else's
+/// stays.
+fn is_brisk_settings(cfg: &Path) -> bool {
+    let named = cfg.file_name().is_some_and(|n| n.eq_ignore_ascii_case("brisk"));
+    let marked = cfg.join(brisk_platform::dirs::SETTINGS_MARKER).is_file();
+    !is_link(cfg) && (named || marked)
+}
+
+/// Whether `p` is a symbolic link or a junction (not followed when deleting).
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 /// What the Brisk package and this setup put at the top of the install folder.
 const TOP: &[&str] = &[
     "brisk.exe",
@@ -90,6 +123,7 @@ const TOP: &[&str] = &[
     "LICENSE-APACHE",
     "THIRD-PARTY-NOTICES.txt",
     "portable",
+    brisk_update::MANIFEST,
     "lib",
     ".brisk-update",
     ".brisk-download",
@@ -117,13 +151,20 @@ fn remove_install(dir: &Path) -> (usize, bool, usize) {
     let entries: Vec<(PathBuf, String)> =
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.path(), e.file_name().to_string_lossy().into_owned())).collect();
     let mut kept = entries.iter().filter(|(_, n)| !top_entry(n)).count();
+    // README and the licenses go only as the package wrote them: the folder may have held
+    // a user's own (`--dir`), or the user changed them. An install from before the record
+    // has none; there they go when the folder is Brisk's alone.
+    let own_folder = kept == 0;
+    let ours = |name: &str| brisk_update::doc_is_ours(dir, name).unwrap_or(own_folder);
+    let docs_kept: Vec<&String> = entries.iter().map(|(_, n)| n).filter(|n| is_doc(n) && !ours(n)).collect();
+    kept += docs_kept.len();
     let (mut left, mut at_restart) = (0, true);
     let mut take = |(n, r): (usize, bool)| {
         left += n;
         at_restart &= r;
     };
-    for (p, name) in entries.iter().filter(|(_, n)| top_entry(n)) {
-        if name.eq_ignore_ascii_case("lib") && kept > 0 && p.is_dir() {
+    for (p, name) in entries.iter().filter(|(_, n)| top_entry(n) && !docs_kept.contains(&n)) {
+        if name.eq_ignore_ascii_case("lib") && kept > 0 && p.is_dir() && !is_link(p) {
             // Someone else's folder: only the package's own tools.
             for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
                 if lib_entry(&e.file_name().to_string_lossy()) {
@@ -143,8 +184,16 @@ fn remove_install(dir: &Path) -> (usize, bool, usize) {
     (left, at_restart, kept)
 }
 
+fn is_doc(name: &str) -> bool {
+    brisk_update::DOCS.iter().any(|d| d.eq_ignore_ascii_case(name))
+}
+
 /// A file, or a folder with everything in it: what is left, and whether it goes at restart.
+/// A link or junction goes itself; what it points to stays.
 fn remove_any(p: &Path) -> (usize, bool) {
+    if is_link(p) {
+        return remove_link(p);
+    }
     if p.is_dir() {
         return remove_dir(p);
     }
@@ -158,24 +207,34 @@ fn remove_any(p: &Path) -> (usize, bool) {
 /// Returns how many files were left, and whether all of what was left is set to go at the
 /// next restart.
 fn remove_dir(dir: &Path) -> (usize, bool) {
+    if is_link(dir) {
+        return remove_link(dir);
+    }
+    // `remove_dir_all` removes links and junctions inside without following them.
     if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
         return (0, true);
     }
     let mut files = Vec::new();
+    let mut links = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
     let mut i = 0;
     while i < dirs.len() {
         for e in std::fs::read_dir(&dirs[i]).into_iter().flatten().flatten() {
             let p = e.path();
-            if p.is_dir() {
-                dirs.push(p);
-            } else {
-                files.push(p);
+            match e.file_type() {
+                Ok(t) if t.is_symlink() => links.push(p),
+                Ok(t) if t.is_dir() => dirs.push(p),
+                _ => files.push(p),
             }
         }
         i += 1;
     }
     let (mut left, mut at_restart) = (0, true);
+    for l in links {
+        let (n, r) = remove_link(&l);
+        left += n;
+        at_restart &= r;
+    }
     for f in files {
         if std::fs::remove_file(&f).is_err() {
             at_restart &= install::delete_on_reboot(&f);
@@ -189,6 +248,15 @@ fn remove_dir(dir: &Path) -> (usize, bool) {
         }
     }
     (left, at_restart)
+}
+
+/// Deletes the link or junction `p` itself, never what it points to.
+fn remove_link(p: &Path) -> (usize, bool) {
+    // A link to a folder (and a junction) is a directory entry on Windows; to a file, a file.
+    if std::fs::remove_file(p).is_ok() || std::fs::remove_dir(p).is_ok() || std::fs::symlink_metadata(p).is_err() {
+        return (0, true);
+    }
+    (1, install::delete_on_reboot(p))
 }
 
 /// An uninstaller running from the folder it deletes copies itself to the temp folder and
@@ -249,6 +317,73 @@ mod tests {
         assert!(!d.exists());
     }
 
+    /// README and licenses the user changed, or that were there before, stay.
+    #[test]
+    fn changed_docs_stay() {
+        let d = scratch("docs");
+        for f in PACKAGE {
+            write(&d.join(f));
+        }
+        write(&d.join("LICENSE-APACHE"));
+        brisk_update::record_docs(&d).unwrap();
+        std::fs::write(d.join("README.md"), "my notes").unwrap();
+        assert_eq!(remove_install(&d), (0, true, 1));
+        assert!(d.join("README.md").is_file(), "changed: kept");
+        assert!(!d.join("LICENSE-MIT").exists() && !d.join("LICENSE-APACHE").exists(), "unchanged: deleted");
+        assert!(!d.join(brisk_update::MANIFEST).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Without a record, a folder that holds other things keeps the docs too.
+    #[test]
+    fn unrecorded_docs_stay_in_a_shared_folder() {
+        let d = scratch("docs-shared");
+        for f in PACKAGE.iter().chain(&["notes.txt"]) {
+            write(&d.join(f));
+        }
+        // notes.txt, README.md, LICENSE-MIT
+        assert_eq!(remove_install(&d), (0, true, 3));
+        assert!(d.join("README.md").is_file() && d.join("LICENSE-MIT").is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A link inside the install goes; what it points to stays.
+    #[cfg(windows)]
+    #[test]
+    fn links_are_not_followed() {
+        let d = scratch("link");
+        let outside = scratch("link-target");
+        write(&outside.join("precious.txt"));
+        for f in PACKAGE {
+            write(&d.join(f));
+        }
+        let junction = d.join("lib").join("debugpy").join("j");
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&junction).arg(&outside).output().is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("SKIPPED links_are_not_followed: cannot make a junction");
+            return;
+        }
+        assert_eq!(remove_dir(&d.join("lib")).0, 0);
+        assert!(outside.join("precious.txt").is_file(), "the junction's target stays");
+        assert!(!junction.exists());
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn settings_only_when_they_are_brisks() {
+        let d = scratch("settings");
+        let data = d.join("data");
+        write(&data.join("x.json"));
+        assert!(!is_brisk_settings(&data), "a data folder of someone else's");
+        write(&data.join(brisk_platform::dirs::SETTINGS_MARKER));
+        assert!(is_brisk_settings(&data));
+        assert!(is_brisk_settings(&d.join("Brisk")));
+        write(&d.join("portable"));
+        assert_eq!(settings_dir(&d), data);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// Installed into a folder that held other files (`--dir`): those stay.
     #[test]
     fn foreign_files_stay() {
@@ -257,6 +392,7 @@ mod tests {
         for f in PACKAGE.iter().chain(&foreign) {
             write(&d.join(f));
         }
+        brisk_update::record_docs(&d).unwrap();
         assert_eq!(remove_install(&d), (0, true, foreign.len()));
         for f in PACKAGE {
             assert!(!d.join(f).exists(), "{f} is deleted");

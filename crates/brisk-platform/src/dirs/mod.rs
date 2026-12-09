@@ -13,6 +13,23 @@ pub fn config_dir() -> PathBuf {
     config_dir_from(portable(), &|k| std::env::var_os(k))
 }
 
+/// The settings folder of an installed (not portable) Brisk, whatever this exe is.
+pub fn user_config_dir() -> PathBuf {
+    config_dir_from(None, &|k| std::env::var_os(k))
+}
+
+/// The file that says a folder is Brisk's settings folder, so an uninstall may delete it.
+pub const SETTINGS_MARKER: &str = ".brisk-settings";
+
+/// Writes [`SETTINGS_MARKER`] into the settings folder when it is not there.
+pub fn mark_config_dir() {
+    let dir = config_dir();
+    let marker = dir.join(SETTINGS_MARKER);
+    if !marker.exists() && std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(marker, "Brisk's settings folder: deleted with Brisk when its uninstaller is told to delete settings.\n");
+    }
+}
+
 /// The settings folder of a portable install: `<exe dir>/data` when a file named `portable`
 /// sits next to the executable.
 pub fn portable() -> Option<PathBuf> {

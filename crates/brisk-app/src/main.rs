@@ -103,6 +103,8 @@ fn main() {
     std::thread::Builder::new()
         .name("local-history-cleanup".into())
         .spawn(|| {
+            // The uninstaller deletes a settings folder only with this marker in it.
+            brisk_platform::dirs::mark_config_dir();
             brisk_history::cleanup();
         })
         .ok();

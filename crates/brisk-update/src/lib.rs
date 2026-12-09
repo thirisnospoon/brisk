@@ -343,6 +343,36 @@ fn check_sha256(asset: &Asset, file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The text files the package puts next to brisk.exe that a user might also keep in a
+/// folder of their own.
+pub const DOCS: &[&str] = &["README.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES.txt"];
+
+/// Where an install records the SHA-256 of the [`DOCS`] it wrote, so the uninstaller deletes
+/// only those, unchanged.
+pub const MANIFEST: &str = ".brisk-files";
+
+fn sha256_of(file: &Path) -> Option<String> {
+    use sha2::Digest;
+    let mut f = std::fs::File::open(file).ok()?;
+    let mut h = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut h).ok()?;
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Records the [`DOCS`] now in `dir` as the package's ([`MANIFEST`]).
+pub fn record_docs(dir: &Path) -> std::io::Result<()> {
+    let lines: String = DOCS.iter().filter_map(|n| sha256_of(&dir.join(n)).map(|h| format!("{h}  {n}\n"))).collect();
+    std::fs::write(dir.join(MANIFEST), lines)
+}
+
+/// Whether the doc `name` in `dir` is the one the package wrote, unchanged: `None` when the
+/// install has no [`MANIFEST`] (made before there was one).
+pub fn doc_is_ours(dir: &Path, name: &str) -> Option<bool> {
+    let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
+    let recorded = text.lines().find_map(|l| l.split_once("  ").filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(h, _)| h.to_string()));
+    Some(recorded.is_some_and(|h| sha256_of(&dir.join(name)).as_deref() == Some(h.as_str())))
+}
+
 /// The folder that can be updated in place: the running exe's folder when it has the
 /// `portable` marker of the release zip, or when it is the installed Brisk (per user, so
 /// writable without administrator rights).
@@ -394,6 +424,8 @@ fn install_with(zip: &Path, dir: &Path, check: impl Fn(&Path) -> Result<(), Stri
         }
         let version = root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string);
         let n = swap(&root, dir)?;
+        // The uninstaller deletes only these texts as written, not a user's own.
+        let _ = record_docs(dir);
         // Apps & features shows the new version.
         if let (true, Some(v)) = (installed && brisk_platform::install::is_installed_exe(), version) {
             let _ = brisk_platform::install::set_version(&v);
