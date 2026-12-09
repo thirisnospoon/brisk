@@ -92,6 +92,34 @@ cargo xtask package-setup
 
 The setup finds its zip in front of the signature, so signing does not break it. `uninstall.exe` is cut from the setup before the signature, so it is unsigned. Without `BRISK_SIGN`, nothing is signed.
 
+This Authenticode signature is for Windows (SmartScreen, "Verified publisher"). The in-app updater does not rely on it; it checks the signed update manifest below.
+
+### Signed update manifest
+
+The in-app updater installs a release only when it comes with `Brisk-<version>-windows-x64.zip.sig.json`, a manifest signed with Brisk's own ed25519 key. The manifest holds the version, the SHA-256 of the zip and the SHA-256 of every file in it. The public key is compiled into Brisk (`UPDATE_PUBLIC_KEYS` in `crates/brisk-update/src/lib.rs`); the secret key is never in the repository. An update is refused, and the dialog sends the user to the release page instead, when any of these fail: the manifest is there and its signature verifies, its version is the release's and newer than the running one, the zip matches it (and GitHub's digest), and the unpacked files are exactly the manifest's files. The format is described in `crates/brisk-update/src/manifest.rs`.
+
+The key file is the 32-byte ed25519 seed as 64 hex digits on one line. The tool for it is an example of `brisk-update`:
+
+```powershell
+cargo run -p brisk-update --example update-sign -- keygen <key file>                 # once: a new key, prints the public key
+cargo run -p brisk-update --example update-sign -- pubkey <key file>                 # the public key of a key file
+cargo run -p brisk-update --example update-sign -- sign <key file> <zip> <version>   # writes <zip>.sig.json
+cargo run -p brisk-update --example update-sign -- verify <zip> [<public key>]      # checks it as an update would
+```
+
+Once, before the first signed release:
+
+1. `cargo run -p brisk-update --example update-sign -- keygen D:\keys\brisk-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Brisk accepts.
+2. Put the printed public key into `UPDATE_PUBLIC_KEYS`, replacing the placeholder, and commit that. Until then every Brisk built from this tree refuses in-place updates.
+
+For each release:
+
+1. Bump the version and build the packages with the key: `$env:BRISK_UPDATE_KEY_FILE = 'D:\keys\brisk-update.key'; cargo xtask package-setup` (or `scripts\package-portable.ps1 -KeyFile D:\keys\brisk-update.key`). `cargo xtask package-portable` and `package-setup` then write `dist\Brisk-<version>-windows-x64.zip.sig.json` next to the zip and check it. Without `BRISK_UPDATE_KEY_FILE` they warn and write no manifest.
+2. `cargo run -p brisk-update --example update-sign -- verify dist\Brisk-<version>-windows-x64.zip` checks it against the key compiled into this tree.
+3. Upload the zip, its `.sig.json` and the setup to the GitHub release (tag `v<version>`). A release without the `.sig.json` is still offered, but only as a manual download.
+
+To rotate the key, add the new public key to `UPDATE_PUBLIC_KEYS` next to the old one, release with the old key until most installs have that version, then sign with the new key and later drop the old one. In a GitHub Actions workflow, keep the key file's text in a repository secret (for example `BRISK_UPDATE_KEY`), write it to a file in `$env:RUNNER_TEMP` in the step that packages, and point `BRISK_UPDATE_KEY_FILE` at that file.
+
 ## Size, startup and memory budget
 
 ```powershell

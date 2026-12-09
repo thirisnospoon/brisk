@@ -59,9 +59,9 @@ of `src/`.
 | `brisk-history` | 465 | 3 | platform, git | Local History: revisions of a file at every save and before risky edits (gzip, in the settings folder), folder history, labels, pruning. |
 | `brisk-web` | 1,087 | 7 | project | Django / FastAPI / Flask routes and template references. |
 | `brisk-vm` | 198 | 3 | | The Windows Hypervisor Platform check for the planned container VM (`docs/design/containers.md`). |
-| `brisk-update` | 634 | 8 | platform | Updates from GitHub Releases: the latest release and its notes, version order, the zip download, the file swap of a portable install and its rollback. HTTP through the system `curl`, unpacking through `tar`, so no HTTP or TLS code is added to the exe. |
+| `brisk-update` | 1,174 | 21 | platform | Updates from GitHub Releases: the latest release and its notes, version order, the zip download, the ed25519-signed update manifest that every in-place update must pass (`manifest`, and the `update-sign` example that makes keys and signs releases), the install lock, the file swap of a portable install and its rollback. HTTP through the system `curl`, unpacking through `tar`, so no HTTP or TLS code is added to the exe. |
 | `brisk-setup` | | | platform, update | The Windows installer and uninstaller (`Brisk-<version>-setup.exe`), a small GPUI app. The registry, shortcut and payload code it uses is in `brisk-platform::install`. |
-| `xtask` | | | platform | `cargo xtask package-portable`, `package-setup` and `cargo xtask budget`, the release tasks (not part of Brisk). |
+| `xtask` | | | platform, update | `cargo xtask package-portable`, `package-setup` and `cargo xtask budget`, the release tasks (not part of Brisk). |
 
 The dependency graph is shallow and has no cycles. Only `brisk-app` depends on GPUI.
 
