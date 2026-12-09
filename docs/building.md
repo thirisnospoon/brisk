@@ -157,10 +157,14 @@ Inside the app, the measurements are made by `LITEBRISK_IDE_BUDGET=<report.json>
 
 ## Icon and version resource
 
-The icon is `assets/litebrisk-ide.ico`. It is drawn by `assets/make_icon.py`, which needs Pillow:
+The icon is `assets/litebrisk-ide.ico`. It and the other logo files (`assets/litebrisk-ide.png`
+for the installer, `docs/images/litebrisk-ide-logo.png` for the README) are made from
+`assets/logo.png`, the 1024x1024 logo, by `assets/make_icon.py`, which needs Pillow:
 
 ```sh
 python assets/make_icon.py
 ```
+
+Given the 2048x2048 original as an argument, the script first cuts `assets/logo.png` out of it.
 
 On Windows, `crates/litebrisk-ide/build.rs` compiles `crates/litebrisk-ide/app.rc` into the executable with the `embed-resource` crate. The resource file holds the icon (resource ID 1, which GPUI uses as the window and taskbar icon) and the version information. The version numbers in `app.rc` are written out by hand and are not read from `Cargo.toml`.
