@@ -120,10 +120,7 @@ mod tests {
         }
         assert_eq!(external_url("www.python.org").as_deref(), Some("https://www.python.org"));
         // Quotes and spaces cannot end the browser's argument.
-        assert_eq!(
-            external_url(r#"https://x.org/a" --gpu-launcher="calc" b"#).as_deref(),
-            Some("https://x.org/a%22%20--gpu-launcher=%22calc%22%20b")
-        );
+        assert_eq!(external_url(r#"https://x.org/a" --gpu-launcher="calc" b"#).as_deref(), Some("https://x.org/a%22%20--gpu-launcher=%22calc%22%20b"));
         assert_eq!(external_url("mailto:a@b.c?subject=hi there").as_deref(), Some("mailto:a@b.c?subject=hi%20there"));
         assert_eq!(external_url("https://x.org/a\u{3000}b").as_deref(), Some("https://x.org/a%E3%80%80b"));
         for bad in [

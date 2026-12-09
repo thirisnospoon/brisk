@@ -652,8 +652,8 @@ mod tests {
                 ("Set-Cookie2", "k"),
                 ("Accept", "f"),
             ]
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .to_vec()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .to_vec()
         };
         let kept = |from: &str, to: Option<&str>| {
             let mut h = headers();
@@ -675,11 +675,16 @@ mod tests {
 
     #[test]
     fn a_body_is_not_resent_to_another_server() {
-        let (addr, rx) = serve_at(|port| vec![format!("HTTP/1.1 307 Temporary Redirect
+        let (addr, rx) = serve_at(|port| {
+            vec![format!(
+                "HTTP/1.1 307 Temporary Redirect
 Location: http://localhost:{port}/next
 Content-Length: 0
 
-").into_bytes()]);
+"
+            )
+            .into_bytes()]
+        });
         let mut r = req("POST", &format!("http://{addr}/start"));
         r.body = b"secret=1".to_vec();
         let resp = send(&r, &Cancel::default()).unwrap();

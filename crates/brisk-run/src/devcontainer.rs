@@ -572,7 +572,14 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
 
     // The containers of this project before it was renamed (or of a deleted project) go:
     // they would hold the same forwarded ports.
-    let filter = ["ps".into(), "-a".into(), "--filter".into(), format!("label={PROJECT_LABEL}"), "--format".into(), format!("{{{{.Names}}}}\t{{{{.Label \"{PROJECT_LABEL}\"}}}}")];
+    let filter = [
+        "ps".into(),
+        "-a".into(),
+        "--filter".into(),
+        format!("label={PROJECT_LABEL}"),
+        "--format".into(),
+        format!("{{{{.Names}}}}\t{{{{.Label \"{PROJECT_LABEL}\"}}}}"),
+    ];
     for old in place.docker(&filter).map(|l| orphaned_containers(&l, &container)).unwrap_or_default() {
         progress(&format!("Removing {old}, the container of a project folder that is gone…"));
         let _ = place.docker(&["rm".into(), "-f".into(), old]);

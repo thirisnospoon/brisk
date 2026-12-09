@@ -258,7 +258,8 @@ pub fn check_tree(root: &Path, files: &[FileEntry]) -> Result<(), String> {
 /// unpacking it the way the update does. Windows (where `tar` reads zips).
 pub fn of_zip(zip: &Path, version: &str) -> Result<Manifest, String> {
     let version = version.trim().trim_start_matches(['v', 'V']).to_string();
-    let zip_name = zip.file_name().and_then(|n| n.to_str()).filter(|n| crate::safe_name(n)).ok_or_else(|| format!("{} has no plain file name", zip.display()))?;
+    let zip_name =
+        zip.file_name().and_then(|n| n.to_str()).filter(|n| crate::safe_name(n)).ok_or_else(|| format!("{} has no plain file name", zip.display()))?;
     let platform = zip_name
         .strip_prefix(&format!("Brisk-{version}-"))
         .and_then(|r| r.strip_suffix(".zip"))

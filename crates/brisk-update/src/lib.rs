@@ -496,7 +496,15 @@ pub fn update(release: &Release, dir: &Path, got: &AtomicU64, cancel: &AtomicBoo
     update_with(release, dir, got, cancel, &trusted_keys(), CURRENT, platform())
 }
 
-fn update_with(release: &Release, dir: &Path, got: &AtomicU64, cancel: &AtomicBool, keys: &[[u8; 32]], current: &str, platform: Option<&str>) -> Result<usize, String> {
+fn update_with(
+    release: &Release,
+    dir: &Path,
+    got: &AtomicU64,
+    cancel: &AtomicBool,
+    keys: &[[u8; 32]],
+    current: &str,
+    platform: Option<&str>,
+) -> Result<usize, String> {
     if let Some(why) = refusal_with(release, keys) {
         return Err(why);
     }
@@ -1110,7 +1118,13 @@ mod tests {
             notes: String::new(),
             date: String::new(),
             page: String::new(),
-            asset: Some(Asset { url: format!("https://x/{name}"), manifest_url: format!("https://x/{name}.sig.json"), size: 10, sha256: "ab".repeat(32), name }),
+            asset: Some(Asset {
+                url: format!("https://x/{name}"),
+                manifest_url: format!("https://x/{name}.sig.json"),
+                size: 10,
+                sha256: "ab".repeat(32),
+                name,
+            }),
         }
     }
 

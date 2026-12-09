@@ -62,9 +62,8 @@ fn is_python_env(dir: &Path) -> bool {
     let activate = dir.join("Scripts").join("activate").is_file() || dir.join("bin").join("activate").is_file();
     let packages = || {
         dir.join("Lib").join("site-packages").is_dir()
-            || std::fs::read_dir(dir.join("lib")).is_ok_and(|rd| {
-                rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("python") && e.path().join("site-packages").is_dir())
-            })
+            || std::fs::read_dir(dir.join("lib"))
+                .is_ok_and(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with("python") && e.path().join("site-packages").is_dir()))
     };
     activate && packages()
 }

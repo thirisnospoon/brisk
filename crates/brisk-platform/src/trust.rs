@@ -57,10 +57,9 @@ fn load(file: &Path) -> Option<Vec<Entry>> {
             .iter()
             .filter_map(|e| match e {
                 serde_json::Value::String(s) => Some(Entry { key: s.clone(), exact: false }),
-                serde_json::Value::Object(o) => Some(Entry {
-                    key: o.get("path")?.as_str()?.to_string(),
-                    exact: o.get("exact").and_then(serde_json::Value::as_bool).unwrap_or(false),
-                }),
+                serde_json::Value::Object(o) => {
+                    Some(Entry { key: o.get("path")?.as_str()?.to_string(), exact: o.get("exact").and_then(serde_json::Value::as_bool).unwrap_or(false) })
+                }
                 _ => None,
             })
             .collect(),
@@ -68,10 +67,8 @@ fn load(file: &Path) -> Option<Vec<Entry>> {
 }
 
 fn save(file: &Path, list: &[Entry]) -> std::io::Result<()> {
-    let json: Vec<serde_json::Value> = list
-        .iter()
-        .map(|e| if e.exact { serde_json::json!({ "path": e.key, "exact": true }) } else { serde_json::Value::String(e.key.clone()) })
-        .collect();
+    let json: Vec<serde_json::Value> =
+        list.iter().map(|e| if e.exact { serde_json::json!({ "path": e.key, "exact": true }) } else { serde_json::Value::String(e.key.clone()) }).collect();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }

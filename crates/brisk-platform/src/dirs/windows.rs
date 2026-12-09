@@ -26,7 +26,7 @@ pub fn drive_roots(mask: u32) -> Vec<PathBuf> {
 
 /// Desktop, Documents and Downloads where the shell keeps them (OneDrive can move them).
 pub fn known_user_folders() -> Vec<PathBuf> {
-    use windows_sys::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads};
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, SHGetKnownFolderPath};
     let mut v = Vec::new();
     for id in [FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads] {
         let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
