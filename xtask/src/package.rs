@@ -1,6 +1,8 @@
 //! The portable Windows package: `dist/Brisk-<version>-windows-x64.zip`, holding brisk.exe,
 //! the README and licenses, debugpy, ty and ruff in `lib/`, the third-party notices and the
 //! `portable` marker. Entry names use `/`, so unzip and other non-Windows tools read them.
+//! With `BRISK_UPDATE_KEY_FILE` set, `<zip>.sig.json`, the signed update manifest, goes next
+//! to the zip (`sign_update` in main.rs).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -92,6 +94,7 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
         std::fs::remove_file(&zip).map_err(|e| format!("cannot remove {}: {e}", zip.display()))?;
     }
     write_zip(&dir, &name, &zip)?;
+    crate::sign_update(&zip, &version)?;
     Ok(zip)
 }
 
