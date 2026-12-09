@@ -918,7 +918,12 @@ impl Workspace {
             let ed = e.read(cx);
             ed.buffer.is_dirty() && ed.read_error.is_none() && ed.path.is_some()
         });
-        let Some(e) = stuck else { return true };
+        let Some(e) = stuck else {
+            // Everything is on disk: the crash copies of this window would only bring back
+            // older text at the next start.
+            crate::recovery::forget_all();
+            return true;
+        };
         // A write error gets the banner too (Save Again or Discard).
         let saved = if e.read(cx).disk_conflict.is_none() { e.update(cx, |e, _| e.save_for_close()) } else { Ok(false) };
         let Some(msg) = Self::unsaved_reason(e.read(cx), &saved) else {

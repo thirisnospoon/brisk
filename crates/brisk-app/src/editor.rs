@@ -63,6 +63,7 @@ mod whitespace;
 mod word_complete;
 mod wrap;
 pub use centered::set_distraction_free;
+pub use disk::load as read_file_text;
 pub use disk::write_atomic;
 pub use disk::{Conflict, DiskCheck};
 pub use lsp::Anchor;

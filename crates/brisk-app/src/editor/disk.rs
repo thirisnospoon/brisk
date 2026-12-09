@@ -187,6 +187,8 @@ impl Editor {
         brisk_history::record_later(p.clone(), self.buffer.text(), brisk_history::Label::Saved);
         self.buffer.mark_saved();
         self.disk_stamp = stamp(&p);
+        // The crash copy of the unsaved text is older than the file now.
+        crate::recovery::forget(&p);
         Ok(true)
     }
 
