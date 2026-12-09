@@ -5,6 +5,7 @@ use crate::{Canceller, Connection, DataSource, Driver, QueryOutput, Ssl};
 use postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
 use postgres::{Client, SimpleQueryMessage};
 use postgres_native_tls::MakeTlsConnector;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,15 +37,19 @@ pub struct Pg {
     tls: MakeTlsConnector,
 }
 
-fn tls(ssl: Ssl) -> Result<MakeTlsConnector, String> {
+fn tls(ssl: Ssl, root_cert: Option<&Path>) -> Result<MakeTlsConnector, String> {
     // libpq semantics: "prefer" and "require" encrypt without checking the certificate;
     // "verify-ca" checks it against the trusted roots, "verify-full" also the host name.
-    let c = native_tls::TlsConnector::builder()
-        .danger_accept_invalid_certs(!ssl.verify_cert())
-        .danger_accept_invalid_hostnames(!ssl.verify_host())
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(MakeTlsConnector::new(c))
+    let mut b = native_tls::TlsConnector::builder();
+    b.danger_accept_invalid_certs(!ssl.verify_cert()).danger_accept_invalid_hostnames(!ssl.verify_host());
+    // With `sslrootcert`, as in libpq, only its CAs are trusted, not the system's.
+    if let Some(path) = root_cert.filter(|_| ssl.verify_cert()) {
+        for c in crate::root_certs(path)? {
+            b.add_root_certificate(c);
+        }
+        b.disable_built_in_roots(true);
+    }
+    Ok(MakeTlsConnector::new(b.build().map_err(|e| e.to_string())?))
 }
 
 fn ssl_mode(ssl: Ssl) -> postgres::config::SslMode {
@@ -56,7 +61,7 @@ fn ssl_mode(ssl: Ssl) -> postgres::config::SslMode {
     }
 }
 
-pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
+pub fn connect(ds: &DataSource, password: &str, root_cert: Option<&Path>) -> Result<Pg, String> {
     let mut cfg = postgres::Config::new();
     cfg.host(if ds.host.is_empty() { "localhost" } else { &ds.host })
         .port(if ds.port == 0 { 5432 } else { ds.port })
@@ -70,7 +75,7 @@ pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
         cfg.dbname(&ds.database);
     }
     cfg.ssl_mode(ssl_mode(ds.ssl));
-    let tls = tls(ds.ssl)?;
+    let tls = tls(ds.ssl, root_cert)?;
     let client = cfg.connect(tls.clone()).map_err(fmt_err)?;
     Ok(Pg { client, tls })
 }
@@ -267,7 +272,11 @@ mod t {
         for s in [Ssl::Require, Ssl::VerifyCa, Ssl::VerifyFull] {
             assert_eq!(super::ssl_mode(s), SslMode::Require, "{s:?}");
         }
-        assert!(super::tls(Ssl::VerifyFull).is_ok());
+        assert!(super::tls(Ssl::VerifyFull, None).is_ok());
+        let e = super::tls(Ssl::VerifyCa, Some(std::path::Path::new("no/such/ca.pem"))).err().unwrap();
+        assert!(e.contains("ca.pem"), "{e}");
+        // Not read in a mode that does not check the certificate.
+        assert!(super::tls(Ssl::Require, Some(std::path::Path::new("no/such/ca.pem"))).is_ok());
     }
 
     #[test]

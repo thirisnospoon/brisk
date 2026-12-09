@@ -129,6 +129,11 @@ pub struct DataSource {
     pub file: String,
     #[serde(default)]
     pub ssl: Ssl,
+    /// The CA certificate(s) the server's certificate is checked against in the verifying
+    /// modes (libpq's `sslrootcert`, MySQL's `ssl-ca`), PEM or DER; relative to the project.
+    /// Empty: the system's trusted roots.
+    #[serde(default, rename = "sslRootCert", skip_serializing_if = "String::is_empty")]
+    pub ssl_root_cert: String,
     /// PyCharm "Save: Forever" (true) or "Never" (false, asked once per session).
     #[serde(default = "yes")]
     pub save_password: bool,
@@ -150,6 +155,7 @@ impl DataSource {
             database: String::new(),
             file: String::new(),
             ssl: Ssl::default(),
+            ssl_root_cert: String::new(),
             save_password: true,
         };
         if driver == Driver::Postgres {
@@ -261,6 +267,7 @@ impl DataSource {
                         _ => Ssl::Prefer,
                     }
                 }
+                "sslrootcert" | "ssl-ca" | "sslca" => self.ssl_root_cert = percent_decode(v),
                 "user" => self.user = percent_decode(v),
                 "password" => password = Some(percent_decode(v)),
                 _ => {}
@@ -275,7 +282,19 @@ impl DataSource {
     /// changed, or whose TLS was turned down (to read the password off the wire), does not
     /// get the password saved for the old one.
     pub fn secret_key(&self) -> String {
-        format!("db:{}|{:?}|{}@{}:{}|{:?}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port, self.ssl)
+        let key = format!("db:{}|{:?}|{}@{}:{}|{:?}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port, self.ssl);
+        // A CA of someone else's choosing verifies their server just as well.
+        match self.ssl_root_cert.trim() {
+            "" => key,
+            ca => format!("{key}|{ca}"),
+        }
+    }
+
+    /// [`Self::ssl_root_cert`] as a path (relative ones are in the project), when it is set
+    /// and the mode checks the certificate.
+    pub fn root_cert_path(&self, project_root: &Path) -> Option<std::path::PathBuf> {
+        let ca = self.ssl_root_cert.trim();
+        (self.ssl.verify_cert() && !ca.is_empty()).then(|| project_root.join(ca))
     }
 
     /// The password saved for it, if any. One saved before passwords were keyed by the server
@@ -451,9 +470,28 @@ pub trait Connection: Send {
 pub fn connect(ds: &DataSource, password: &str, project_root: &Path) -> Result<Box<dyn Connection>, String> {
     match ds.driver {
         Driver::Sqlite => sqlite::connect(&ds.sqlite_path(project_root)).map(|c| Box::new(c) as Box<dyn Connection>),
-        Driver::Postgres => pg::connect(ds, password).map(|c| Box::new(c) as Box<dyn Connection>),
-        Driver::Mysql => my::connect(ds, password).map(|c| Box::new(c) as Box<dyn Connection>),
+        Driver::Postgres => pg::connect(ds, password, ds.root_cert_path(project_root).as_deref()).map(|c| Box::new(c) as Box<dyn Connection>),
+        Driver::Mysql => my::connect(ds, password, ds.root_cert_path(project_root)).map(|c| Box::new(c) as Box<dyn Connection>),
     }
+}
+
+/// The certificates of a CA file: every `BEGIN CERTIFICATE` block of a PEM file, or one DER
+/// certificate.
+fn root_certs(path: &Path) -> Result<Vec<native_tls::Certificate>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Cannot read the CA certificate {}: {e}", path.display()))?;
+    let bad = |e: native_tls::Error| format!("{} is not a certificate: {e}", path.display());
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const END: &str = "-----END CERTIFICATE-----";
+    let text = String::from_utf8_lossy(&bytes);
+    if !text.contains(BEGIN) {
+        return Ok(vec![native_tls::Certificate::from_der(&bytes).map_err(bad)?]);
+    }
+    let mut certs = Vec::new();
+    for block in text.split(BEGIN).skip(1) {
+        let body = block.split(END).next().unwrap_or("");
+        certs.push(native_tls::Certificate::from_pem(format!("{BEGIN}{body}{END}\n").as_bytes()).map_err(bad)?);
+    }
+    Ok(certs)
 }
 
 /// Run a script: every statement in order, stopping at the first error.

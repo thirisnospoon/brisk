@@ -223,8 +223,40 @@ fn secret_key_follows_the_server() {
     assert_ne!(changed(&|d| d.user = "admin".into()), key);
     assert_ne!(changed(&|d| d.driver = Driver::Mysql), key);
     assert_ne!(changed(&|d| d.ssl = Ssl::Disable), key);
+    assert_ne!(changed(&|d| d.ssl_root_cert = "evil-ca.pem".into()), key);
     assert_eq!(changed(&|d| d.name = "renamed".into()), key);
     assert_eq!(changed(&|d| d.host = "DB.prod.internal".into()), key);
+}
+
+/// `sslrootcert` (libpq) and `ssl-ca` (MySQL) name the CA file; it is used, relative to the
+/// project, only in the modes that check the certificate.
+#[test]
+fn root_certificate_from_the_url() {
+    let mut ds = DataSource::new(Driver::Postgres);
+    ds.apply_url("postgresql://u@h/db?sslmode=verify-ca&sslrootcert=certs%2Fca.pem").unwrap();
+    assert_eq!((ds.ssl, ds.ssl_root_cert.as_str()), (Ssl::VerifyCa, "certs/ca.pem"));
+    let root = Path::new("proj");
+    assert_eq!(ds.root_cert_path(root), Some(root.join("certs/ca.pem")));
+    ds.ssl = Ssl::Require;
+    assert_eq!(ds.root_cert_path(root), None);
+    let mut my = DataSource::new(Driver::Mysql);
+    my.apply_url("mysql://u@h/db?ssl-mode=VERIFY_IDENTITY&ssl-ca=/etc/ca.pem").unwrap();
+    assert_eq!((my.ssl, my.ssl_root_cert.as_str()), (Ssl::VerifyFull, "/etc/ca.pem"));
+    // Saved only when set.
+    assert!(!serde_json::to_string(&DataSource::new(Driver::Postgres)).unwrap().contains("sslRootCert"));
+    assert!(serde_json::to_string(&my).unwrap().contains("\"sslRootCert\":\"/etc/ca.pem\""));
+}
+
+#[test]
+fn root_certificate_files() {
+    let dir = std::env::temp_dir().join(format!("brisk-ca-{}", new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let missing = root_certs(&dir.join("none.pem")).err().unwrap();
+    assert!(missing.contains("none.pem"), "{missing}");
+    let junk = dir.join("junk.pem");
+    std::fs::write(&junk, "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n").unwrap();
+    assert!(root_certs(&junk).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A password saved under the bare id (before passwords were keyed by the server) is found,
