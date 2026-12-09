@@ -123,9 +123,13 @@ pub(crate) fn wrappable(sql: &str, driver: crate::Driver) -> bool {
     }
     let l = crate::split::code_only(sql, driver).to_ascii_lowercase();
     let words: Vec<&str> = l.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
-    let bad = ["into", "insert", "update", "delete", "merge"];
-    // PostgreSQL / MySQL 8 `for update|share|no key update|key share`, MySQL `lock in share mode`.
-    let locking = words.windows(2).any(|w| (w[0] == "for" && matches!(w[1], "update" | "share" | "no" | "key")) || (w[0] == "lock" && w[1] == "in"));
+    // MERGE is not listed: it is always `MERGE INTO`, and `merge` alone is a name PostgreSQL
+    // allows unquoted (`select a as merge`).
+    let bad = ["into", "insert", "update", "delete"];
+    // PostgreSQL / MySQL 8 `for update|share|no key update|key share`, MySQL `lock in share
+    // mode` (in full: `lock` is a name too, as in `where lock in (1, 2)`).
+    let locking = words.windows(2).any(|w| w[0] == "for" && matches!(w[1], "update" | "share" | "no" | "key"))
+        || words.windows(4).any(|w| w == ["lock", "in", "share", "mode"]);
     !locking && !words.iter().any(|w| bad.contains(w))
 }
 
@@ -247,6 +251,10 @@ mod t {
         assert!(w("select \"update\", locked_at, share from t /* delete */"));
         assert!(w("select * from t where note = E'it\\'s insert'"));
         assert!(w("select * from t where path = 'C:\\' and kind = 'locked'"));
+        // Names that are also keywords.
+        assert!(w("select a as merge, lock from t where lock in (1, 2)"));
+        assert!(!w("select * from t lock in share mode"));
+        assert!(!w("with m as (merge into t using s on t.id = s.id when matched then delete returning *) select * from m"));
     }
 
     /// The verifying modes insist on TLS (a server without it is an error, not a plain

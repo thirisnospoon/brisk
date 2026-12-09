@@ -576,6 +576,14 @@ fn which_statements_run_again() {
     assert!(!pg("explain analyze delete from t"));
     assert!(!pg("select * from t for update"));
     assert!(!safe_to_rerun("call refresh()", Driver::Mysql));
+    assert!(pg("select id as merge from t where lock in (1, 2)"));
+    assert!(!safe_to_rerun("select * from t lock in share mode", Driver::Mysql));
+    // A PRAGMA may write (`journal_mode = wal`, `user_version = 3`): none runs again; the
+    // table-valued pragma functions are plain reads.
+    let lite = |s: &str| safe_to_rerun(s, Driver::Sqlite);
+    assert!(!lite("pragma journal_mode = wal"));
+    assert!(!lite("PRAGMA table_info(t)"));
+    assert!(lite("select * from pragma_table_info('t')"));
 }
 
 #[test]
