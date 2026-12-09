@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/litebrisk/litebrisk-ide/releases/latest"><img src="https://img.shields.io/github/v/release/litebrisk/litebrisk-ide?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/thirisnospoon/litebrisk-ide/releases/latest"><img src="https://img.shields.io/github/v/release/thirisnospoon/litebrisk-ide?include_prereleases&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue" alt="Platform: Windows 10/11 x64">
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT or Apache-2.0">
 </p>
 
 <p align="center">
-  <b><a href="https://github.com/litebrisk/litebrisk-ide/releases/latest">Download for Windows</a></b>
+  <b><a href="https://github.com/thirisnospoon/litebrisk-ide/releases/latest">Download for Windows</a></b>
   · <a href="docs/features.md">Features</a>
   · <a href="#frequently-asked-questions">FAQ</a>
   · <a href="docs/building.md">Build from source</a>
@@ -35,7 +35,7 @@ browser tab you are reading this in.
 > features and rough edges. Only Windows builds exist. Settings and file formats may
 > change between versions. The full list of gaps is in
 > [What it does not do (yet)](#what-it-does-not-do-yet).
-> Bug reports are very welcome: [open an issue](https://github.com/litebrisk/litebrisk-ide/issues).
+> Bug reports are very welcome: [open an issue](https://github.com/thirisnospoon/litebrisk-ide/issues).
 > It is raw. Not "rare steak" raw anymore, more "medium rare, ask the chef" raw.
 
 Raw, but already useful: you can write, run, test and debug real Python in it, and the
@@ -253,7 +253,7 @@ benchmark.
 **Requirements:** Windows 10 or 11, 64-bit. A Python interpreter on the machine to run
 and debug code (Litebrisk IDE does not bundle Python itself).
 
-The [latest release](https://github.com/litebrisk/litebrisk-ide/releases/latest) has two
+The [latest release](https://github.com/thirisnospoon/litebrisk-ide/releases/latest) has two
 downloads, the same Litebrisk IDE in both:
 
 - **`litebrisk-ide-<version>-setup.exe`** installs Litebrisk IDE for your account, with no
@@ -284,7 +284,7 @@ right to be suspicious; we are just not paying for a code-signing certificate ye
 You need a stable Rust toolchain (MSVC on Windows) and PowerShell.
 
 ```powershell
-git clone https://github.com/litebrisk/litebrisk-ide
+git clone https://github.com/thirisnospoon/litebrisk-ide
 cd litebrisk-ide
 powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1     # ty and ruff into vendor\tools
 powershell -ExecutionPolicy Bypass -File scripts\fetch-debugpy.ps1   # debugpy for the debugger
@@ -432,7 +432,7 @@ far less mature.
 
 Issues and pull requests are welcome.
 
-- Bugs and feature requests: [GitHub issues](https://github.com/litebrisk/litebrisk-ide/issues).
+- Bugs and feature requests: [GitHub issues](https://github.com/thirisnospoon/litebrisk-ide/issues).
   For a bug, include the Litebrisk IDE version, Windows version and steps to reproduce.
 - Code: build with the steps above, run `cargo test --workspace`, and see
   [docs/testing.md](docs/testing.md) for the UI smoke tests. Keep changes inside the

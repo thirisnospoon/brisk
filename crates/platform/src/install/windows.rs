@@ -15,7 +15,7 @@ const APP_PATH_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths
 const PROG_ID: &str = "LitebriskIDE.File";
 const EXE: &str = "litebrisk-ide.exe";
 const CLASSES: &str = r"Software\Classes";
-const REPO: &str = "https://github.com/litebrisk/litebrisk-ide";
+const REPO: &str = "https://github.com/thirisnospoon/litebrisk-ide";
 /// The shell verbs: on files, on folders and on a folder's empty background.
 const VERBS: &[(&str, &str, &str)] = &[
     (r"*\shell\LitebriskIDE", "Edit with Litebrisk IDE", "%1"),

@@ -50,9 +50,9 @@ use std::time::{Duration, Instant};
 /// The running version.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// The latest release, as JSON.
-pub const FEED: &str = "https://api.github.com/repos/litebrisk/litebrisk-ide/releases/latest";
+pub const FEED: &str = "https://api.github.com/repos/thirisnospoon/litebrisk-ide/releases/latest";
 /// All releases, for people who update by hand.
-pub const RELEASES_PAGE: &str = "https://github.com/litebrisk/litebrisk-ide/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/thirisnospoon/litebrisk-ide/releases";
 /// What replaced files are renamed to until the next start.
 pub const OLD_SUFFIX: &str = ".brisk-old";
 /// How often the automatic check runs.
