@@ -23,15 +23,35 @@ pub fn external_url(url: &str) -> Option<String> {
         rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '[')
     };
     if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
-        return web(rest).then(|| url.to_string());
+        return web(rest).then(|| escaped(url));
     }
     if let Some(rest) = lower.strip_prefix("mailto:") {
-        return (!rest.is_empty() && !rest.starts_with(['/', '\\'])).then(|| url.to_string());
+        return (!rest.is_empty() && !rest.starts_with(['/', '\\'])).then(|| escaped(url));
     }
     if lower.starts_with("www.") && web(&lower) {
-        return Some(format!("https://{url}"));
+        return Some(format!("https://{}", escaped(url)));
     }
     None
+}
+
+/// `url` with the characters a URL may not hold as they are percent-encoded: spaces and
+/// quotes above all. The shell puts the URL into the browser's command line (`"%1"`), where
+/// a quote would end the argument and let the rest pass as the browser's own options.
+fn escaped(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for c in url.chars() {
+        match c {
+            ' ' | '"' | '<' | '>' | '`' | '{' | '}' | '|' | '\\' | '^' => out.push_str(&format!("%{:02X}", c as u32)),
+            c if c.is_whitespace() => {
+                let mut b = [0; 4];
+                for byte in c.encode_utf8(&mut b).bytes() {
+                    out.push_str(&format!("%{byte:02X}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Opens a web or mail link in the system's browser or mail program. Anything else is not
@@ -99,6 +119,13 @@ mod tests {
             assert_eq!(external_url(ok).as_deref(), Some(ok), "{ok}");
         }
         assert_eq!(external_url("www.python.org").as_deref(), Some("https://www.python.org"));
+        // Quotes and spaces cannot end the browser's argument.
+        assert_eq!(
+            external_url(r#"https://x.org/a" --gpu-launcher="calc" b"#).as_deref(),
+            Some("https://x.org/a%22%20--gpu-launcher=%22calc%22%20b")
+        );
+        assert_eq!(external_url("mailto:a@b.c?subject=hi there").as_deref(), Some("mailto:a@b.c?subject=hi%20there"));
+        assert_eq!(external_url("https://x.org/a\u{3000}b").as_deref(), Some("https://x.org/a%E3%80%80b"));
         for bad in [
             r"C:\Windows\System32\calc.exe",
             "calc.exe",
