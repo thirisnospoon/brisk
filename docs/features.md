@@ -125,6 +125,9 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Files are saved automatically when you switch tabs, leave the window or close it. `Ctrl+S` is Save All. Save errors are reported. A tab with unsaved changes is marked `•` and does not close until the changes are written.
 - Files open in their own encoding (UTF-8, UTF-8 with BOM, UTF-16 with BOM, the system ANSI code page such as windows-1251) and are saved in it. If a character does not fit the encoding, the file is saved as UTF-8 with a notification. The encoding is shown in the status bar.
 - Binary files and files over 20 MB are not opened as text.
+- Pictures (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF) open in an image tab: fitted to the tab and never enlarged, a click shows 100% and back, and a line under the picture gives its size in pixels, the format and the file size. SVG opens as text.
+- PDF, Word, Excel, PowerPoint and OpenDocument files, signed containers (`.asice`), audio and video open in the app the system has for them, as in PyCharm.
+- An archive (`.zip`, `.whl`, `.jar`, `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.7z`, `.rar`) offers Extract to a new folder next to it (`name`, or `name (2)` when that is taken), Open in System App, or Cancel. Extraction runs in the background, then the Project tree shows the folder. Zip files are read by Brisk itself; the others by the system's `tar` (on Windows 10 and later, its built-in bsdtar). Entries that would land outside the folder are refused.
 - Changes made on disk (terminal, Git, scripts) are picked up about every 1.5 s. An open file without edits is reloaded (`Ctrl+Z` undoes the reload). With unsaved edits, a banner offers Reload from Disk or Keep Mine, and autosave does not overwrite the file. A file deleted on disk closes its tab, or shows a Save Again banner if it has edits. New and deleted files appear in expanded folders of the Project tree.
 
 ### Tabs and splits

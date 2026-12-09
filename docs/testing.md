@@ -369,6 +369,12 @@ Folder: empty. Writes `README.md` with every kind of Markdown block, and `notes.
 
 Opens `README.md` and checks: Editor and Preview is the default, the preview has the expected blocks and has painted them, `#install` scrolls to its heading, typing a paragraph at the end shows it in the preview after the pause, the preview takes under 5 ms of any frame while typing and whole frames stay under 60 ms at p95 (printed with the parse time and the slowest frames' parts), and switching to Preview is saved in `.brisk/markdown-preview.json`. Then it opens `long.md`, one soft-wrapped 15,000-character line, types at its end and checks the same 60 ms bound. Markdown from 4 KB is parsed off the UI thread, and a wrapped line is shaped row by row, so a keystroke reshapes only the row it changes. On a quiet machine both phases run at 5-15 ms p95; the bound leaves room for a busy one.
 
+### `BRISK_SMOKE_FILEOPEN=1`
+
+Folder: empty. Writes a 40×20 `pic.png` and a `pack.zip` of two files.
+
+Checks: the picture opens in an image tab (no editor tab) that reads its size as 40 × 20; opening the archive adds no tab and offers Extract to “pack”, Open in System App and Cancel; Extract makes `pack/` with both files and the Project tree shows it; a second Extract would go to `pack (2)`. `=image` or `=archive` stays open on that step for `scripts/ui-shot.ps1`. PDF and office files are not opened here (that would start their system app); `file_open` unit tests cover which kind a file is.
+
 ### `BRISK_SMOKE_HTTPCLIENT=1`
 
 Folder: empty. No network needed: starts its own HTTP server on `127.0.0.1` (a `std::net::TcpListener` on a free port). Writes `api.http` and `http-client.env.json`.

@@ -15,6 +15,7 @@ mod console_find;
 mod dataview;
 mod edit;
 mod edit2;
+mod fileopen;
 mod flood;
 mod git;
 mod gutter;
@@ -250,6 +251,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_MDPREVIEW").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.mdpreview_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_FILEOPEN").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.fileopen_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_HTTPCLIENT").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.httpclient_smoke(window, cx));
