@@ -307,6 +307,14 @@ pub fn send(req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
         if req.follow_redirects && matches!(resp.status, 301 | 302 | 303 | 307 | 308) && redirects.len() < MAX_REDIRECTS {
             if let Some(loc) = to {
                 let next = url.join(&loc);
+                // 307 and 308 resend the body. Not to another server: the user sent it to
+                // this one. The redirect itself is the answer then.
+                let parsed = Url::parse(&next).ok();
+                if matches!(resp.status, 307 | 308) && !req.body.is_empty() && !same_place(&url, parsed.as_ref()) {
+                    resp.elapsed = started.elapsed();
+                    resp.redirects = redirects;
+                    return Ok(resp);
+                }
                 // 303, and 301 / 302 after a POST, continue as a GET without the body (as
                 // browsers and curl do).
                 if resp.status == 303 || (matches!(resp.status, 301 | 302) && req.method == "POST") {
@@ -314,7 +322,7 @@ pub fn send(req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
                     req.body.clear();
                     req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-length") && !k.eq_ignore_ascii_case("content-type"));
                 }
-                drop_credentials(&mut req.headers, &url, Url::parse(&next).ok().as_ref());
+                drop_credentials(&mut req.headers, &url, parsed.as_ref());
                 redirects.push(next.clone());
                 req.url = next;
                 continue;
@@ -326,25 +334,31 @@ pub fn send(req: &Prepared, cancel: &Cancel) -> Result<Response, String> {
     }
 }
 
-/// A header that carries a secret: `Authorization`, `Cookie`, `X-Api-Key`, `X-Auth-Token`
-/// and the like.
+/// A header that may carry a secret: `Authorization`, `Cookie`, `X-Api-Key`,
+/// `X-Auth-Token`, `Ocp-Apim-Subscription-Key` and the like. Services name their keys
+/// freely, so any name with one of these words counts.
 fn is_credential(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    n == "cookie" || ["auth", "api-key", "apikey", "api_key", "token", "secret", "password", "session"].iter().any(|w| n.contains(w))
+    ["auth", "key", "token", "secret", "cookie", "password", "passwd", "session", "credential", "signature"].iter().any(|w| n.contains(w))
 }
 
 /// A redirect to another host or port, or from HTTPS to plain HTTP (or to a URL that does not
 /// parse), loses the request's credentials, as in curl and browsers: a server must not be
 /// able to send them elsewhere or onto the wire in clear text.
 fn drop_credentials(headers: &mut Vec<(String, String)>, from: &Url, to: Option<&Url>) {
-    let same_place = to.is_some_and(|to| {
+    if !same_place(from, to) {
+        headers.retain(|(k, _)| !is_credential(k));
+    }
+}
+
+/// Whether a redirect from `from` to `to` stays on the same server, as safely: same host and
+/// port, not from HTTPS down to HTTP. A URL that does not parse is elsewhere.
+fn same_place(from: &Url, to: Option<&Url>) -> bool {
+    to.is_some_and(|to| {
         // An upgrade from http on 80 to https on 443 is the same server.
         let same_port = to.port == from.port || (!from.tls && to.tls && from.port == 80 && to.port == 443);
         to.host.eq_ignore_ascii_case(&from.host) && same_port && (to.tls || !from.tls)
-    });
-    if !same_place {
-        headers.retain(|(k, _)| !is_credential(k));
-    }
+    })
 }
 
 /// The longest status, header or chunk-size line read, and the most header lines in one
@@ -625,7 +639,19 @@ mod tests {
     fn credentials_on_redirect() {
         let url = |u: &str| Url::parse(u).unwrap();
         let headers = || -> Vec<(String, String)> {
-            [("Authorization", "a"), ("x-api-key", "b"), ("Cookie", "c"), ("X-Auth-Token", "d"), ("Proxy-Authorization", "e"), ("Accept", "f")]
+            [
+                ("Authorization", "a"),
+                ("x-api-key", "b"),
+                ("Cookie", "c"),
+                ("X-Auth-Token", "d"),
+                ("Proxy-Authorization", "e"),
+                ("Ocp-Apim-Subscription-Key", "g"),
+                ("X-Functions-Key", "h"),
+                ("X-CSRF-Token", "i"),
+                ("X-Client-Secret", "j"),
+                ("Set-Cookie2", "k"),
+                ("Accept", "f"),
+            ]
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .to_vec()
         };
@@ -645,6 +671,22 @@ mod tests {
         ] {
             assert_eq!(kept(from, to), ["Accept"], "{from} -> {to:?}");
         }
+    }
+
+    #[test]
+    fn a_body_is_not_resent_to_another_server() {
+        let (addr, rx) = serve_at(|port| vec![format!("HTTP/1.1 307 Temporary Redirect
+Location: http://localhost:{port}/next
+Content-Length: 0
+
+").into_bytes()]);
+        let mut r = req("POST", &format!("http://{addr}/start"));
+        r.body = b"secret=1".to_vec();
+        let resp = send(&r, &Cancel::default()).unwrap();
+        assert_eq!(resp.status, 307, "the redirect is the answer");
+        assert!(resp.redirects.is_empty());
+        assert!(rx.recv().unwrap().starts_with("POST /start"));
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "nothing was sent to the other host");
     }
 
     #[test]
