@@ -271,10 +271,11 @@ impl DataSource {
 
     /// Where its password is kept in the secret store. The id comes from the project's
     /// `.brisk/dataSources.json`, which anyone with commit access can edit: the key also
-    /// holds the driver, user, host and port, so a data source whose server was changed
-    /// does not get the password saved for the old one.
+    /// holds the driver, user, host, port and SSL mode, so a data source whose server was
+    /// changed, or whose TLS was turned down (to read the password off the wire), does not
+    /// get the password saved for the old one.
     pub fn secret_key(&self) -> String {
-        format!("db:{}|{:?}|{}@{}:{}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port)
+        format!("db:{}|{:?}|{}@{}:{}|{:?}", self.id, self.driver, self.user, self.host.trim().to_ascii_lowercase(), self.port, self.ssl)
     }
 
     /// The password saved for it, if any. One saved before passwords were keyed by the server

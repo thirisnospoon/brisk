@@ -222,6 +222,7 @@ fn secret_key_follows_the_server() {
     assert_ne!(changed(&|d| d.port = 6543), key);
     assert_ne!(changed(&|d| d.user = "admin".into()), key);
     assert_ne!(changed(&|d| d.driver = Driver::Mysql), key);
+    assert_ne!(changed(&|d| d.ssl = Ssl::Disable), key);
     assert_eq!(changed(&|d| d.name = "renamed".into()), key);
     assert_eq!(changed(&|d| d.host = "DB.prod.internal".into()), key);
 }
