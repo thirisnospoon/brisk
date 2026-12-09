@@ -907,6 +907,12 @@ impl Workspace {
     /// that could not be written: a conflict with the disk or a write error. Quitting then
     /// would lose them, as closing that tab would.
     pub(crate) fn save_all_for_quit(&mut self, cx: &mut Context<Self>) -> bool {
+        // Replace All in Files writes files in the background: quitting would stop it halfway.
+        if self.find.replace_running() {
+            self.show_toast("Replace All in Files is still running: wait for it, or cancel it in the status bar, then close".into(), true, cx);
+            cx.notify();
+            return false;
+        }
         self.save_all(cx);
         let stuck = self.file_editors(cx).into_iter().find(|e| {
             let ed = e.read(cx);
