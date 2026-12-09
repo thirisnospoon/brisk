@@ -1,4 +1,4 @@
-//! Running Brisk windows find each other, so "Edit with Brisk" on a file of an open project
+//! Running Litebrisk IDE windows find each other, so "Edit with Litebrisk IDE" on a file of an open project
 //! opens it in that window instead of starting a second one. Every window registers its
 //! project root (a small file per process in `<config>/instances`) and listens on a local
 //! channel only its user can write to (a named pipe on Windows); a new process with a file
@@ -120,7 +120,7 @@ pub fn hand_over(target: &Path) -> bool {
 /// project marker (`.git`, `pyproject.toml`, `package.json`, …), else the file's folder.
 pub fn project_root_of(file: &Path) -> PathBuf {
     const MARKERS: &[&str] =
-        &[".git", ".brisk", ".idea", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "package.json", "Cargo.toml", "go.mod"];
+        &[".git", ".litebrisk-ide", ".brisk", ".idea", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "package.json", "Cargo.toml", "go.mod"];
     let dir = file.parent().unwrap_or(file);
     let home = crate::dirs::home();
     dir.ancestors()
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn finds_the_project_root() {
-        let d = std::env::temp_dir().join(format!("brisk-root-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-root-{}", std::process::id()));
         std::fs::create_dir_all(d.join("p/src/deep")).unwrap();
         std::fs::write(d.join("p/pyproject.toml"), "").unwrap();
         std::fs::write(d.join("p/src/deep/a.py"), "").unwrap();

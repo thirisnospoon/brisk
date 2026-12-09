@@ -20,25 +20,25 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const HELP: &str = "usage: cargo xtask budget [--build] [--package] [--runs 3] [--exe target/release/brisk.exe]
-       [--zip dist/x.zip] [--project examples/demo_project] [--smoke-exe target/smoke/brisk.exe]
+const HELP: &str = "usage: cargo xtask budget [--build] [--package] [--runs 3] [--exe target/release/litebrisk-ide.exe]
+       [--zip dist/x.zip] [--project examples/demo_project] [--smoke-exe target/smoke/litebrisk-ide.exe]
        [--no-membudget] [--size-only] [--out results.json]
 
   --build          build the release exe (and the smoke exe, unless --no-membudget / --size-only)
   --package        package the release exe first (cargo xtask package-portable --no-build)
   --runs N         launches for the start time (median); the last also measures idle memory
   --exe, --smoke-exe, --zip, --project   what to measure (defaults: the repository's)
-  --no-membudget   skip the BRISK_SMOKE_MEMBUDGET run
+  --no-membudget   skip the LITEBRISK_IDE_SMOKE_MEMBUDGET run
   --size-only      check the exe and zip sizes only; launches nothing
   --out FILE       also write the results as JSON";
 
 /// MB are working sets.
 const LIMITS: [(&str, f64); 5] = [
-    ("exe_mb", 27.0),        // release brisk.exe
+    ("exe_mb", 27.0),        // release litebrisk-ide.exe
     ("zip_mb", 40.0),        // the portable zip (--zip, else the newest dist/*.zip; --package rebuilds it)
     ("start_ms", 400.0),     // process start -> first window frame drawn, median of --runs launches
-    ("idle_mb", 110.0),      // brisk.exe 5 s after the first frame, project open, nothing else
-    ("membudget_mb", 200.0), // BRISK_SMOKE_MEMBUDGET at its end: 200k-line run, 50 tabs, Find in Files
+    ("idle_mb", 110.0),      // litebrisk-ide.exe 5 s after the first frame, project open, nothing else
+    ("membudget_mb", 200.0), // LITEBRISK_IDE_SMOKE_MEMBUDGET at its end: 200k-line run, 50 tabs, Find in Files
 ];
 
 struct Opts {
@@ -183,13 +183,13 @@ fn read_report(path: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// One launch with the in-app probe (BRISK_BUDGET).
+/// One launch with the in-app probe (LITEBRISK_IDE_BUDGET).
 fn start_with_probe(exe: &Path, project: &Path, full: bool, notes: &mut Vec<String>) -> Result<Run, String> {
-    let tmp = temp_dir("brisk-budget-");
+    let tmp = temp_dir("litebrisk-budget-");
     let report = tmp.join("report.json");
-    let mut envs = vec![("BRISK_BUDGET", report.display().to_string())];
+    let mut envs = vec![("LITEBRISK_IDE_BUDGET", report.display().to_string())];
     if !full {
-        envs.push(("BRISK_BUDGET_STARTUP_ONLY", "1".into()));
+        envs.push(("LITEBRISK_IDE_BUDGET_STARTUP_ONLY", "1".into()));
     }
     let (mut child, start) = spawn(launch(&tmp, project, &envs, exe))?;
     let mut run = Run::default();
@@ -235,7 +235,7 @@ fn start_with_probe(exe: &Path, project: &Path, full: bool, notes: &mut Vec<Stri
 /// main window created (the first frame follows within a few ms), idle is the working set 5 s
 /// later. The launch is then killed (its children die with its job).
 fn start_from_outside(exe: &Path, project: &Path, full: bool) -> Result<Run, String> {
-    let tmp = temp_dir("brisk-budget-");
+    let tmp = temp_dir("litebrisk-budget-");
     let (mut child, start) = spawn(launch(&tmp, project, &[], exe))?;
     let mut run = Run::default();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -268,7 +268,7 @@ fn start_from_outside(exe: &Path, project: &Path, full: bool) -> Result<Run, Str
 
 /// Does the exe have the probe? (Its env var name is in the binary.)
 fn has_probe(exe: &Path) -> bool {
-    let needle = b"BRISK_BUDGET_STARTUP_ONLY";
+    let needle = b"LITEBRISK_IDE_BUDGET_STARTUP_ONLY";
     std::fs::read(exe).is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle))
 }
 
@@ -308,13 +308,13 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// BRISK_SMOKE_MEMBUDGET on a copy of the project (its own verdict is switched off with a
+/// LITEBRISK_IDE_SMOKE_MEMBUDGET on a copy of the project (its own verdict is switched off with a
 /// huge budget: the limit is checked here); ty and ruff are sampled while it runs.
 fn membudget(smoke_exe: &Path, project: &Path, r: &mut Results, notes: &mut Vec<String>) -> Result<(), String> {
-    let tmp = temp_dir("brisk-budget-mb-");
+    let tmp = temp_dir("litebrisk-budget-mb-");
     let proj = tmp.join("project");
     copy_dir(project, &proj).map_err(|e| format!("cannot copy {}: {e}", project.display()))?;
-    let mut c = launch(&tmp, &proj, &[("BRISK_SMOKE_MEMBUDGET", "100000".into())], smoke_exe);
+    let mut c = launch(&tmp, &proj, &[("LITEBRISK_IDE_SMOKE_MEMBUDGET", "100000".into())], smoke_exe);
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let (mut child, _) = spawn(c)?;
     let reader = |pipe: Option<Box<dyn Read + Send>>| {
@@ -415,8 +415,8 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     let root = crate::root();
-    let exe = absolute(o.exe.take().unwrap_or_else(|| root.join("target").join("release").join("brisk.exe")));
-    let smoke_exe = absolute(o.smoke_exe.take().unwrap_or_else(|| root.join("target").join("smoke").join("brisk.exe")));
+    let exe = absolute(o.exe.take().unwrap_or_else(|| root.join("target").join("release").join("litebrisk-ide.exe")));
+    let smoke_exe = absolute(o.smoke_exe.take().unwrap_or_else(|| root.join("target").join("smoke").join("litebrisk-ide.exe")));
     let project = absolute(o.project.take().unwrap_or_else(|| root.join("examples").join("demo_project")));
 
     if o.build {
@@ -457,7 +457,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Some(z) => {
             r.set("zip_mb", Val::Num(mb(std::fs::metadata(&z).map_or(0, |m| m.len()) as f64)));
             if modified(&z) < modified(&exe) {
-                notes.push(format!("zip {} is older than brisk.exe (--package rebuilds it)", z.file_name().unwrap_or_default().to_string_lossy()));
+                notes.push(format!("zip {} is older than litebrisk-ide.exe (--package rebuilds it)", z.file_name().unwrap_or_default().to_string_lossy()));
             }
         }
         None => {
@@ -475,7 +475,8 @@ pub fn run(args: &[String]) -> ExitCode {
     let probe = has_probe(&exe);
     if !probe {
         notes.push(
-            "this exe has no BRISK_BUDGET probe: start_ms is process start -> main window created, idle measured from outside, no startup profile".into(),
+            "this exe has no LITEBRISK_IDE_BUDGET probe: start_ms is process start -> main window created, idle measured from outside, no startup profile"
+                .into(),
         );
     }
     let mut starts = Vec::new();

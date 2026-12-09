@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_TYPING=1` (on an empty scratch folder; `BRISK_TSC` for the TypeScript part):
+//! `LITEBRISK_IDE_SMOKE_TYPING=1` (on an empty scratch folder; `LITEBRISK_IDE_TSC` for the TypeScript part):
 //! typing latency under load. Writes a 5,000-line Python file and a 3,000-line TypeScript
 //! file, runs Find in Files (its results stay in the Find window), then in each file, once its
 //! language server is ready, types a line of code as real key presses (WM_CHAR posted to the
@@ -7,7 +7,7 @@
 //! file, split into queue, wait for the frame, the frame itself and the wait for the next
 //! display refresh (DWM's timing), and at which refresh after the key it is on screen. Exits
 //! with 1 when the key-to-frame p95 is over 16 ms or a key or a frame took over 50 ms
-//! (`BRISK_SMOKE_TYPING=report` only prints). `BRISK_PAINT_ON_TICK=1` measures GPUI's own
+//! (`LITEBRISK_IDE_SMOKE_TYPING=report` only prints). `LITEBRISK_IDE_PAINT_ON_TICK=1` measures GPUI's own
 //! scheduling (a frame on the next vsync tick) for comparison.
 
 use crate::workspace::lsp_ui::TyState;
@@ -58,14 +58,14 @@ fn stats(mut v: Vec<f32>) -> (usize, f32, f32, f32) {
 
 impl Workspace {
     pub(in crate::workspace) fn typing_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let report_only = std::env::var("BRISK_SMOKE_TYPING").as_deref() == Ok("report");
+        let report_only = std::env::var("LITEBRISK_IDE_SMOKE_TYPING").as_deref() == Ok("report");
         let root = self.root.clone();
         let py = root.join("big_module.py");
         let ts = root.join("big_module.ts");
         let _ = std::fs::write(&py, python());
         let _ = std::fs::write(&ts, typescript());
         let _ = std::fs::write(root.join("tsconfig.json"), "{ \"compilerOptions\": { \"strict\": true, \"target\": \"es2022\" } }\n");
-        let has_tsc = std::env::var_os("BRISK_TSC").is_some();
+        let has_tsc = std::env::var_os("LITEBRISK_IDE_TSC").is_some();
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(Duration::from_millis(ms));
@@ -97,7 +97,7 @@ impl Workspace {
             if has_tsc {
                 files.push(("typescript", ts));
             } else {
-                eprintln!("smoke-typing: no BRISK_TSC, TypeScript skipped");
+                eprintln!("smoke-typing: no LITEBRISK_IDE_TSC, TypeScript skipped");
             }
             for (name, path) in files {
                 let _ = this.update_in(cx, |this, window, cx| {

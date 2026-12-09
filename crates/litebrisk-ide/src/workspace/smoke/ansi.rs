@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_ANSI=1 on an empty folder: Run output with 256-color and truecolor escapes,
+//! LITEBRISK_IDE_SMOKE_ANSI=1 on an empty folder: Run output with 256-color and truecolor escapes,
 //! OSC 8 hyperlinks (a `file://` one opens the file at its line, an `https://` one the
 //! browser) and `x.py:N:M` links that put the caret on the column.
 

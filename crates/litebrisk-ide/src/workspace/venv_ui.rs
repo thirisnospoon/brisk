@@ -116,7 +116,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_VENV=1|hold on a folder without a venv but with a requirements.txt (for
+    /// LITEBRISK_IDE_SMOKE_VENV=1|hold on a folder without a venv but with a requirements.txt (for
     /// offline runs PIP_NO_INDEX / PIP_FIND_LINKS point at a local wheel): Add Interpreter,
     /// the first base Python, wait for .venv, then real clicks on Install requirements and,
     /// on the offer shown again, Not now.
@@ -154,7 +154,7 @@ impl Workspace {
                 }
             }
             pause(200).await;
-            let hold = std::env::var("BRISK_SMOKE_VENV").as_deref() == Ok("hold");
+            let hold = std::env::var("LITEBRISK_IDE_SMOKE_VENV").as_deref() == Ok("hold");
             let _ = this.update_in(cx, |this, _, cx| {
                 eprintln!(
                     "smoke-venv: created -> interpreter {:?}, .venv exists {}, toast {:?}",

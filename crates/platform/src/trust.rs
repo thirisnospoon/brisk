@@ -2,12 +2,12 @@
 //! `node_modules` tools (Biome, TypeScript, ESLint and its config, Prettier and its config),
 //! ruff and ty in a committed virtual environment, a `run.json` that names an interpreter or a
 //! Before launch command, a `.git/config` with hooks or an fsmonitor. Until the user trusts the
-//! folder, Brisk runs in restricted mode: tool finders skip everything the project provides
+//! folder, Litebrisk IDE runs in restricted mode: tool finders skip everything the project provides
 //! (PATH, bundled and downloaded tools still work) and actions that start the project's code
 //! ask first.
 //!
 //! One window is one process, so restricted mode is a process-wide switch, set when the window
-//! opens its project. The list of trusted folders lives in Brisk's settings folder, never in
+//! opens its project. The list of trusted folders lives in Litebrisk IDE's settings folder, never in
 //! the project.
 
 use std::path::{Path, PathBuf};
@@ -78,7 +78,7 @@ fn save(file: &Path, list: &[Entry]) -> std::io::Result<()> {
 }
 
 /// Folders that hold far more than one project, as keys: the home folder and the folder
-/// above it, Desktop, Documents, Downloads, the temporary folder and Brisk's own folder.
+/// above it, Desktop, Documents, Downloads, the temporary folder and Litebrisk IDE's own folder.
 fn special_folders() -> Vec<String> {
     let mut v = Vec::new();
     if let Some(h) = crate::dirs::home() {
@@ -149,11 +149,11 @@ pub fn trust(root: &Path) -> std::io::Result<()> {
 }
 
 /// The first time a version with trust runs, the projects the user already worked in are
-/// trusted: they were opened before Brisk asked. Later projects are asked about.
+/// trusted: they were opened before Litebrisk IDE asked. Later projects are asked about.
 ///
 /// Each is trusted alone, not with its subfolders. Broad folders are skipped: an old start
 /// opened the home folder, so the recent list often holds it, and trusting it would trust
-/// everything the user has. So are folders under the temporary folder and Brisk's own.
+/// everything the user has. So are folders under the temporary folder and Litebrisk IDE's own.
 pub fn migrate(known: &[PathBuf]) {
     let file = store();
     if file.exists() {
@@ -181,7 +181,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("brisk-trust-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-trust-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -252,8 +252,8 @@ mod tests {
     #[test]
     fn migration_skips_broad_folders_and_trusts_the_rest_alone() {
         let special: Vec<String> = ["/home/me", "/home", "/home/me/Downloads", "/tmp"].iter().map(|s| key(Path::new(s))).collect();
-        let inside = vec!["/tmp".to_string(), "/opt/brisk".to_string()];
-        let known: Vec<PathBuf> = ["/home/me", "/", "/home", "/home/me/Downloads", "/tmp/smoke-1", "/opt/brisk", "/home/me/work/app", "/srv/site"]
+        let inside = vec!["/tmp".to_string(), "/opt/litebrisk".to_string()];
+        let known: Vec<PathBuf> = ["/home/me", "/", "/home", "/home/me/Downloads", "/tmp/smoke-1", "/opt/litebrisk", "/home/me/work/app", "/srv/site"]
             .iter()
             .map(PathBuf::from)
             .collect();

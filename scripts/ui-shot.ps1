@@ -1,6 +1,6 @@
 param([string]$Exe, [string]$Project, [string]$AppData, [string]$OutDir, [string]$Steps, [string]$Env = "", [int]$StartWait = 4000)
-# $Exe has to be a build with the smoke feature, target/smoke/brisk.exe (docs/testing.md).
-# Starts brisk on $Project (optionally with "NAME=value,NAME2=value" in $Env), waits $StartWait ms,
+# $Exe has to be a build with the smoke feature, target/smoke/litebrisk-ide.exe (docs/testing.md).
+# Starts litebrisk on $Project (optionally with "NAME=value,NAME2=value" in $Env), waits $StartWait ms,
 # then runs $Steps against its window like debug-mouse-smoke.ps1: "shot:name; click:x,y; dbl:x,y;
 # rclick:x,y; key:vk; skey:vk; mkey:SCA,vk; char:text; move:x,y; drag:x1,y1,x2,y2; wait:ms;
 # size:w,h".
@@ -66,7 +66,7 @@ function MMove($x, $y) { [void][W]::PostMessage($h, 0x200, [IntPtr]0, (L $x $y))
 function Click($x, $y) { MMove $x $y; Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x201, [IntPtr]1, (L $x $y)); Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x202, [IntPtr]0, (L $x $y)) }
 function RClick($x, $y) { MMove $x $y; Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x204, [IntPtr]2, (L $x $y)); Start-Sleep -Milliseconds 60; [void][W]::PostMessage($h, 0x205, [IntPtr]0, (L $x $y)) }
 function Press($mods, $vk) {
-  # A key with modifiers held: they are set in the key state shared with brisk's thread
+  # A key with modifiers held: they are set in the key state shared with litebrisk's thread
   # while the key is posted (S, C, A for Shift, Ctrl, Alt).
   $vks = @(); if ($mods -match 'S') { $vks += 0x10, 0xA0 }; if ($mods -match 'C') { $vks += 0x11, 0xA2 }; if ($mods -match 'A') { $vks += 0x12, 0xA4 }
   $me = [W]::GetCurrentThreadId(); $them = [W]::GetWindowThreadProcessId($h, [IntPtr]0)

@@ -1,4 +1,4 @@
-//! The Windows installer: `dist/Brisk-<version>-setup.exe`, the `brisk-setup` exe with
+//! The Windows installer: `dist/litebrisk-ide-<version>-setup.exe`, the `litebrisk-ide-setup` exe with
 //! setup.manifest swapped in and the portable zip appended (minus the `portable` marker,
 //! which the setup drops when it installs). Signing, when there is a certificate, happens
 //! after this step: the setup finds its zip in front of the signature.
@@ -12,7 +12,7 @@ pub fn run(args: &[String]) -> ExitCode {
         match a.as_str() {
             "--no-build" => no_build = true,
             "-h" | "--help" => {
-                println!("usage: cargo xtask package-setup [--no-build]\n\n  --no-build   use brisk.exe and brisk-setup.exe already in target/release");
+                println!("usage: cargo xtask package-setup [--no-build]\n\n  --no-build   use litebrisk-ide.exe and litebrisk-ide-setup.exe already in target/release");
                 return ExitCode::SUCCESS;
             }
             other => {
@@ -41,8 +41,8 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     }
     let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let version = crate::package::version(&toml).ok_or("no version in Cargo.toml")?;
-    let built = root.join("target").join("release").join("brisk-setup.exe");
-    let exe = root.join("dist").join(format!("Brisk-{version}-setup.exe"));
+    let built = root.join("target").join("release").join("litebrisk-ide-setup.exe");
+    let exe = root.join("dist").join(format!("litebrisk-ide-{version}-setup.exe"));
     std::fs::copy(&built, &exe).map_err(|e| format!("cannot copy {}: {e}", built.display()))?;
     let manifest = std::fs::read_to_string(root.join("crates").join("setup").join("setup.manifest")).map_err(|e| format!("setup.manifest: {e}"))?;
     platform::install::set_manifest(&exe, &manifest)?;

@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn reads_dist_info() {
-        let d = std::env::temp_dir().join(format!("brisk-site-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-site-{}", std::process::id()));
         let site = d.join("Lib").join("site-packages");
         std::fs::create_dir_all(site.join("Flask_Login-0.6.3.dist-info")).unwrap();
         std::fs::create_dir_all(site.join("six-1.16.0.egg-info")).unwrap();

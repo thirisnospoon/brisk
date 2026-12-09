@@ -1,6 +1,6 @@
-//! `BRISK_SMOKE_CSS=1` on a small frontend project: classes, ids and variables between
+//! `LITEBRISK_IDE_SMOKE_CSS=1` on a small frontend project: classes, ids and variables between
 //! markup and stylesheets, and Tailwind (workspace/css_ui.rs). Steps are read from
-//! `BRISK_SMOKE_CSS_STEPS`, separated by `;`:
+//! `LITEBRISK_IDE_SMOKE_CSS_STEPS`, separated by `;`:
 //!
 //! - `goto FILE TEXT`: caret on the first TEXT in FILE (relative), Ctrl+B; prints where it lands;
 //! - `usages FILE TEXT`: caret there, Alt+F7; prints the status;
@@ -8,7 +8,7 @@
 //!   selected item's documentation;
 //! - `doc FILE TEXT`: caret there, Ctrl+Q; prints the popup.
 //!
-//! With `BRISK_SMOKE_CSS_HOLD` the last step's popup stays open for a screenshot.
+//! With `LITEBRISK_IDE_SMOKE_CSS_HOLD` the last step's popup stays open for a screenshot.
 
 use crate::workspace::Workspace;
 use gpui::{Context, Window};
@@ -16,8 +16,8 @@ use std::time::Duration;
 
 impl Workspace {
     pub(in crate::workspace) fn css_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let steps = std::env::var("BRISK_SMOKE_CSS_STEPS").unwrap_or_default();
-        let hold = std::env::var_os("BRISK_SMOKE_CSS_HOLD").is_some();
+        let steps = std::env::var("LITEBRISK_IDE_SMOKE_CSS_STEPS").unwrap_or_default();
+        let hold = std::env::var_os("LITEBRISK_IDE_SMOKE_CSS_HOLD").is_some();
         let root = self.root.clone();
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {

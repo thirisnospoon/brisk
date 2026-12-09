@@ -43,7 +43,7 @@ fn parsing() {
 /// One message that is not JSON does not end the connection: what comes after it is still read.
 #[test]
 fn bad_message_is_skipped() {
-    let dir = std::env::temp_dir().join(format!("brisk-lsp-bad-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-lsp-bad-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("server-output.bin");
     let good =
@@ -112,15 +112,15 @@ fn crash_reason_from_stderr() {
     assert!(err.starts_with("Fake exited during startup") && err.contains("fatal: no memory"), "{err}");
 }
 
-/// The real ty server: set BRISK_TEST_TY to ty.exe, or have ty on PATH.
+/// The real ty server: set LITEBRISK_IDE_TEST_TY to ty.exe, or have ty on PATH.
 #[test]
 fn real_ty() {
-    let ty = std::env::var_os("BRISK_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
+    let ty = std::env::var_os("LITEBRISK_IDE_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
     let Some(ty) = ty else {
         platform::skip_test("ty", "real_ty");
         return;
     };
-    let root = std::env::temp_dir().join(format!("brisk-lsp-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-lsp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("pkg")).unwrap();
     std::fs::write(root.join("pkg/__init__.py"), "").unwrap();
@@ -243,12 +243,12 @@ fn markdown_inline() {
 /// A folder marked as a source root resolves imports through ty's `extra-paths`.
 #[test]
 fn real_ty_source_root() {
-    let ty = std::env::var_os("BRISK_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
+    let ty = std::env::var_os("LITEBRISK_IDE_TEST_TY").map(PathBuf::from).or_else(|| find_tool("ty", None));
     let Some(ty) = ty else {
         platform::skip_test("ty", "real_ty");
         return;
     };
-    let root = std::env::temp_dir().join(format!("brisk-lsp-roots-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-lsp-roots-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("backend/app")).unwrap();
     std::fs::write(root.join("backend/app/__init__.py"), "def hello() -> int:\n    return 1\n").unwrap();
@@ -265,15 +265,15 @@ fn real_ty_source_root() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// TypeScript 7 (`BRISK_TEST_TSC` = its `tsc`): type errors, completion after a dot and a
+/// TypeScript 7 (`LITEBRISK_IDE_TEST_TSC` = its `tsc`): type errors, completion after a dot and a
 /// definition, with a non-ASCII line so the UTF-16 conversion is exercised.
 #[test]
 fn real_typescript() {
-    let Some(tsc) = std::env::var_os("BRISK_TEST_TSC").map(PathBuf::from) else {
+    let Some(tsc) = std::env::var_os("LITEBRISK_IDE_TEST_TSC").map(PathBuf::from) else {
         platform::skip_test("tsc", "real_typescript");
         return;
     };
-    let root = std::env::temp_dir().join(format!("brisk-lsp-ts-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-lsp-ts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("tsconfig.json"), r#"{"compilerOptions": {"strict": true}}"#).unwrap();

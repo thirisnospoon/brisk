@@ -1,7 +1,7 @@
-//! Biome, the Rust linter and formatter for JS, TS, JSON, CSS and GraphQL. Brisk uses it the
+//! Biome, the Rust linter and formatter for JS, TS, JSON, CSS and GraphQL. Litebrisk IDE uses it the
 //! way PyCharm's Biome plugin does: in projects that have it (a `biome.json` or the package
 //! in `node_modules`), or everywhere when Settings asks for that. The executable comes from
-//! the project's `node_modules`, then `PATH`, then the copy Brisk downloaded into its
+//! the project's `node_modules`, then `PATH`, then the copy Litebrisk IDE downloaded into its
 //! settings folder (one platform package from the npm registry, about 38 MB).
 //!
 //! Its language server (`biome lsp-proxy`) gives the problems as you type and the quick
@@ -51,7 +51,7 @@ pub fn config(root: &Path) -> Option<PathBuf> {
     ["biome.json", "biome.jsonc"].into_iter().map(|n| root.join(n)).find(|p| p.is_file())
 }
 
-/// Brisk's own copies: `<settings>/tools/biome/<version>/biome(.exe)`.
+/// Litebrisk IDE's own copies: `<settings>/tools/biome/<version>/biome(.exe)`.
 pub fn tools_dir() -> PathBuf {
     platform::dirs::config_dir().join("tools").join("biome")
 }
@@ -69,7 +69,7 @@ fn on_path() -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(exe())).find(|p| p.is_file()))
 }
 
-/// The newest copy Brisk downloaded.
+/// The newest copy Litebrisk IDE downloaded.
 pub fn downloaded() -> Option<PathBuf> {
     let mut versions: Vec<(Vec<u32>, PathBuf)> = std::fs::read_dir(tools_dir())
         .ok()?
@@ -84,9 +84,9 @@ pub fn downloaded() -> Option<PathBuf> {
     versions.pop().map(|(_, p)| p)
 }
 
-/// `BRISK_BIOME` (smokes and tests), the project's, `PATH`, else Brisk's download.
+/// `LITEBRISK_IDE_BIOME` (smokes and tests), the project's, `PATH`, else Litebrisk IDE's download.
 pub fn find(root: &Path) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("BRISK_BIOME") {
+    if let Some(p) = std::env::var_os("LITEBRISK_IDE_BIOME") {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
     }
     in_project(root).or_else(on_path).or_else(downloaded)
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn finds_the_project_copy_and_config() {
-        let root = std::env::temp_dir().join(format!("brisk-biome-find-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-biome-find-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let Some(pkg) = platform_package() else { return };
         let dir = root.join("node_modules").join(&pkg);
@@ -214,12 +214,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// With `BRISK_BIOME` set to a Biome executable: the server's problems for two versions
+    /// With `LITEBRISK_IDE_BIOME` set to a Biome executable: the server's problems for two versions
     /// of a file, a quick fix, and the command line's formatting.
     #[test]
     fn real_biome() {
-        let Some(biome) = std::env::var_os("BRISK_BIOME").map(PathBuf::from) else { return };
-        let root = std::env::temp_dir().join(format!("brisk-biome-real-{}", std::process::id()));
+        let Some(biome) = std::env::var_os("LITEBRISK_IDE_BIOME").map(PathBuf::from) else { return };
+        let root = std::env::temp_dir().join(format!("litebrisk-biome-real-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let file = root.join("app.js");

@@ -1,7 +1,7 @@
-//! `BRISK_SMOKE_BROWSER_DEBUG=<url>|<file>|<text>`: a breakpoint on the line of `file`
+//! `LITEBRISK_IDE_SMOKE_BROWSER_DEBUG=<url>|<file>|<text>`: a breakpoint on the line of `file`
 //! (relative to the project) that contains `text`, then a JavaScript Debug configuration for
 //! `url` debugged (dap::cdp). Prints the frames, the variables and a watch at the stop,
-//! steps once and resumes. With `BRISK_SMOKE_BROWSER_DEBUG_HOLD` it stays paused for a
+//! steps once and resumes. With `LITEBRISK_IDE_SMOKE_BROWSER_DEBUG_HOLD` it stays paused for a
 //! screenshot.
 
 use super::*;
@@ -27,7 +27,7 @@ impl Workspace {
         eprintln!("smoke-browser: breakpoint on {file}:{}", line + 1);
         let cfg = RunConfig { name: "Page".into(), kind: RunKind::JsDebug, target: url, temporary: true, ..Default::default() };
         self.start_debug(cfg, window, cx);
-        let hold = std::env::var_os("BRISK_SMOKE_BROWSER_DEBUG_HOLD").is_some();
+        let hold = std::env::var_os("LITEBRISK_IDE_SMOKE_BROWSER_DEBUG_HOLD").is_some();
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let state =

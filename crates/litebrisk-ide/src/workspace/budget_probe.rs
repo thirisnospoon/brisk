@@ -1,8 +1,8 @@
-//! `BRISK_BUDGET=<report.json>`, for `scripts\budget.ps1`: records named startup moments and
+//! `LITEBRISK_IDE_BUDGET=<report.json>`, for `scripts\budget.ps1`: records named startup moments and
 //! when the first window frame was drawn (wall clock; the script subtracts the process start),
-//! then after 5 s idle (`BRISK_BUDGET_IDLE_MS`) the working set, holds a moment so the script can
-//! sample the child processes (`BRISK_BUDGET_HOLD`, ms) and exits.
-//! `BRISK_BUDGET_STARTUP_ONLY=1` exits right after the first frame.
+//! then after 5 s idle (`LITEBRISK_IDE_BUDGET_IDLE_MS`) the working set, holds a moment so the script can
+//! sample the child processes (`LITEBRISK_IDE_BUDGET_HOLD`, ms) and exits.
+//! `LITEBRISK_IDE_BUDGET_STARTUP_ONLY=1` exits right after the first frame.
 //! The report is rewritten at each stage (`"stage"`), so the script can follow it.
 
 use super::Workspace;
@@ -23,13 +23,13 @@ fn unix_ms() -> u64 {
 
 fn report_path() -> Option<PathBuf> {
     static P: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    P.get_or_init(|| std::env::var_os("BRISK_BUDGET").map(PathBuf::from)).clone()
+    P.get_or_init(|| std::env::var_os("LITEBRISK_IDE_BUDGET").map(PathBuf::from)).clone()
 }
 
 static MARKS: std::sync::Mutex<Vec<(&'static str, u64)>> = std::sync::Mutex::new(Vec::new());
 
 /// A named moment of startup (wall clock), reported with the first frame. No-op without
-/// `BRISK_BUDGET`.
+/// `LITEBRISK_IDE_BUDGET`.
 pub(crate) fn mark(name: &'static str) {
     if report_path().is_some() {
         if let Ok(mut m) = MARKS.lock() {
@@ -73,10 +73,10 @@ fn mb(b: u64) -> f64 {
 impl Workspace {
     pub(super) fn budget_probe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = report_path() else { return };
-        let startup_only = std::env::var_os("BRISK_BUDGET_STARTUP_ONLY").is_some();
+        let startup_only = std::env::var_os("LITEBRISK_IDE_BUDGET_STARTUP_ONLY").is_some();
         let env_ms = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
-        let idle = Duration::from_millis(env_ms("BRISK_BUDGET_IDLE_MS", IDLE_MS));
-        let hold = Duration::from_millis(env_ms("BRISK_BUDGET_HOLD", 1500));
+        let idle = Duration::from_millis(env_ms("LITEBRISK_IDE_BUDGET_IDLE_MS", IDLE_MS));
+        let hold = Duration::from_millis(env_ms("LITEBRISK_IDE_BUDGET_HOLD", 1500));
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |_, _| {
             let wait = |d: Duration| bg.timer(d);

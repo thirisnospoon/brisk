@@ -11,7 +11,7 @@ $python = (Get-Command py -ErrorAction SilentlyContinue).Source
 $pyArgs = @('-3')
 if (-not $python) { $python = (Get-Command python -ErrorAction Stop).Source; $pyArgs = @() }
 
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("brisk-debugpy-" + [guid]::NewGuid())
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("litebrisk-debugpy-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     & $python @pyArgs -m pip download "debugpy==$Version" --no-deps --only-binary=:all: --platform any -d $tmp

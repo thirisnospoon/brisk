@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_SPACE=1` (on an empty folder): Space typed with real key presses (posted
+//! `LITEBRISK_IDE_SMOKE_SPACE=1` (on an empty folder): Space typed with real key presses (posted
 //! WM_KEYDOWN / WM_CHAR / WM_KEYUP, as a keyboard sends them) reaches the views that read keys
 //! themselves. gpui gives Space no text on Windows, so these used to drop it. Checks the Search
 //! Everywhere field and a Terminal tab (`echo 12 34` must print `12 34`). Only digits are typed

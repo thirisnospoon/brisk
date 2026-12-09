@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_AUTOIMPORT=1`: Alt+Enter imports, from ty or from the symbol indexes.
+//! `LITEBRISK_IDE_SMOKE_AUTOIMPORT=1`: Alt+Enter imports, from ty or from the symbol indexes.
 //! Folder: empty, with a virtual environment in `.venv` (`python -m venv --without-pip .venv`).
 //! Writes `app/models.py` in the project, a package `fakehttp` (with its `.dist-info`) in the
 //! environment's site-packages and `main.py` using `Account` and `HttpClient` without
@@ -25,7 +25,7 @@ fn pass(ok: bool) -> &'static str {
 impl Workspace {
     pub(in crate::workspace) fn autoimport_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t0 = Instant::now();
-        let hold = std::env::var("BRISK_SMOKE_AUTOIMPORT").ok().filter(|v| v == "popup");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_AUTOIMPORT").ok().filter(|v| v == "popup");
         let site = self.root.join(".venv").join("Lib").join("site-packages");
         let write = |p: std::path::PathBuf, s: &str| {
             if let Some(d) = p.parent() {

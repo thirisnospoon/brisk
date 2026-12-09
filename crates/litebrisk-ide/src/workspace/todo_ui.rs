@@ -412,7 +412,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_TODO=1|hold on a scratch folder: writes files with TODO / FIXME (and an
+    /// LITEBRISK_IDE_SMOKE_TODO=1|hold on a scratch folder: writes files with TODO / FIXME (and an
     /// ignored one), opens the window, adds a TODO through the editor and saves, opens an item.
     #[cfg(feature = "smoke")]
     pub(super) fn todo_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -477,7 +477,7 @@ impl Workspace {
                 this.smoke_press("left", window, cx);
                 eprintln!("smoke-todo: rows after folding the first file -> {}", m.read(cx).rows().len());
                 this.smoke_press("right", window, cx);
-                if std::env::var("BRISK_SMOKE_TODO").as_deref() != Ok("hold") {
+                if std::env::var("LITEBRISK_IDE_SMOKE_TODO").as_deref() != Ok("hold") {
                     cx.quit();
                 }
             });

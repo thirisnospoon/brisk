@@ -3,7 +3,7 @@
 //!
 //! Only files that hold no secrets are parts: saved database passwords, GitHub tokens, recent
 //! projects, window layout, Local History and indexes never go into the zip. Data sources live
-//! in each project (`.brisk/dataSources.json`), not in the settings folder.
+//! in each project (`.litebrisk-ide/dataSources.json`), not in the settings folder.
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -16,7 +16,7 @@ pub struct Part {
     /// The file or folder, relative to the settings folder (and its name in the zip).
     pub path: &'static str,
     pub dir: bool,
-    /// A running Brisk reads it only at start: an import takes effect after a restart.
+    /// A running Litebrisk IDE reads it only at start: an import takes effect after a restart.
     pub restart: bool,
 }
 
@@ -29,7 +29,7 @@ pub const PARTS: &[Part] = &[
 ];
 
 /// The zip's own description of what it holds.
-const MANIFEST: &str = "brisk-settings.json";
+const MANIFEST: &str = "litebrisk-settings.json";
 /// Larger entries are refused (a settings zip holds a few KB).
 const MAX_ENTRY: u64 = 16 << 20;
 /// All entries together: a zip that unpacks to more is refused (a zip bomb).
@@ -95,7 +95,7 @@ pub fn export(config: &Path, ids: &[&str], out: &Path) -> Result<usize, String> 
     if n == 0 {
         return Err("the selected settings are not there to export".into());
     }
-    let manifest = serde_json::json!({ "format": 1, "brisk": env!("CARGO_PKG_VERSION"), "parts": written });
+    let manifest = serde_json::json!({ "format": 1, "litebrisk-ide": env!("CARGO_PKG_VERSION"), "parts": written });
     zip.start_file(MANIFEST, opts).map_err(|e| e.to_string())?;
     zip.write_all(serde_json::to_string_pretty(&manifest).unwrap_or_default().as_bytes()).map_err(|e| e.to_string())?;
     let bytes = zip.finish().map_err(|e| e.to_string())?.into_inner();
@@ -160,7 +160,7 @@ pub fn contents(zip_path: &Path) -> Result<Vec<&'static Part>, String> {
     let entries = read_entries(zip_path)?;
     let parts: Vec<&'static Part> = PARTS.iter().filter(|p| entries.iter().any(|e| e.part.id == p.id)).collect();
     if parts.is_empty() {
-        return Err(format!("{} holds no Brisk settings", zip_path.display()));
+        return Err(format!("{} holds no Litebrisk IDE settings", zip_path.display()));
     }
     Ok(parts)
 }
@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-transfer-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-transfer-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -262,7 +262,7 @@ mod tests {
         let zip_path = d.join("x.zip");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
         let o = zip::write::SimpleFileOptions::default();
-        for (name, body) in [("../evil.json", "x"), ("passwords.json", "secret"), ("settings.json/inner", "x"), ("dictionary.txt", "brisk\n")] {
+        for (name, body) in [("../evil.json", "x"), ("passwords.json", "secret"), ("settings.json/inner", "x"), ("dictionary.txt", "litebrisk\n")] {
             z.start_file(name, o).unwrap();
             z.write_all(body.as_bytes()).unwrap();
         }

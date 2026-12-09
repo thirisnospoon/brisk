@@ -1,11 +1,11 @@
-// Brisk test runner reporter for Vitest: reports progress as JSON lines to $BRISK_TEST_EVENTS,
+// Litebrisk IDE test runner reporter for Vitest: reports progress as JSON lines to $LITEBRISK_IDE_TEST_EVENTS,
 // in the same events as the pytest plugin (session, collected, start, finish, done).
 // Vitest 3 and later call the onTestCase* hooks; Vitest 1 and 2 only the older onCollected /
 // onTaskUpdate / onFinished ones, which are used when the newer ones never come.
 import { appendFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 
-const OUT = process.env.BRISK_TEST_EVENTS
+const OUT = process.env.LITEBRISK_IDE_TEST_EVENTS
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g
 
 function emit(ev) {
@@ -32,7 +32,7 @@ export function errorText(e) {
   return parts.join('\n').trimEnd()
 }
 
-export default class BriskVitestReporter {
+export default class LitebriskVitestReporter {
   constructor() {
     this.root = process.cwd()
     this.modern = false

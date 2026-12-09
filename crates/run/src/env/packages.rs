@@ -159,19 +159,19 @@ pub fn outdated(python: &Path, tool: &Tool) -> Result<std::collections::HashMap<
 
 const PYPI: &str = "https://pypi.org/simple/";
 
-/// PyPI's Simple index (every project name); `BRISK_PYPI_INDEX` overrides it (a mirror, or a
+/// PyPI's Simple index (every project name); `LITEBRISK_IDE_PYPI_INDEX` overrides it (a mirror, or a
 /// `file://` JSON for tests).
 fn index_url() -> String {
-    std::env::var("BRISK_PYPI_INDEX").unwrap_or_else(|_| PYPI.into())
+    std::env::var("LITEBRISK_IDE_PYPI_INDEX").unwrap_or_else(|_| PYPI.into())
 }
 
-/// Fetches the index with the interpreter's own urllib (no HTTP client in Brisk) and writes
+/// Fetches the index with the interpreter's own urllib (no HTTP client in Litebrisk IDE) and writes
 /// one name per line to the file in argv[2] (through a temporary file, so a reader never sees
 /// half of it): the normalized name, then a tab and the name as published when that differs.
-/// Brisk itself never holds the list.
+/// Litebrisk IDE itself never holds the list.
 const FETCH_NAMES: &str = r#"
 import gzip, json, os, sys, urllib.request
-req = urllib.request.Request(sys.argv[1], headers={"Accept": "application/vnd.pypi.simple.v1+json", "Accept-Encoding": "gzip", "User-Agent": "brisk"})
+req = urllib.request.Request(sys.argv[1], headers={"Accept": "application/vnd.pypi.simple.v1+json", "Accept-Encoding": "gzip", "User-Agent": "litebrisk"})
 with urllib.request.urlopen(req, timeout=120) as r:
     data = r.read()
     if (r.headers.get("Content-Encoding") or "") == "gzip":
@@ -206,7 +206,7 @@ pub fn index_file(python: &Path) -> Result<PathBuf, String> {
     let url = index_url();
     // Offline (smokes): only a local index, else no suggestions.
     if super::offline() && !url.starts_with("file:") {
-        return Err("No PyPI index in smoke tests (set BRISK_PYPI_INDEX to a file:// URL)".into());
+        return Err("No PyPI index in smoke tests (set LITEBRISK_IDE_PYPI_INDEX to a file:// URL)".into());
     }
     let cache = names_cache(&url);
     let fresh = std::fs::metadata(&cache)
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(suggest(&names, "requests_t", 10), ["Requests_Toolbelt"]);
         assert!(suggest(&names, " ", 10).is_empty());
         // The same from a file.
-        let f = std::env::temp_dir().join(format!("brisk-names-{}.txt", std::process::id()));
+        let f = std::env::temp_dir().join(format!("litebrisk-names-{}.txt", std::process::id()));
         std::fs::write(&f, names.iter().map(|n| index_line(n)).collect::<Vec<_>>().join("\n")).unwrap();
         assert_eq!(suggest_file(&f, "Requests", 10, &|| true), ["requests", "requests-oauthlib", "Requests_Toolbelt", "grequests"]);
         let _ = std::fs::remove_file(f);
@@ -368,7 +368,7 @@ mod tests {
         }
         let l = list(&py, &tool).unwrap();
         assert!(l.iter().any(|p| p.name == "pip" && !p.version.is_empty()), "{l:?}");
-        let err = uninstall(&py, &tool, "brisk-surely-not-installed-pkg");
+        let err = uninstall(&py, &tool, "litebrisk-surely-not-installed-pkg");
         // pip only warns about a package that is not installed.
         assert!(err.is_ok(), "{err:?}");
     }

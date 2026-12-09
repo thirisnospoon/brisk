@@ -1,5 +1,5 @@
-//! Brisk's setup for Windows. `Brisk-<version>-setup.exe` carries the release zip and
-//! installs or updates Brisk for the current user; the same exe without the zip, copied to
+//! Litebrisk IDE's setup for Windows. `litebrisk-ide-<version>-setup.exe` carries the release zip and
+//! installs or updates Litebrisk IDE for the current user; the same exe without the zip, copied to
 //! the install folder as `uninstall.exe`, removes it (or, with `--modify`, changes the
 //! options). `--silent` does either without a window, with the defaults or the current
 //! options (an uninstall keeps the settings).
@@ -87,7 +87,7 @@ fn show(mode: Mode) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some(if mode == Mode::Uninstall { "Uninstall Brisk".into() } else { "Brisk Setup".into() }),
+                title: Some(if mode == Mode::Uninstall { "Uninstall Litebrisk IDE".into() } else { "Litebrisk IDE Setup".into() }),
                 appears_transparent: true,
                 ..Default::default()
             }),

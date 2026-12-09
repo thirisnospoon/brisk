@@ -1,4 +1,4 @@
-# Brisk's bridge to a Jupyter kernel. Runs in the project interpreter, starts an IPython
+# Litebrisk IDE's bridge to a Jupyter kernel. Runs in the project interpreter, starts an IPython
 # kernel of that same interpreter through jupyter_client, and relays it as JSON lines.
 #
 # Requests on stdin, one per line:

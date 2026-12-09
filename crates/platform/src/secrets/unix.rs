@@ -5,7 +5,7 @@
 pub fn seal(_: &str) -> std::io::Result<String> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "passwords can only be saved with a system keyring, which Brisk does not support on this system yet; it is kept until Brisk closes",
+        "passwords can only be saved with a system keyring, which Litebrisk IDE does not support on this system yet; it is kept until Litebrisk IDE closes",
     ))
 }
 

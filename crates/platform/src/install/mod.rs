@@ -1,7 +1,7 @@
-//! An installed Brisk (as opposed to the portable zip): where it goes, what it registers with
+//! An installed Litebrisk IDE (as opposed to the portable zip): where it goes, what it registers with
 //! the system and how that is undone. The installer writes it, the in-app updater keeps the
 //! version current, the uninstaller removes it. On Windows everything is per user (`HKCU`,
-//! `%LOCALAPPDATA%\Programs\Brisk`), so no step needs administrator rights; other systems
+//! `%LOCALAPPDATA%\Programs\Litebrisk IDE`), so no step needs administrator rights; other systems
 //! have no installer yet and get errors.
 
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ pub mod payload;
 #[cfg_attr(not(windows), path = "unix.rs")]
 mod sys;
 
-/// File types Brisk offers to open: extension and a name for the list.
+/// File types Litebrisk IDE offers to open: extension and a name for the list.
 pub const FILE_TYPES: &[(&str, &str)] = &[
     ("py", "Python"),
     ("pyi", "Python stub"),
@@ -57,9 +57,9 @@ pub struct Options {
     /// A Start menu shortcut.
     pub start_menu: bool,
     pub desktop: bool,
-    /// `brisk` on the user's PATH (`brisk .`, `brisk file.py`).
+    /// `litebrisk-ide` on the user's PATH (`litebrisk-ide .`, `litebrisk-ide file.py`).
     pub path: bool,
-    /// "Edit with Brisk" on files, "Open in Brisk" on folders and folder backgrounds.
+    /// "Edit with Litebrisk IDE" on files, "Open in Litebrisk IDE" on folders and folder backgrounds.
     pub context_menu: bool,
     /// Extensions listed under "Open with" (Windows lets only the user make an app the default).
     pub file_types: Vec<String>,
@@ -79,7 +79,7 @@ pub struct Installed {
     pub options: Options,
 }
 
-/// Where a new install goes: `%LOCALAPPDATA%\Programs\Brisk`.
+/// Where a new install goes: `%LOCALAPPDATA%\Programs\Litebrisk IDE`.
 pub fn default_dir() -> Option<PathBuf> {
     sys::default_dir()
 }
@@ -87,6 +87,18 @@ pub fn default_dir() -> Option<PathBuf> {
 /// The install registered for this user, if any.
 pub fn installed() -> Option<Installed> {
     sys::installed()
+}
+
+/// An install of Brisk, the old name, that its own updater brought to this version: the
+/// files are new, the shortcuts, menu entries and Apps & features entry are still Litebrisk IDE's.
+/// Registers them again under the current name (which removes Litebrisk IDE's), with the options
+/// Litebrisk IDE had. `None` when there is nothing to move.
+pub fn migrate_old_install(version: &str) -> Option<Result<(), String>> {
+    if !sys::installed_under_old_name() || !is_installed_exe() {
+        return None;
+    }
+    let i = installed()?;
+    Some(register(&i.dir, version, &i.options))
 }
 
 /// Whether the running exe is the registered install (not a portable copy or a build).
@@ -100,7 +112,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// Registers the files in `dir` as Brisk `version`: the uninstall entry, the app path, the
+/// Registers the files in `dir` as Litebrisk IDE `version`: the uninstall entry, the app path, the
 /// shell commands and file types, PATH and shortcuts as `options` say. Run again to change
 /// the options; what is no longer wanted is removed.
 pub fn register(dir: &Path, version: &str, options: &Options) -> Result<(), String> {
@@ -134,13 +146,16 @@ pub fn dir_size_kb(dir: &Path) -> u64 {
     total / 1024
 }
 
-/// Brisk processes running from `dir` (they hold its files): what the installer and the
+/// The program and the launcher under its old name (`old-name-launcher`).
+const PROGRAMS: &[&str] = if cfg!(windows) { &["litebrisk-ide.exe", "brisk.exe"] } else { &["litebrisk-ide", "brisk"] };
+
+/// Our processes running from `dir` (they hold its files): what the installer and the
 /// uninstaller wait for.
 pub fn running_in(dir: &Path) -> Vec<u32> {
     let me = std::process::id();
     crate::process::processes()
         .into_iter()
-        .filter(|p| p.pid != me && p.name.eq_ignore_ascii_case(if cfg!(windows) { "brisk.exe" } else { "brisk" }))
+        .filter(|p| p.pid != me && PROGRAMS.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
         .filter(|p| sys::exe_of(p.pid).is_some_and(|e| e.parent().is_some_and(|d| same_dir(d, dir))))
         .map(|p| p.pid)
         .collect()

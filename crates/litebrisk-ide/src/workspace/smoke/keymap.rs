@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_KEYMAP=1 with a scratch APPDATA (it writes keymap.json there, and a fake
+//! LITEBRISK_IDE_SMOKE_KEYMAP=1 with a scratch APPDATA (it writes keymap.json there, and a fake
 //! PyCharm settings folder to import from). Filters Keymap by shortcut, gives Ctrl+D to
 //! Delete Line through the "press the keys" box (keys go through `on_key_down`), checks the
 //! conflict, the saved file and the editor; imports a PyCharm keymap; resets all.
@@ -20,7 +20,7 @@ impl Workspace {
 
         self.keymap_pick(Target::KeymapAdd(Action::DeleteLine), window, cx);
         self.smoke_press("ctrl-d", window, cx);
-        if std::env::var("BRISK_SMOKE_KEYMAP").is_ok_and(|v| v == "hold") {
+        if std::env::var("LITEBRISK_IDE_SMOKE_KEYMAP").is_ok_and(|v| v == "hold") {
             return;
         }
         let shown = self

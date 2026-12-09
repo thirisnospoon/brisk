@@ -136,7 +136,7 @@ mod tests {
             Some((RunKind::Flask, "create_app()".into()))
         );
         assert_eq!(app_in_source("def f():\n    app = FastAPI()\nx == FastAPI()\n"), None);
-        let root = std::env::temp_dir().join(format!("brisk-web-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-web-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("svc/api")).unwrap();
         std::fs::create_dir_all(root.join(".venv")).unwrap();

@@ -1,6 +1,6 @@
 //! Folders marked by the user (PyCharm's Mark Directory as): source roots and test source
 //! roots go on the import path of runs and ty, excluded folders are left out of search,
-//! the file index and ty. Stored in `.brisk/structure.json`; on first use the marks are
+//! the file index and ty. Stored in `.litebrisk-ide/structure.json`; on first use the marks are
 //! taken from PyCharm's `.idea/*.iml` when there is one.
 
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ fn under(rel: &str, dir: &str) -> bool {
 
 impl Structure {
     pub fn file(root: &Path) -> PathBuf {
-        root.join(".brisk").join("structure.json")
+        root.join(".litebrisk-ide").join("structure.json")
     }
 
     /// The saved marks, else PyCharm's, else none.
@@ -64,7 +64,7 @@ impl Structure {
     }
 
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(root.join(".brisk"))?;
+        std::fs::create_dir_all(root.join(".litebrisk-ide"))?;
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(Self::file(root), text + "\n")
     }
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn reads_pycharm_iml() {
-        let d = std::env::temp_dir().join(format!("brisk-structure-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-structure-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join(".idea")).unwrap();
         std::fs::write(

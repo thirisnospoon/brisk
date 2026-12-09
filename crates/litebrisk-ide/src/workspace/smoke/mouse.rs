@@ -1,9 +1,9 @@
-//! `BRISK_SMOKE_MOUSE=1` (on an empty folder: writes `mouse.py`, 400 lines): the vertical
+//! `LITEBRISK_IDE_SMOKE_MOUSE=1` (on an empty folder: writes `mouse.py`, 400 lines): the vertical
 //! scrollbar and middle-button scrolling with real Windows mouse messages (WM_MOUSEMOVE,
 //! WM_LBUTTONDOWN/UP, WM_MBUTTONDOWN/UP). Prints the hovered scrollbar, a track click (one
 //! page), a thumb drag, then a middle press with a small move (no scrolling), a move 100 px
 //! down (scrolls, anchor shown), the release (stops), and a middle click without moving on
-//! `target()` (Go to Declaration). `BRISK_SMOKE_MOUSE_HOLD=hover|drag|middle` stops in that
+//! `target()` (Go to Declaration). `LITEBRISK_IDE_SMOKE_MOUSE_HOLD=hover|drag|middle` stops in that
 //! state for a screenshot.
 
 use crate::workspace::smoke::win_input::{post, Mouse};
@@ -25,7 +25,7 @@ impl Workspace {
         self.open_file(&file, window, cx);
         let Some(ed) = self.active_editor().cloned() else { return };
         let scale = window.scale_factor();
-        let hold = std::env::var("BRISK_SMOKE_MOUSE_HOLD").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_MOUSE_HOLD").unwrap_or_default();
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             let pause = |ms| bg.timer(Duration::from_millis(ms));

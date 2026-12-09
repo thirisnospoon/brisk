@@ -1,10 +1,10 @@
-//! Links that leave Brisk. GPUI's `open_url` hands its text to the shell (`ShellExecuteW`
+//! Links that leave Litebrisk IDE. GPUI's `open_url` hands its text to the shell (`ShellExecuteW`
 //! on Windows), which runs programs, opens UNC shares and handles any registered scheme
 //! (`search-ms:`, `ms-msdt:`, ...). The text of a link often comes from somewhere else: a
 //! program's output (OSC 8), a docstring, release notes, a pull request. So every such link
 //! goes through [`open_url`], which lets only web and mail links through.
 //!
-//! Project files are opened inside Brisk instead (an editor tab), never through the shell;
+//! Project files are opened inside Litebrisk IDE instead (an editor tab), never through the shell;
 //! [`local_path`] says whether a path written in a document may be read at all.
 
 use gpui::App;
@@ -69,10 +69,10 @@ pub fn open_url(cx: &App, url: &str) -> Result<(), String> {
 /// The message for a link that is not opened.
 pub fn refused(url: &str) -> String {
     let shown: String = url.trim().chars().filter(|c| !c.is_control()).take(120).collect();
-    format!("Not opened: {shown} (Brisk opens only http, https and mailto links)")
+    format!("Not opened: {shown} (Litebrisk IDE opens only http, https and mailto links)")
 }
 
-/// Opens an HTML file Brisk itself wrote (an exported report) in the browser: only an
+/// Opens an HTML file Litebrisk IDE itself wrote (an exported report) in the browser: only an
 /// existing `.html` file, never a program.
 pub fn open_report(cx: &App, path: &Path) -> Result<(), String> {
     let s = path.to_string_lossy();

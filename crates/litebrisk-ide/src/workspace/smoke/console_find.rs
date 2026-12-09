@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_CONSOLEFIND=1|hold on an empty folder: a run prints 300 lines with ten
+//! LITEBRISK_IDE_SMOKE_CONSOLEFIND=1|hold on an empty folder: a run prints 300 lines with ten
 //! "error" lines and a long line, then Ctrl+F, typing, Enter / Shift+Enter / F3, Match Case
 //! (Alt+C), Filter, a click on a filtered line, a match beyond the edge with Soft-wrap off,
 //! and Escape go through the Run console's search.
@@ -68,7 +68,7 @@ impl Workspace {
                 }
                 show(this, cx, "click 5th filtered line");
             });
-            if std::env::var("BRISK_SMOKE_CONSOLEFIND").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_CONSOLEFIND").as_deref() == Ok("hold") {
                 return;
             }
             // A match past the right edge with Soft-wrap off.
@@ -153,7 +153,8 @@ impl Workspace {
             });
             pause(800).await;
             let _ = this.update(cx, |this, cx| {
-                let file = std::fs::read_to_string(this.root.join(".brisk/run-console.json")).unwrap_or_default().split_whitespace().collect::<String>();
+                let file =
+                    std::fs::read_to_string(this.root.join(".litebrisk-ide/run-console.json")).unwrap_or_default().split_whitespace().collect::<String>();
                 eprintln!(
                     "smoke-cfind: per-configuration toggles while switching tabs {:?}; split run again {:?}; file {file}",
                     seen.iter().map(|s| s.1).collect::<Vec<_>>(),

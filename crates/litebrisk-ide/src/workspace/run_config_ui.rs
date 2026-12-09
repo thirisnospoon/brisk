@@ -1,6 +1,6 @@
 //! Run/Debug Configurations dialog (Run › Edit Configurations…, the toolbar configuration
 //! chip, Alt+Shift+F10 › Edit): configurations on the left, the selected one's form on the
-//! right. OK writes `.brisk/run.json`.
+//! right. OK writes `.litebrisk-ide/run.json`.
 
 use super::Workspace;
 use crate::theme::ui_px;
@@ -725,7 +725,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// OK (`close`) / Apply: validate, write `.brisk/run.json`; OK also closes.
+    /// OK (`close`) / Apply: validate, write `.litebrisk-ide/run.json`; OK also closes.
     fn run_dialog_save(&mut self, close: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(d) = self.runs.dialog.as_mut() else { return false };
         let cfgs = match d.validate() {
@@ -1374,9 +1374,9 @@ impl Workspace {
         }
     }
 
-    /// `BRISK_SMOKE_RUNCFG=1`: open the dialog, add a module and a pytest configuration
+    /// `LITEBRISK_IDE_SMOKE_RUNCFG=1`: open the dialog, add a module and a pytest configuration
     /// by typing, copy, reorder, remove, fail validation, save, and read run.json back.
-    /// BRISK_SMOKE_ENVFILE=1 on an empty folder: writes `show_env.py` and `.env`, types a
+    /// LITEBRISK_IDE_SMOKE_ENVFILE=1 on an empty folder: writes `show_env.py` and `.env`, types a
     /// configuration with Environment `B=explicit` and `.env` in Paths to .env files, runs it
     /// (A and C from the file, B from the form), checks the debug launch environment and that
     /// a missing .env file stops the run with a message.
@@ -1445,7 +1445,7 @@ impl Workspace {
         .detach();
     }
 
-    /// BRISK_SMOKE_COMPOUND=1 on an empty folder: writes `server.py`, `client.py` and their
+    /// LITEBRISK_IDE_SMOKE_COMPOUND=1 on an empty folder: writes `server.py`, `client.py` and their
     /// configurations, makes a Compound in the dialog (Alt+Insert, Run: → Compound), checks
     /// that an unknown member is refused, selects and runs it (two Run tabs), and that Debug
     /// refuses it with a message.
@@ -1454,7 +1454,7 @@ impl Workspace {
         let root = self.root.clone();
         let _ = std::fs::write(root.join("server.py"), "import time\nprint('server up', flush=True)\ntime.sleep(1)\nprint('server down')\n");
         let _ = std::fs::write(root.join("client.py"), "print('client done')\n");
-        let _ = std::fs::create_dir_all(root.join(".brisk"));
+        let _ = std::fs::create_dir_all(root.join(".litebrisk-ide"));
         let _ = std::fs::write(
             root.join(run::CONFIG_FILE),
             "{\n  \"configurations\": [{\"name\": \"server\", \"target\": \"server.py\"}, {\"name\": \"client\", \"target\": \"client.py\"}]\n}\n",
@@ -1698,7 +1698,7 @@ impl Workspace {
         }
         if !keep {
             self.runs.dialog = None;
-        } else if std::env::var("BRISK_SMOKE_WEB").as_deref() == Ok("dialog-add") {
+        } else if std::env::var("LITEBRISK_IDE_SMOKE_WEB").as_deref() == Ok("dialog-add") {
             if let Some(d) = self.runs.dialog.as_mut() {
                 d.adding = Some(6);
             }

@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn scratch_names_count_up() {
-        let d = std::env::temp_dir().join(format!("brisk-scratch-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-scratch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(free_name(&d, "py"), d.join("scratch.py"));

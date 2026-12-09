@@ -63,7 +63,7 @@ pub struct Settings {
     pub line_comment_space: bool,
     /// Appearance: popups, dialogs and tool windows ease in (off: they appear at once).
     pub animations: bool,
-    /// System: look for a new Brisk release once a day.
+    /// System: look for a new Litebrisk IDE release once a day.
     pub check_updates: bool,
     /// JavaScript: lint and format with Biome also in projects without `biome.json`.
     pub biome_everywhere: bool,
@@ -201,7 +201,7 @@ pub fn load() -> Settings {
 }
 
 /// What this process last read or wrote: `save` writes only the keys that differ from it,
-/// so two Brisk windows (two processes) do not undo each other's changes.
+/// so two Litebrisk IDE windows (two processes) do not undo each other's changes.
 static LOADED: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
 
 fn load_file() -> Settings {
@@ -335,7 +335,7 @@ pub fn save(s: &Settings) -> std::io::Result<()> {
     save_at(&path(), s, &mut loaded)
 }
 
-/// Write `s` to the file `p`. Keys the file has and Brisk does not know stay, and only the
+/// Write `s` to the file `p`. Keys the file has and Litebrisk IDE does not know stay, and only the
 /// keys whose value differs from `loaded` (what this process last read or wrote) are
 /// written; then `loaded` becomes `s`.
 fn save_at(p: &Path, s: &Settings, loaded: &mut Option<serde_json::Value>) -> std::io::Result<()> {
@@ -433,7 +433,7 @@ pub fn is_light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
-/// The UI style setting (`theme::islands()` is what is in effect: BRISK_DESIGN overrides it).
+/// The UI style setting (`theme::islands()` is what is in effect: LITEBRISK_IDE_DESIGN overrides it).
 pub fn islands() -> bool {
     ISLANDS.load(Ordering::Relaxed)
 }
@@ -583,7 +583,7 @@ mod tests {
 
     /// `settings.json` in a new, empty folder.
     fn file(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("brisk-settings-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
@@ -646,7 +646,7 @@ mod tests {
         cleanup(&p);
     }
 
-    /// The key names and value forms of `settings.json`: a change here makes Brisk lose the
+    /// The key names and value forms of `settings.json`: a change here makes Litebrisk IDE lose the
     /// settings users already have.
     #[test]
     fn file_format() {
@@ -702,7 +702,7 @@ mod tests {
         std::fs::write(&p, r#"{"theme": "light", "future_option": {"x": [1, 2]}}"#).unwrap();
         let s = read(&p);
         let mut loaded = Some(to_json(&s));
-        // Another Brisk window saves a font size meanwhile.
+        // Another Litebrisk IDE window saves a font size meanwhile.
         let mut other = json_of(&p);
         other["font_size"] = json!(18.0);
         std::fs::write(&p, other.to_string()).unwrap();

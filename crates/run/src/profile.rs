@@ -62,7 +62,7 @@ pub fn sort(rows: &mut [Row], by: SortBy, desc: bool, root: &Path) {
 }
 
 pub fn stats_file(root: &Path) -> PathBuf {
-    root.join(".brisk").join("profile.pstats")
+    root.join(".litebrisk-ide").join("profile.pstats")
 }
 
 /// `python [opts] -m cProfile -o F <the rest>` (scripts, `-m module` and pytest).
@@ -155,11 +155,11 @@ mod tests {
     #[test]
     fn remote_rows_point_at_the_project() {
         let json = r#"{"total": 0.1, "rows": [
-            ["/home/u/brisk-projects/app/pkg/m.py", 3, "f", 1, 1, 0.1, 0.1],
+            ["/home/u/litebrisk-projects/app/pkg/m.py", 3, "f", 1, 1, 0.1, 0.1],
             ["/usr/lib/python3.12/json/__init__.py", 1, "<module>", 1, 1, 0.0, 0.0]
         ]}"#;
         let root = std::env::temp_dir().join("app");
-        let (rows, _) = parse_remote(json, &root, "/home/u/brisk-projects/app").unwrap();
+        let (rows, _) = parse_remote(json, &root, "/home/u/litebrisk-projects/app").unwrap();
         assert_eq!(rows[0].file, root.join("pkg").join("m.py").display().to_string());
         assert_eq!(rows[1].file, "/usr/lib/python3.12/json/__init__.py");
         assert_eq!(rows[0].name(&root), "f (pkg/m.py:3)");

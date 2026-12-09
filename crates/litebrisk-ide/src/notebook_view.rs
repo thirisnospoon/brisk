@@ -1,6 +1,6 @@
 //! A Jupyter notebook (`.ipynb`) in an editor tab, as PyCharm shows one: a column of code and
 //! Markdown cells, each code cell with its `[n]:` count and its outputs under it (text,
-//! errors, pictures, Markdown). Cells are Brisk editors that grow with their text.
+//! errors, pictures, Markdown). Cells are Litebrisk IDE editors that grow with their text.
 //!
 //! Cells run in a kernel of the project interpreter (`notebook::Kernel`), started with
 //! the first run. Shift+Enter runs a cell and moves to the next one, Ctrl+Enter runs it in
@@ -92,7 +92,7 @@ pub struct NotebookView {
     selected: usize,
     /// Cells added, removed or moved, or outputs changed, since the last save.
     changed: bool,
-    /// The file is not a notebook Brisk can read: shown instead of the cells, never saved.
+    /// The file is not a notebook Litebrisk IDE can read: shown instead of the cells, never saved.
     pub load_error: Option<String>,
     kernel: Option<Kernel>,
     pub kstate: KState,
@@ -702,7 +702,7 @@ fn out_of(o: &Value, dir: &Path) -> Out {
         Shown::Markdown(t) => Out::Markdown(Rc::new(Prepared::new(&t, dir))),
         Shown::Html(h) => Out::Html(h),
         Shown::Other(m) if m.is_empty() => Out::Note("(empty output)".into()),
-        Shown::Other(m) => Out::Note(format!("Output Brisk cannot show: {}", m.join(", ")).into()),
+        Shown::Other(m) => Out::Note(format!("Output Litebrisk IDE cannot show: {}", m.join(", ")).into()),
     }
 }
 
@@ -895,7 +895,7 @@ impl NotebookView {
                             .child(crate::icons::ui_icon("external-link", 12., Theme::accent()))
                             .child("Open in Browser")
                             .on_click(cx.listener(move |_, _, _, cx| {
-                                let file = std::env::temp_dir().join(format!("brisk-notebook-output-{uid}-{ix}.html"));
+                                let file = std::env::temp_dir().join(format!("litebrisk-notebook-output-{uid}-{ix}.html"));
                                 match std::fs::write(&file, html.as_bytes()) {
                                     Ok(()) => cx.open_with_system(&file),
                                     Err(e) => cx.emit(NbEvent::Status(format!("Cannot write {}: {e}", file.display()), true)),

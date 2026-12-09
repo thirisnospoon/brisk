@@ -141,14 +141,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Restart: save everything, start this brisk.exe on the project again, quit.
+    /// Restart: save everything, start this litebrisk-ide.exe on the project again, quit.
     fn transfer_restart(&mut self, cx: &mut Context<Self>) {
         if !self.save_all_for_quit(cx) {
             return;
         }
         match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(&self.root).spawn()) {
             Ok(_) => cx.quit(),
-            Err(e) => self.show_toast(format!("Cannot start Brisk again: {e}. Start it yourself."), true, cx),
+            Err(e) => self.show_toast(format!("Cannot start Litebrisk IDE again: {e}. Start it yourself."), true, cx),
         }
     }
 

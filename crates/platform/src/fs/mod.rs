@@ -140,7 +140,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = dir.join(format!(".{name}.{}-{n}.brisk-tmp", std::process::id()));
+    let tmp = dir.join(format!(".{name}.{}-{n}.litebrisk-tmp", std::process::id()));
     let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
         Ok(f) => f,
         // A folder where only the file itself is writable: write in place rather than not at all.
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn replace_atomic_round_trip() {
-        let dir = std::env::temp_dir().join(format!("brisk-platform-fs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-platform-fs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("a.txt");
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_and_refuses_read_only() {
-        let dir = std::env::temp_dir().join(format!("brisk-atomic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("a.py");
@@ -309,7 +309,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         const SHARE_READ: u32 = 1;
         const SHARE_WRITE: u32 = 2;
-        let dir = std::env::temp_dir().join(format!("brisk-atomic-held-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-atomic-held-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("a.txt");
@@ -322,9 +322,9 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(&f).unwrap();
         let e = write_atomic(&f, b"newer").unwrap_err();
         drop(held);
-        assert!(e.to_string().contains("brisk-tmp"), "{e}");
+        assert!(e.to_string().contains("litebrisk-tmp"), "{e}");
         assert_eq!(std::fs::read(&f).unwrap(), b"new");
-        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".brisk-tmp")).collect();
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".litebrisk-tmp")).collect();
         assert_eq!(kept.len(), 1);
         assert_eq!(std::fs::read(kept[0].path()).unwrap(), b"newer");
         let _ = std::fs::remove_dir_all(&dir);

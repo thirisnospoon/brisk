@@ -1,4 +1,4 @@
-//! Runs cells in a real kernel. Needs a Python with ipykernel: `BRISK_TEST_IPYKERNEL` (the
+//! Runs cells in a real kernel. Needs a Python with ipykernel: `LITEBRISK_IDE_TEST_IPYKERNEL` (the
 //! interpreter's path) or `python` on PATH when it has one; skipped otherwise.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ fn python() -> Option<PathBuf> {
         platform::process::no_window(&mut c);
         c.output().is_ok_and(|o| o.status.success())
     };
-    std::env::var_os("BRISK_TEST_IPYKERNEL").map(PathBuf::from).into_iter().chain([PathBuf::from("python")]).find(has)
+    std::env::var_os("LITEBRISK_IDE_TEST_IPYKERNEL").map(PathBuf::from).into_iter().chain([PathBuf::from("python")]).find(has)
 }
 
 /// Collects events until `done` holds for them, or panics after `secs`.
@@ -56,7 +56,7 @@ fn runs_cells_in_a_kernel() {
         platform::skip_test("ipykernel", "runs_cells_in_a_kernel");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("brisk-nb-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-nb-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut k = Kernel::start(&py, &dir, &HashMap::new()).unwrap();
     let ev = wait(&mut k, 120, |e| e.iter().any(|e| matches!(e, Event::Ready(_) | Event::Fail(_) | Event::Missing(_) | Event::Exited(_))));
@@ -131,7 +131,8 @@ fn says_when_ipykernel_is_missing() {
         platform::process::no_window(&mut c);
         c.output().is_ok_and(|o| o.status.success())
     };
-    let Some(py) = std::env::var_os("BRISK_TEST_PYTHON_NO_IPYKERNEL").map(PathBuf::from).into_iter().chain([PathBuf::from("python")]).find(lacks) else {
+    let Some(py) = std::env::var_os("LITEBRISK_IDE_TEST_PYTHON_NO_IPYKERNEL").map(PathBuf::from).into_iter().chain([PathBuf::from("python")]).find(lacks)
+    else {
         platform::skip_test("python without ipykernel", "says_when_ipykernel_is_missing");
         return;
     };

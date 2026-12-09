@@ -190,7 +190,7 @@ pub struct VarEdit {
     pub text: String,
 }
 
-/// Who speaks DAP for a session: debugpy with this interpreter, or Brisk's own adapter for a
+/// Who speaks DAP for a session: debugpy with this interpreter, or Litebrisk IDE's own adapter for a
 /// page in Chrome or Edge (dap::cdp).
 #[derive(Clone, Debug)]
 pub enum Adapter {
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn project_entries_survive_a_damaged_store() {
-        let dir = std::env::temp_dir().join(format!("brisk-bp-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-bp-store-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("breakpoints.json");
         store_project_entry(&path, "c:/a".into(), Some(json!([1])));

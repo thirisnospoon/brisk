@@ -2,7 +2,7 @@ use super::*;
 use crate::{TestStatus, TestTree};
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("brisk-jstest-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("litebrisk-jstest-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -142,9 +142,9 @@ fn vitest_command() {
     let mut cmd = Command { program: node, args, cwd, env: Default::default() };
     let events = attach(&mut cmd, Runner::Vitest).unwrap();
     assert_eq!(cmd.args[6], "--reporter=default");
-    assert!(cmd.args[7].starts_with("--reporter=") && cmd.args[7].ends_with("brisk-jstest/brisk_vitest.mjs"), "{}", cmd.args[7]);
+    assert!(cmd.args[7].starts_with("--reporter=") && cmd.args[7].ends_with("litebrisk-jstest/litebrisk_vitest.mjs"), "{}", cmd.args[7]);
     assert_eq!(cmd.args[8..], ["--bail", "1"]);
-    assert_eq!(cmd.env["BRISK_TEST_EVENTS"], events.display().to_string());
+    assert_eq!(cmd.env["LITEBRISK_IDE_TEST_EVENTS"], events.display().to_string());
     let _ = std::fs::remove_file(events);
 
     // Older Vitest has no --includeTaskLocation; a whole file next to a block drops -t.
@@ -213,12 +213,12 @@ fn drive(name: &str, ext: &str, script: &str) -> Option<TestTree> {
     let url = |f: &str| format!("file:///{}", reporters.join(f).display().to_string().replace('\\', "/").trim_start_matches('/'));
     let script = script
         .replace("ROOT", &root)
-        .replace("VITEST_URL", &url("brisk_vitest.mjs"))
-        .replace("JEST_PATH", &reporters.join("brisk_jest.cjs").display().to_string().replace('\\', "/"));
+        .replace("VITEST_URL", &url("litebrisk_vitest.mjs"))
+        .replace("JEST_PATH", &reporters.join("litebrisk_jest.cjs").display().to_string().replace('\\', "/"));
     let driver = d.join(format!("driver.{ext}"));
     std::fs::write(&driver, script).unwrap();
     let events = d.join("events.jsonl");
-    let out = std::process::Command::new(node).arg(&driver).env("BRISK_TEST_EVENTS", &events).output().unwrap();
+    let out = std::process::Command::new(node).arg(&driver).env("LITEBRISK_IDE_TEST_EVENTS", &events).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&events).unwrap();
     let _ = std::fs::remove_dir_all(&d);

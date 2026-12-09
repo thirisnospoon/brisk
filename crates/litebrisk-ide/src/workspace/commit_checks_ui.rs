@@ -2,7 +2,7 @@
 //! Amend): Reformat code, Optimize imports, Analyze code and Run tests, on the files being
 //! committed. They run one after another in the background; a problem stops the commit with
 //! a question (Review / Commit Anyway / Cancel). The options are kept per project in
-//! `.brisk/commit.json` and read the first time the Commit window needs them.
+//! `.litebrisk-ide/commit.json` and read the first time the Commit window needs them.
 
 use super::git_ui::{checkbox, CommitRequest};
 use super::problems_ui::ProblemsTab;

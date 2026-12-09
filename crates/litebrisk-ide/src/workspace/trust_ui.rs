@@ -83,7 +83,7 @@ impl Workspace {
                 .text_color(Theme::text())
                 .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Do you trust this project?"))
                 .child(div().child(
-                    "Brisk is in restricted mode: it does not run tools from the project's node_modules or virtual environment, \
+                    "Litebrisk IDE is in restricted mode: it does not run tools from the project's node_modules or virtual environment, \
                      its interpreter, run configurations, Python console, package manager or Git hooks. \
                      Trust the project only if you trust where its files came from.",
                 ))

@@ -1,8 +1,8 @@
-//! Brisk's persistent indexes. UI-free.
+//! Litebrisk IDE's persistent indexes. UI-free.
 //!
 //! - [`SymbolIndex`]: the project's classes, functions and module-level names for Search
 //!   Everywhere, Go to Class and Go to Symbol, together with the project's file list. It is
-//!   one file in Brisk's cache folder, read back with mmap when the project opens again, so
+//!   one file in Litebrisk IDE's cache folder, read back with mmap when the project opens again, so
 //!   Search Everywhere works before the project has been walked or parsed. Strings are
 //!   interned in one pool and the records are flat arrays of fixed size, so loading reads
 //!   nothing but a header and a checksum.
@@ -30,27 +30,21 @@ pub use trigram::{plan, Plan, TrigramIndex};
 
 use std::path::{Path, PathBuf};
 
-/// Where Brisk keeps its indexes: `BRISK_INDEX_DIR` if set; the portable `data` folder's
-/// `index`; else the per-user cache, `%LOCALAPPDATA%\Brisk\index` on Windows and
-/// `$XDG_CACHE_HOME/brisk/index` (`~/.cache/brisk/index`) elsewhere. Never the project.
+/// Where the indexes are kept: `LITEBRISK_IDE_INDEX_DIR` if set; the portable `data` folder's
+/// `index`; else the per-user cache, `%LOCALAPPDATA%\Litebrisk IDE\index` on Windows and
+/// `$XDG_CACHE_HOME/litebrisk-ide/index` (`~/.cache/litebrisk-ide/index`) elsewhere. Never
+/// the project.
 pub fn cache_dir() -> PathBuf {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(d) = var("BRISK_INDEX_DIR") {
+    if let Some(d) = var("LITEBRISK_IDE_INDEX_DIR") {
         return d;
     }
     if let Some(p) = platform::dirs::portable() {
         return p.join("index");
     }
-    if cfg!(windows) {
-        if let Some(d) = var("LOCALAPPDATA") {
-            return d.join("Brisk").join("index");
-        }
-    } else if let Some(d) = var("XDG_CACHE_HOME") {
-        return d.join("brisk").join("index");
-    }
-    match platform::dirs::home() {
-        Some(h) if !cfg!(windows) => h.join(".cache").join("brisk").join("index"),
-        _ => platform::dirs::config_dir().join("index"),
+    match platform::dirs::cache_dir() {
+        Some(d) => d.join("index"),
+        None => platform::dirs::config_dir().join("index"),
     }
 }
 

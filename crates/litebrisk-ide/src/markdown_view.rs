@@ -368,7 +368,7 @@ impl MarkdownView {
             Some((p, a)) => (p, Some(a.to_string())),
             None => (url, None),
         };
-        // Any other link is a file of the project, opened in Brisk; a network path or
+        // Any other link is a file of the project, opened in Litebrisk IDE; a network path or
         // another scheme is not followed (see `links::local_path`).
         let path = percent_decode(path);
         let Some(full) = local_file(&self.dir, &path) else {
@@ -466,7 +466,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A fence's language as Brisk's highlighting knows it.
+/// A fence's language as Litebrisk IDE's highlighting knows it.
 fn fence_lang(lang: &str) -> Option<FenceLang> {
     let l = lang.to_ascii_lowercase();
     let ext = match l.as_str() {
@@ -890,7 +890,7 @@ mod tests {
     /// (looking at one hands the host the user's NTLM hash) or a URL.
     #[test]
     fn only_local_images_are_looked_up() {
-        let dir = std::env::temp_dir().join(format!("brisk-md-img-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-md-img-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("docs")).unwrap();
         std::fs::write(dir.join("docs/logo.png"), b"png").unwrap();
         let md = "![a](docs/logo.png) ![b](docs/missing.png) ![c](\\\\\\\\host\\\\share\\\\c.png) ![d](//host/share/d.png) ![e](https://x/e.png)\n\n\

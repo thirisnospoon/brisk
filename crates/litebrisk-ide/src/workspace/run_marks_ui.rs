@@ -182,7 +182,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_RUNMARKS=1|hold on an empty folder: writes `app.py` (a `__main__` block)
+    /// LITEBRISK_IDE_SMOKE_RUNMARKS=1|hold on an empty folder: writes `app.py` (a `__main__` block)
     /// and `test_calc.py`, clicks the run icons with real mouse messages, runs a test class
     /// from the menu and checks the icons turn ✓ / ✗. The ▶ of `app.py` must run its saved
     /// configuration (its parameters reach the script), as PyCharm does.
@@ -237,7 +237,7 @@ impl Workspace {
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 eprintln!("smoke-runmarks: menu {:?}", menu(this));
-                if std::env::var("BRISK_SMOKE_RUNMARKS").as_deref() == Ok("menu") {
+                if std::env::var("LITEBRISK_IDE_SMOKE_RUNMARKS").as_deref() == Ok("menu") {
                     return;
                 }
                 this.smoke_press("down enter", window, cx);
@@ -324,7 +324,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, _, cx| {
                 let bps = this.active_editor().map(|e| e.read(cx).breakpoint_list().iter().map(|(l, _)| l + 1).collect::<Vec<_>>());
                 eprintln!("smoke-runmarks: click on line number 5 -> breakpoints {bps:?}, menu {:?}", this.menu_labels());
-                if std::env::var("BRISK_SMOKE_RUNMARKS").as_deref() != Ok("hold") {
+                if std::env::var("LITEBRISK_IDE_SMOKE_RUNMARKS").as_deref() != Ok("hold") {
                     cx.quit();
                 }
             });

@@ -1,11 +1,11 @@
-//! Data source storage: `.brisk/dataSources.json` in the project (shareable, no passwords).
+//! Data source storage: `.litebrisk-ide/dataSources.json` in the project (shareable, no passwords).
 //! On first open, data sources from PyCharm's `.idea/dataSources.xml` are imported.
 
 use crate::{DataSource, Driver};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const CONFIG_FILE: &str = ".brisk/dataSources.json";
+pub const CONFIG_FILE: &str = ".litebrisk-ide/dataSources.json";
 
 #[derive(Serialize, Deserialize, Default)]
 struct File {
@@ -13,7 +13,7 @@ struct File {
     data_sources: Vec<DataSource>,
 }
 
-/// Brisk's settings folder (kept here for the callers that reach it through `db`).
+/// Litebrisk IDE's settings folder (kept here for the callers that reach it through `db`).
 pub use platform::dirs::config_dir;
 
 /// Load data sources. Returns `(sources, imported_from_pycharm)`.

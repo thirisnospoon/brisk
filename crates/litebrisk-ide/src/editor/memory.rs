@@ -22,8 +22,8 @@ impl Default for Budget {
     fn default() -> Self {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok());
         Budget {
-            idle: Duration::from_secs(env("BRISK_UNLOAD_IDLE_SECS").unwrap_or(5 * 60)),
-            bytes: env("BRISK_SYNTAX_BUDGET_MB").map_or(48 << 20, |m| (m as usize) << 20),
+            idle: Duration::from_secs(env("LITEBRISK_IDE_UNLOAD_IDLE_SECS").unwrap_or(5 * 60)),
+            bytes: env("LITEBRISK_IDE_SYNTAX_BUDGET_MB").map_or(48 << 20, |m| (m as usize) << 20),
         }
     }
 }
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn budget_defaults() {
         let b = Budget::default();
-        if std::env::var_os("BRISK_UNLOAD_IDLE_SECS").is_none() {
+        if std::env::var_os("LITEBRISK_IDE_UNLOAD_IDLE_SECS").is_none() {
             assert_eq!(b.idle.as_secs(), 300);
         }
         assert!(b.bytes > 0);

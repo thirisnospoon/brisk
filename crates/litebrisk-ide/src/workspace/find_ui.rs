@@ -1334,7 +1334,7 @@ mod tests {
 
     #[test]
     fn replace_in_files_reports_partial_failures_and_keeps_old_text() {
-        let dir = std::env::temp_dir().join(format!("brisk-replace-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-replace-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b, gone) = (dir.join("a.py"), dir.join("b.py"), dir.join("gone.py"));
@@ -1357,7 +1357,7 @@ mod tests {
 
     #[test]
     fn cancelled_replace_leaves_the_rest_alone() {
-        let dir = std::env::temp_dir().join(format!("brisk-replace-cancel-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-replace-cancel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let targets: Vec<(PathBuf, String)> = (0..4)
@@ -1384,7 +1384,7 @@ mod tests {
 
     #[test]
     fn a_file_saved_between_read_and_write_is_left_alone() {
-        let dir = std::env::temp_dir().join(format!("brisk-replace-raced-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-replace-raced-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.py"), dir.join("b.py"));

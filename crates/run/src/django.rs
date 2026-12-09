@@ -86,7 +86,7 @@ mod tests {
         let src = "import os\n\ndef main():\n    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'mysite.settings')\n    from django.core.management import execute_from_command_line\n";
         assert_eq!(settings_in_manage(src).as_deref(), Some("mysite.settings"));
         assert_eq!(settings_in_manage("os.environ.setdefault(\"DJANGO_SETTINGS_MODULE\", \"a.b\")").as_deref(), Some("a.b"));
-        let root = std::env::temp_dir().join(format!("brisk-django-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-django-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("tools")).unwrap();
         std::fs::create_dir_all(root.join("backend/mysite")).unwrap();

@@ -1,4 +1,4 @@
-//! Run configurations: `.brisk/run.json` in the project. On first open, Python
+//! Run configurations: `.litebrisk-ide/run.json` in the project. On first open, Python
 //! configurations are imported from PyCharm (`.idea/runConfigurations/*.xml` and the
 //! RunManager component of `.idea/workspace.xml`).
 
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const CONFIG_FILE: &str = ".brisk/run.json";
+pub const CONFIG_FILE: &str = ".litebrisk-ide/run.json";
 /// PyCharm keeps the last five temporary ("Current File") configurations.
 pub const MAX_TEMPORARY: usize = 5;
 
@@ -380,7 +380,7 @@ pub fn compound_names(target: &str) -> Vec<String> {
     target.split(';').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
-/// Load `.brisk/run.json`, or import from `.idea` when it does not exist yet; the
+/// Load `.litebrisk-ide/run.json`, or import from `.idea` when it does not exist yet; the
 /// project files (`.run/*.run.xml`) are taken in either way.
 /// Returns the file and the number of imported configurations.
 pub fn load(root: &Path) -> (RunFile, usize) {
@@ -395,7 +395,7 @@ pub fn load(root: &Path) -> (RunFile, usize) {
             // every configuration, so the file is kept next to it first.
             Err(e) => {
                 let _ = std::fs::copy(&path, path.with_extension("json.bak"));
-                eprintln!("brisk: {} is not valid ({e}); kept as run.json.bak", path.display());
+                eprintln!("litebrisk: {} is not valid ({e}); kept as run.json.bak", path.display());
             }
         }
     }
@@ -405,7 +405,7 @@ pub fn load(root: &Path) -> (RunFile, usize) {
     (f, n)
 }
 
-/// `.brisk/run.json` and the project files (`.run/*.xml`): the newest change and the total
+/// `.litebrisk-ide/run.json` and the project files (`.run/*.xml`): the newest change and the total
 /// size, to tell whether they changed on disk since the last `load` or `save`.
 pub fn run_file_stamp(root: &Path) -> Option<(std::time::SystemTime, u64)> {
     let m = std::fs::metadata(root.join(CONFIG_FILE)).ok()?;
@@ -419,7 +419,7 @@ pub fn run_file_stamp(root: &Path) -> Option<(std::time::SystemTime, u64)> {
     Some(stamp)
 }
 
-/// Write `.brisk/run.json` and the project files of the shared configurations.
+/// Write `.litebrisk-ide/run.json` and the project files of the shared configurations.
 pub fn save(root: &Path, f: &RunFile) -> std::io::Result<()> {
     let path = root.join(CONFIG_FILE);
     if let Some(d) = path.parent() {
@@ -595,7 +595,7 @@ fn parse_node(root: &Path, node: roxmltree::Node, template: bool) -> Option<RunC
 }
 
 /// PyCharm's FastAPI (`file`), Flask Server (`target` path or module + `application`) and
-/// Django Server / Django tests configurations as Brisk's `module:app` / `manage.py` ones.
+/// Django Server / Django tests configurations as Litebrisk IDE's `module:app` / `manage.py` ones.
 fn server_configuration(root: &Path, mut c: RunConfig, web: std::collections::HashMap<&str, String>) -> Option<RunConfig> {
     let opt = |k: &str| web.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
     let on = |k: &str| web.get(k).is_some_and(|v| v == "true");

@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_PYCON=1 on an empty folder: "Run with Python Console" leaves a `>>>` prompt
+//! LITEBRISK_IDE_SMOKE_PYCON=1 on an empty folder: "Run with Python Console" leaves a `>>>` prompt
 //! with the script's variables after it ends; "Emulate terminal in output console" gives the
 //! process a terminal (`isatty()` is true, `\r` rewrites the line).
 

@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_FLOOD=1 (or `=pty` for "Emulate terminal") on an empty folder: a script prints
+//! LITEBRISK_IDE_SMOKE_FLOOD=1 (or `=pty` for "Emulate terminal") on an empty folder: a script prints
 //! as fast as it can for 4 s while the smoke types into an editor. Reports how many lines the
 //! script wrote, how far behind the console was when it ended, and the UI thread's stalls:
 //! the gaps of a 5 ms ticker on the UI thread (max, p99, count over 50 ms) and the time each
@@ -31,8 +31,8 @@ fn stats(mut v: Vec<f64>) -> String {
 impl Workspace {
     pub(in crate::workspace) fn flood_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
-        let pty = std::env::var("BRISK_SMOKE_FLOOD").as_deref() == Ok("pty");
-        let find = std::env::var("BRISK_SMOKE_FLOOD").as_deref() == Ok("find");
+        let pty = std::env::var("LITEBRISK_IDE_SMOKE_FLOOD").as_deref() == Ok("pty");
+        let find = std::env::var("LITEBRISK_IDE_SMOKE_FLOOD").as_deref() == Ok("find");
         let _ = std::fs::write(root.join("flood.py"), FLOOD);
         let _ = std::fs::write(root.join("notes.py"), "# typing here during the flood\n");
         let root2 = root.clone();

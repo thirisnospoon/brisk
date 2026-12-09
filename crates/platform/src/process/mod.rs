@@ -1,11 +1,11 @@
-//! Child processes. Every long-lived child Brisk starts (ty, ruff, debugpy, runs, terminals,
-//! consoles, git) is adopted into a group that dies with Brisk, and none of them opens a
+//! Child processes. Every long-lived child Litebrisk IDE starts (ty, ruff, debugpy, runs, terminals,
+//! consoles, git) is adopted into a group that dies with Litebrisk IDE, and none of them opens a
 //! console window.
 //!
-//! On Windows the group is one Job Object created with `KILL_ON_JOB_CLOSE`. Only Brisk holds
-//! the job handle, so when Brisk exits for any reason (quit, crash, `taskkill`, project
-//! switch) Windows kills the whole job, grandchildren included. Brisk itself is not in the
-//! job, so a browser or a new Brisk window it opens is unaffected.
+//! On Windows the group is one Job Object created with `KILL_ON_JOB_CLOSE`. Only Litebrisk IDE holds
+//! the job handle, so when Litebrisk IDE exits for any reason (quit, crash, `taskkill`, project
+//! switch) Windows kills the whole job, grandchildren included. Litebrisk IDE itself is not in the
+//! job, so a browser or a new Litebrisk IDE window it opens is unaffected.
 //!
 //! Elsewhere `adopt` is a no-op: Unix children already get their own process group and are
 //! signalled on stop.
@@ -68,7 +68,7 @@ pub fn memory() -> Option<(u64, u64)> {
     sys::memory()
 }
 
-/// What this process holds besides memory, for leak checks (`BRISK_SMOKE_SOAK`).
+/// What this process holds besides memory, for leak checks (`LITEBRISK_IDE_SMOKE_SOAK`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resources {
     /// Kernel handles (Windows) or open file descriptors (Linux).

@@ -1,9 +1,9 @@
-//! BRISK_SMOKE_SETTINGSZIP=1 with `APPDATA` in an empty temporary folder: Export Settings
+//! LITEBRISK_IDE_SMOKE_SETTINGSZIP=1 with `APPDATA` in an empty temporary folder: Export Settings
 //! (the parts offered, the zip written), then the settings changed and the keymap deleted,
 //! then Import Settings of that zip (the parts listed, applied, the restart note). Exits with 1
 //! on a failure. `=export` / `=import` stay open with that dialog (for ui-shot).
 //!
-//! BRISK_SMOKE_ZEN=1: Distraction Free Mode and Zen Mode entered and left through their
+//! LITEBRISK_IDE_SMOKE_ZEN=1: Distraction Free Mode and Zen Mode entered and left through their
 //! actions, with the Project and Run windows open before; prints what is hidden and where the
 //! editor's text starts. Exits with 1 on a failure. `=df` / `=zen` stay open in that mode.
 
@@ -13,9 +13,9 @@ use std::time::Duration;
 
 impl Workspace {
     pub(in crate::workspace) fn settings_zip_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let which = std::env::var("BRISK_SMOKE_SETTINGSZIP").unwrap_or_default();
+        let which = std::env::var("LITEBRISK_IDE_SMOKE_SETTINGSZIP").unwrap_or_default();
         let cfg = db::config_dir();
-        let zip = std::env::temp_dir().join(format!("brisk-settings-smoke-{}.zip", std::process::id()));
+        let zip = std::env::temp_dir().join(format!("litebrisk-settings-smoke-{}.zip", std::process::id()));
         let mut failed = false;
         let mut check = |ok: bool, what: String| {
             eprintln!("smoke-settingszip: {} {what}", if ok { "ok" } else { "FAIL" });
@@ -30,7 +30,7 @@ impl Workspace {
         let _ = std::fs::write(cfg.join("keymap.json"), "{\n  \"bindings\": []\n}\n");
         let _ = std::fs::create_dir_all(cfg.join("fileTemplates"));
         let _ = std::fs::write(cfg.join("fileTemplates").join("Python Script.py"), "# ${NAME}\n");
-        let _ = std::fs::write(cfg.join("dictionary.txt"), "brisk\n");
+        let _ = std::fs::write(cfg.join("dictionary.txt"), "litebrisk\n");
         self.dispatch(keymap::Action::ExportSettings, window, cx);
         let offered: Vec<&str> = self.transfer.as_ref().map(|t| t.part_ids()).unwrap_or_default();
         check(offered == ["settings", "keymap", "file-templates", "dictionary"], format!("export offers {offered:?}"));
@@ -71,7 +71,7 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn zen_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let which = std::env::var("BRISK_SMOKE_ZEN").unwrap_or_default();
+        let which = std::env::var("LITEBRISK_IDE_SMOKE_ZEN").unwrap_or_default();
         let file = self.root.join("zen.py");
         if !file.exists() {
             let body: String = (0..60).map(|i| format!("def f{i}(x):\n    return x + {i}\n\n\n")).collect();

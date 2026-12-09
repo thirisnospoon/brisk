@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_STRIPE=1 on an empty folder (writes `stripe.py`; needs ruff): the error stripe's
+//! LITEBRISK_IDE_SMOKE_STRIPE=1 on an empty folder (writes `stripe.py`; needs ruff): the error stripe's
 //! marks (an error, a warning, unused code, TODO comments, search hits), the tooltip over a
 //! mark, a click on a mark going to its line, and that idle frames do not rebuild the marks.
 //! `=hold` stays with the tooltip of the error mark shown.
@@ -23,7 +23,7 @@ impl Workspace {
         let text = sample();
         let _ = std::fs::write(&file, &text);
         self.open_file(&file, window, cx);
-        let hold = std::env::var("BRISK_SMOKE_STRIPE").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_STRIPE").as_deref() == Ok("hold");
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             for _ in 0..200 {

@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_TESTRUNNERS=1 on an empty folder: ▶ on one parameter set of a parametrized
+//! LITEBRISK_IDE_SMOKE_TESTRUNNERS=1 on an empty folder: ▶ on one parameter set of a parametrized
 //! test (in the tree and in the gutter icon's menu), the Default test runner (unittest for
 //! Ctrl+Shift+F10, chosen in the templates view of Edit Configurations) and a doctest run.
 

@@ -699,7 +699,7 @@ mod tests {
     }
 
     fn project(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-tri-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-tri-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("pkg/sub")).unwrap();
         let w = |p: &str, b: &[u8]| std::fs::write(d.join(p), b).unwrap();

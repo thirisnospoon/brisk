@@ -933,8 +933,8 @@ impl DebugModel {
 fn start_remote(root: &Path, r: &SshInterpreter) -> Result<(Arc<Client>, futures::channel::mpsc::UnboundedReceiver<Event>), String> {
     use run::ssh;
     ssh::sync(&r.host, root, &r.remote_root).map_err(|e| format!("Cannot upload the project: {e}"))?;
-    let lib = dap::bundled_debugpy().ok_or("debugpy is not bundled with this build of Brisk")?;
-    // `debugpy-1.8.22.dist-info` names the version; a new Brisk with a newer one uploads again.
+    let lib = dap::bundled_debugpy().ok_or("debugpy is not bundled with this build of Litebrisk IDE")?;
+    // `debugpy-1.8.22.dist-info` names the version; a new Litebrisk IDE with a newer one uploads again.
     let version = std::fs::read_dir(&lib)
         .ok()
         .and_then(|rd| rd.flatten().find_map(|e| e.file_name().to_string_lossy().strip_suffix(".dist-info").map(String::from)))

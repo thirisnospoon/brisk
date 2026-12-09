@@ -1,4 +1,4 @@
-//! Cell outputs as Brisk shows them: the richest form it can draw of each nbformat output,
+//! Cell outputs as Litebrisk IDE shows them: the richest form it can draw of each nbformat output,
 //! with terminal escapes and carriage returns (progress bars) resolved.
 
 use base64::Engine;
@@ -22,9 +22,9 @@ pub enum Shown {
     Jpeg(Vec<u8>),
     Svg(Vec<u8>),
     Markdown(String),
-    /// HTML with no plain-text form (Brisk does not draw HTML).
+    /// HTML with no plain-text form (Litebrisk IDE does not draw HTML).
     Html(String),
-    /// Nothing Brisk can show; the mime types it had.
+    /// Nothing Litebrisk IDE can show; the mime types it had.
     Other(Vec<String>),
 }
 

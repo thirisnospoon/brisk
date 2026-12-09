@@ -2,7 +2,7 @@ use super::*;
 use std::path::PathBuf;
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("brisk-web-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-web-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for (rel, text) in files {
         let p = root.join(rel);

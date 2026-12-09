@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_SQUIGGLE=1 on an empty folder (writes `squiggle.py`; needs ruff): ruff warns about
+//! LITEBRISK_IDE_SMOKE_SQUIGGLE=1 on an empty folder (writes `squiggle.py`; needs ruff): ruff warns about
 //! a tuple written on several lines (RUF023); the smoke adds a deprecated call the way ty reports
 //! it and prints where each wave goes (only over code, never the indentation). `=hold`
 //! stays open for screenshots (with the Light theme when the settings say so).
@@ -15,7 +15,7 @@ impl Workspace {
         let file = self.root.join("squiggle.py");
         let _ = std::fs::write(&file, SAMPLE);
         self.open_file(&file, window, cx);
-        let hold = std::env::var("BRISK_SMOKE_SQUIGGLE").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_SQUIGGLE").as_deref() == Ok("hold");
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             for _ in 0..200 {

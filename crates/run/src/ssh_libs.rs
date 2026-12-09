@@ -20,12 +20,12 @@ pub struct Mirror {
     pub bytes: u64,
 }
 
-/// Where the copies live: `%LOCALAPPDATA%\Brisk\remote-libs` (not roamed), else the temp
-/// folder.
+/// Where the copies live: `%LOCALAPPDATA%\Litebrisk IDE\remote-libs` (not roamed), else the
+/// temp folder.
 fn cache_root() -> PathBuf {
-    match std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        Some(d) => PathBuf::from(d).join("Brisk").join("remote-libs"),
-        None => std::env::temp_dir().join("brisk-remote-libs"),
+    match platform::dirs::cache_dir() {
+        Some(d) => d.join("remote-libs"),
+        None => std::env::temp_dir().join("litebrisk-ide-remote-libs"),
     }
 }
 
@@ -148,7 +148,7 @@ mod tests {
         crate::ssh::tar_entry(&mut t, &long, b"def f() -> int: ...\n", 0).unwrap();
         crate::ssh::tar_entry(&mut t, "../evil.py", b"no", 0).unwrap();
         t.extend(std::iter::repeat_n(0u8, 1024));
-        let dest = std::env::temp_dir().join(format!("brisk-unpack-{}", std::process::id()));
+        let dest = std::env::temp_dir().join(format!("litebrisk-unpack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dest);
         unpack(&t, &dest).unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("pkg").join("__init__.py")).unwrap(), "x = 1\n");
@@ -157,11 +157,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dest);
     }
 
-    /// `BRISK_SSH_TEST_HOST=dev-server cargo test -p run ssh_libs -- --ignored`
+    /// `LITEBRISK_IDE_SSH_TEST_HOST=dev-server cargo test -p run ssh_libs -- --ignored`
     #[test]
     #[ignore]
     fn mirrors_a_hosts_packages() {
-        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let Ok(host) = std::env::var("LITEBRISK_IDE_SSH_TEST_HOST") else { return };
         let info = crate::ssh::probe(&host).unwrap();
         let (python, _) = info.pythons.first().cloned().unwrap();
         let remote = SshInterpreter { host, python, ..Default::default() };

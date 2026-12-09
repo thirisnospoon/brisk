@@ -1,12 +1,12 @@
-//! `BRISK_SMOKE_SOAK=1` (on a scratch copy of a project: writes `soak/`, makes the folder a
+//! `LITEBRISK_IDE_SMOKE_SOAK=1` (on a scratch copy of a project: writes `soak/`, makes the folder a
 //! Git repository if it is not one): a long session in a loop, to find leaks. Each cycle opens
 //! 20 files, edits and undoes each, closes them, runs a short script, opens a Terminal tab and
 //! closes it, runs Find in Files, opens and closes Search Everywhere and reloads Git. After
 //! each cycle it prints private bytes, working set, handles, threads, GDI and USER objects,
 //! child processes and live editors; at the end, the growth per cycle after the first few
 //! (warm-up) cycles and the child processes still alive. `=<minutes>` sets the length (default 10).
-//! `BRISK_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only those steps, to tell
-//! which one grows. `BRISK_SMOKE_SOAK_SITES=1` samples allocations from halfway on and lists,
+//! `LITEBRISK_IDE_SMOKE_SOAK_STEPS=files,run,terminal,find,search,git` runs only those steps, to tell
+//! which one grows. `LITEBRISK_IDE_SMOKE_SOAK_SITES=1` samples allocations from halfway on and lists,
 //! at the end, where the ones still alive were made (slow; build with debug info for names).
 //! Exits with 0: the numbers are the result.
 
@@ -96,7 +96,7 @@ fn write_files(root: &Path) -> (Vec<PathBuf>, PathBuf) {
 
 impl Workspace {
     pub(in crate::workspace) fn soak_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let minutes = std::env::var("BRISK_SMOKE_SOAK").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m > 1).unwrap_or(10);
+        let minutes = std::env::var("LITEBRISK_IDE_SMOKE_SOAK").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m > 1).unwrap_or(10);
         let root = self.root.clone();
         let (files, run) = write_files(&root);
         if !root.join(".git").exists() {
@@ -107,7 +107,7 @@ impl Workspace {
                 self.set_git(Some(crate::workspace::git_ui::Git::new(repo, cx)), cx);
             }
         }
-        let steps = std::env::var("BRISK_SMOKE_SOAK_STEPS").unwrap_or_default();
+        let steps = std::env::var("LITEBRISK_IDE_SMOKE_SOAK_STEPS").unwrap_or_default();
         let on = move |step: &str| steps.is_empty() || steps.split(',').any(|s| s.trim() == step);
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -118,7 +118,7 @@ impl Workspace {
             eprintln!("smoke-soak: {minutes} min; start: private {:.1} MB, handles {}, threads {}, children {:?}", mb(s0.private), s0.handles, s0.threads, children());
             let mut samples: Vec<Sample> = Vec::new();
             let mut cycle = 0;
-            let sites = std::env::var_os("BRISK_SMOKE_SOAK_SITES").is_some();
+            let sites = std::env::var_os("LITEBRISK_IDE_SMOKE_SOAK_SITES").is_some();
             let mut sampling = false;
             while t0.elapsed() < end {
                 cycle += 1;

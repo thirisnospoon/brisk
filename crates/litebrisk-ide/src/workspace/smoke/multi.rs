@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_MULTI=1|dialog on an empty folder: "When started" (Show in Services, Focus Run
+//! LITEBRISK_IDE_SMOKE_MULTI=1|dialog on an empty folder: "When started" (Show in Services, Focus Run
 //! window, Don't show) and "Allow multiple instances" — without it a second run of a running
 //! configuration asks Stop and Rerun / Cancel; with it both run.
 
@@ -17,7 +17,7 @@ impl Workspace {
             allow_multiple: multiple,
             ..Default::default()
         };
-        if std::env::var("BRISK_SMOKE_MULTI").as_deref() == Ok("dialog") {
+        if std::env::var("LITEBRISK_IDE_SMOKE_MULTI").as_deref() == Ok("dialog") {
             let file = run::RunFile { configurations: vec![cfg("srv", OnStart::Services, true)], ..Default::default() };
             let _ = run::save(&root, &file);
             self.open_run_dialog(cx);

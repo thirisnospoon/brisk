@@ -1,1 +1,1 @@
-Demo project for Brisk.
+Demo project for Litebrisk IDE.

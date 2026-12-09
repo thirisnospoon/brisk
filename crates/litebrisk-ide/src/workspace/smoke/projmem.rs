@@ -1,9 +1,9 @@
-//! `BRISK_SMOKE_PROJMEM=<file>;<file>[;...]` (on a real, medium-sized project, with
-//! `BRISK_TSC` for TypeScript files): the memory of a project being worked on, language
+//! `LITEBRISK_IDE_SMOKE_PROJMEM=<file>;<file>[;...]` (on a real, medium-sized project, with
+//! `LITEBRISK_IDE_TSC` for TypeScript files): the memory of a project being worked on, language
 //! servers included. Opens the files (their servers start: ty for Python, TypeScript for
 //! JS / TS), waits until every started server is ready and has checked its file, then
-//! samples the working set of Brisk and of every process it started for 30 seconds and
-//! prints the peak, per server too. `BRISK_SMOKE_PROJMEM_MB=<MB>` sets the budget for the
+//! samples the working set of Litebrisk IDE and of every process it started for 30 seconds and
+//! prints the peak, per server too. `LITEBRISK_IDE_SMOKE_PROJMEM_MB=<MB>` sets the budget for the
 //! total (default 400, `docs/goals.md`); exits with code 1 above it.
 
 use crate::workspace::lsp_ui::TyState;
@@ -28,11 +28,11 @@ fn total() -> (u64, u64) {
 
 impl Workspace {
     pub(in crate::workspace) fn projmem_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let arg = std::env::var("BRISK_SMOKE_PROJMEM").unwrap_or_default();
-        let budget = std::env::var("BRISK_SMOKE_PROJMEM_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(DEFAULT_BUDGET_MB);
+        let arg = std::env::var("LITEBRISK_IDE_SMOKE_PROJMEM").unwrap_or_default();
+        let budget = std::env::var("LITEBRISK_IDE_SMOKE_PROJMEM_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(DEFAULT_BUDGET_MB);
         let files: Vec<PathBuf> = arg.split(';').filter(|s| !s.trim().is_empty()).map(|s| self.root.join(s.trim())).collect();
         let (own, kids) = total();
-        eprintln!("smoke-projmem: start, brisk {} MB, children {} MB", mb(own), mb(kids));
+        eprintln!("smoke-projmem: start, litebrisk {} MB, children {} MB", mb(own), mb(kids));
         for f in &files {
             self.open_file(f, window, cx);
         }
@@ -67,7 +67,7 @@ impl Workspace {
             let sum = peak.0 + peak.1;
             let ok = mb(sum) <= budget;
             eprintln!(
-                "smoke-projmem: peak {} MB (brisk {} MB, children {} MB), budget {budget} MB, total {:.1?} -> {}",
+                "smoke-projmem: peak {} MB (litebrisk {} MB, children {} MB), budget {budget} MB, total {:.1?} -> {}",
                 mb(sum),
                 mb(peak.0),
                 mb(peak.1),

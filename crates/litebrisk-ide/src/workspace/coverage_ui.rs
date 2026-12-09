@@ -311,7 +311,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_COVERAGE=1|hold on an empty folder: writes `calc.py` and `test_calc.py`,
+    /// LITEBRISK_IDE_SMOKE_COVERAGE=1|hold on an empty folder: writes `calc.py` and `test_calc.py`,
     /// runs the script and then pytest with coverage, prints the report and the gutter marks;
     /// checks that an edit hides the marks and ✕ clears them.
     #[cfg(feature = "smoke")]
@@ -337,7 +337,7 @@ impl Workspace {
             }
             // =offer: in a project whose venv has no coverage.py, the install offer appears
             // (and stays for a screenshot).
-            if std::env::var("BRISK_SMOKE_COVERAGE").as_deref() == Ok("offer") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_COVERAGE").as_deref() == Ok("offer") {
                 let _ = this.update_in(cx, |this, window, cx| this.dispatch(Action::RunWithCoverage, window, cx));
                 for _ in 0..100 {
                     pause(100).await;
@@ -398,7 +398,7 @@ impl Workspace {
                     eprintln!("smoke-coverage: {step}: calc.py marks {:?}", marks(this, cx));
                 });
             }
-            let hold = std::env::var("BRISK_SMOKE_COVERAGE").as_deref() == Ok("hold");
+            let hold = std::env::var("LITEBRISK_IDE_SMOKE_COVERAGE").as_deref() == Ok("hold");
             let _ = this.update_in(cx, |this, window, cx| {
                 if hold {
                     return;

@@ -292,7 +292,7 @@ mod tests {
     /// Needs `python` on PATH; skipped otherwise.
     #[test]
     fn repl_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("brisk-console-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-console-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         // A project file shadowing a standard module must not break the console.
         std::fs::write(dir.join("types.py"), "raise SystemExit('shadowed')\n").unwrap();
@@ -341,17 +341,17 @@ mod tests {
         wait(&mut c, |e| matches!(e, Event::Exited(_)));
     }
 
-    /// Against a real host: `BRISK_SSH_TEST_HOST=dev-server cargo test -p run console -- --ignored`.
+    /// Against a real host: `LITEBRISK_IDE_SSH_TEST_HOST=dev-server cargo test -p run console -- --ignored`.
     /// The console runs in the uploaded project there, imports its modules, is interrupted, and
     /// the host's packages are listed without pip.
     #[test]
     #[ignore]
     fn console_and_packages_on_a_host() {
         use crate::ssh;
-        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let Ok(host) = std::env::var("LITEBRISK_IDE_SSH_TEST_HOST") else { return };
         let info = ssh::probe(&host).unwrap();
         let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
-        let root = std::env::temp_dir().join(format!("brisk-console-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-console-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(

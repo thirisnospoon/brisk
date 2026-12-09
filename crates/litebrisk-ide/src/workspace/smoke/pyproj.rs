@@ -43,7 +43,7 @@ fn setup(root: &Path, manager: Manager) -> Result<(), String> {
 }
 
 impl Workspace {
-    /// BRISK_SMOKE_PYPROJ=uv|poetry on an empty folder, with uv or Poetry on PATH. Offline:
+    /// LITEBRISK_IDE_SMOKE_PYPROJ=uv|poetry on an empty folder, with uv or Poetry on PATH. Offline:
     /// local wheels only. uv: `uv sync` from Add Interpreter, then Packages adds and removes a
     /// dependency through pyproject.toml, an unrelated edit of pyproject.toml offers nothing,
     /// a new dependency offers `uv sync`, which the offer's button runs. Poetry: `poetry

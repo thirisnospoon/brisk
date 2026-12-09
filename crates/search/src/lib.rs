@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn parallel_search_on_disk() {
-        let d = std::env::temp_dir().join(format!("brisk-search-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-search-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let mut files = Vec::new();

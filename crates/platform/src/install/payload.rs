@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let d = std::env::temp_dir().join(format!("brisk-payload-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-payload-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (exe, zip) = (d.join("s.exe"), d.join("p.zip"));
         std::fs::write(&exe, b"MZ program").unwrap();
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn found_before_a_signature() {
         // A minimal PE32+ header whose security directory points past the payload.
-        let d = std::env::temp_dir().join(format!("brisk-payload-sig-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-payload-sig-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (exe, zip) = (d.join("s.exe"), d.join("p.zip"));
         let mut head = vec![0u8; 0x200];

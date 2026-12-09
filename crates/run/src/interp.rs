@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn probes_run_together_and_keep_their_order() {
-        let d = std::env::temp_dir().join(format!("brisk-probe-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-probe-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let names = ["a.exe", "b.exe", "c.exe", "d.exe"];
         for n in names {
@@ -285,7 +285,7 @@ mod tests {
             platform::skip_test("python", "probe_in_non_ascii_path");
             return;
         };
-        let d = std::env::temp_dir().join(format!("brisk-probe-utf8-{}", std::process::id())).join("venv тест ü");
+        let d = std::env::temp_dir().join(format!("litebrisk-probe-utf8-{}", std::process::id())).join("venv тест ü");
         let _ = std::fs::remove_dir_all(&d);
         let made = Command::new(&base.path).args(["-m", "venv", "--without-pip"]).arg(&d).stdout(Stdio::null()).stderr(Stdio::null()).status();
         if !made.is_ok_and(|s| s.success()) {

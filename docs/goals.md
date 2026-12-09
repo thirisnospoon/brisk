@@ -1,6 +1,6 @@
 # Goals and design
 
-Brisk is a lightweight IDE with PyCharm's behaviour. Someone coming from PyCharm should be able to open a project and work with the same habits (tool windows, shortcuts, behaviour), but the IDE should start in under a second and not use gigabytes of memory.
+Litebrisk IDE is a lightweight IDE with PyCharm's behaviour. Someone coming from PyCharm should be able to open a project and work with the same habits (tool windows, shortcuts, behaviour), but the IDE should start in under a second and not use gigabytes of memory.
 
 The focus is Python first, followed by modern frontend work (TS / JS, React / Vue, CSS, Tailwind). Frontend support beyond syntax highlighting is planned.
 
@@ -24,7 +24,7 @@ The focus is Python first, followed by modern frontend work (TS / JS, React / Vu
 3. Processes are the main source of bloat. Each external server should start lazily, one per project, and stop when idle. ty, TypeScript and Biome start with the first file that needs them and stop after a quiet period (30, 15 and 10 minutes) or above a memory cap, then start again on the next need (`lsp::manager`). Prettier runs once per format and keeps nothing running.
 4. Virtualize everything. Trees, lists, tables and the log draw only what is visible.
 5. A core without UI. Logic lives in crates that do not depend on the GUI and are tested on their own. The UI layer is thin.
-6. Compatible with PyCharm in behaviour, not in appearance. Icons and graphics are Brisk's own, since JetBrains' are copyrighted. Window layout, shortcuts and logic are the same. Brisk reads `.idea/` for run configurations, data sources and the test runner.
+6. Compatible with PyCharm in behaviour, not in appearance. Icons and graphics are Litebrisk IDE's own, since JetBrains' are copyrighted. Window layout, shortcuts and logic are the same. Litebrisk IDE reads `.idea/` for run configurations, data sources and the test runner.
 
 ## Crates
 
@@ -35,7 +35,7 @@ Planned:
 - `index`: a persistent symbol index (mmap on disk) and a trigram index for Find in Files in large monorepos.
 - Browser debugging through CDP in `dap`.
 - `docker`: the Docker Engine API (named pipe or Unix socket) and compose.
-- `brisk-remote`: a small agent for WSL, SSH and Docker.
+- `litebrisk-remote`: a small agent for WSL, SSH and Docker.
 
 ## External engines
 
@@ -46,22 +46,22 @@ Planned:
 | Python debugging | `debugpy` | Python | in use |
 | TypeScript | `tsgo` | Go | in use |
 | JS / TS / CSS / JSON lint and format | `biome` (`oxc` later) | Rust | biome in use |
-| CSS / HTML / Tailwind | Brisk's own, on tree-sitter and the index | Rust | planned |
+| CSS / HTML / Tailwind | Litebrisk IDE's own, on tree-sitter and the index | Rust | planned |
 | ESLint, Prettier, Volar | only when the project needs them, started lazily | Node | Prettier in use, the rest planned |
 
-## Components Brisk writes itself
+## Components Litebrisk IDE writes itself
 
 These exist to keep the IDE light.
 
 | Component | Purpose | Status |
 |---|---|---|
-| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | Done for the project: a memory-mapped index of classes, functions and module-level names in Brisk's cache folder, read back on open and updated for changed files only. Site-packages: classes, functions and methods, one index per environment keyed by what is installed. |
+| Symbol index | Instant Search Everywhere, Go to Symbol and auto-import. For site-packages, signatures only. String interning, flat arrays, mmap, a cache keyed by `package==version`. | Done for the project: a memory-mapped index of classes, functions and module-level names in Litebrisk IDE's cache folder, read back on open and updated for changed files only. Site-packages: classes, functions and methods, one index per environment keyed by what is installed. |
 | Language server manager | Lazy start, idle shutdown, memory limits | Done in `lsp::manager` for ty, TypeScript and Biome; other servers (Volar, ESLint) plug into the same API. |
 | Trigram index | Instant Find in Files in a monorepo | Done: Find in Files reads only the files the index allows, and falls back to the parallel scan for queries it cannot narrow. |
 | Python environment detection | Read `pyvenv.cfg`, `uv.lock`, `poetry.lock` and conda without starting Python; cache `sys.path` | `pyvenv.cfg` and conda are read directly. The rest is planned. |
 | Test discovery from the index | Run marks next to `test_*` at once, without `pytest --collect-only` | Done: run marks are computed from the file itself, without running pytest. |
 | Local History | Deduplication and compression | Revisions are stored gzip-compressed. Deduplication is planned. |
-| Git log graph | Own layout, reading `commit-graph` | Done: the lane layout is Brisk's own (`git`). Brisk reads `commit-graph` (a single file or a chain) and writes it in the background when a large repository has none or it lacks the branch tips. git then walks the history from it. |
+| Git log graph | Own layout, reading `commit-graph` | Done: the lane layout is Litebrisk IDE's own (`git`). Litebrisk IDE reads `commit-graph` (a single file or a chain) and writes it in the background when a large repository has none or it lacks the branch tips. git then walks the history from it. |
 | CSS / HTML / Tailwind | Instead of Node servers | Planned |
 | Memory discipline | Unload buffers and tree-sitter trees of inactive files, a budget per subsystem | Editors not drawn for 5 minutes drop their tree-sitter trees and the copies around them, and the least recently drawn ones do so above 48 MB in all; the text and undo history stay. Language servers have their own caps (see above). |
 | Remote agent | A small binary instead of the whole IDE on the remote side | Planned |
@@ -123,17 +123,17 @@ Everything that could grow without bound is capped:
 
 ## Child processes
 
-On Windows, every long-lived child process (ty, ruff, debugpy, runs, terminal shells, Python Console, git blame) is placed in one Job Object created with `KILL_ON_JOB_CLOSE`. If Brisk crashes or is killed from Task Manager, Windows ends them together with their own children. A browser or a new Brisk window opened from Brisk is not part of the job.
+On Windows, every long-lived child process (ty, ruff, debugpy, runs, terminal shells, Python Console, git blame) is placed in one Job Object created with `KILL_ON_JOB_CLOSE`. If Litebrisk IDE crashes or is killed from Task Manager, Windows ends them together with their own children. A browser or a new Litebrisk IDE window opened from Litebrisk IDE is not part of the job.
 
 ## Crash log
 
-A panic on any thread is appended to `crash.log` in the settings folder (`%APPDATA%\Brisk`, or `data` for the portable build): the thread, the location and a backtrace. The file starts over after 1 MB.
+A panic on any thread is appended to `crash.log` in the settings folder (`%USERPROFILE%\Litebrisk IDE`, or `data` for the portable build): the thread, the location and a backtrace. The file starts over after 1 MB.
 
 ## Risks
 
 - GPUI changes its API quickly. The version is pinned and the UI layer is kept thin.
 - Weak hardware without a GPU: on Windows, DirectX 11 falls back to WARP (software rendering). It works, but slower.
-- PyCharm-level refactorings (Change Signature, Move) will be partly Brisk's own, built on the index.
+- PyCharm-level refactorings (Change Signature, Move) will be partly Litebrisk IDE's own, built on the index.
 - Framework knowledge (Django ORM, templates) needs its own logic.
 
 ## Roadmap

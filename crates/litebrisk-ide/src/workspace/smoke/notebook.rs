@@ -1,8 +1,8 @@
-//! `BRISK_SMOKE_NOTEBOOK=1` (on an empty scratch folder): Jupyter notebooks. Writes
+//! `LITEBRISK_IDE_SMOKE_NOTEBOOK=1` (on an empty scratch folder): Jupyter notebooks. Writes
 //! `demo.ipynb` (a Markdown cell and three code cells) and `broken.ipynb`, then checks: the
 //! notebook opens in a notebook tab with its four cells, the Markdown cell rendered; typing
 //! in a cell and Save All write the file in Jupyter's format; `broken.ipynb` opens with its
-//! error and is never written. With `BRISK_SMOKE_NB_PYTHON` (an interpreter with ipykernel)
+//! error and is never written. With `LITEBRISK_IDE_SMOKE_NB_PYTHON` (an interpreter with ipykernel)
 //! it also runs the cells: Shift+Enter runs a cell and selects the next, Run All fills
 //! `[1]` `[2]` `[3]` with `hello`, `42` and a matplotlib picture, and the outputs are saved.
 //! `=view` stays open after the run for `scripts/ui-shot.ps1`. Prints `smoke-notebook:`
@@ -74,8 +74,8 @@ fn active_notebook(t: &Workspace) -> Option<Entity<NotebookView>> {
 
 impl Workspace {
     pub(in crate::workspace) fn notebook_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hold = std::env::var("BRISK_SMOKE_NOTEBOOK").unwrap_or_default();
-        let python = std::env::var_os("BRISK_SMOKE_NB_PYTHON");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_NOTEBOOK").unwrap_or_default();
+        let python = std::env::var_os("LITEBRISK_IDE_SMOKE_NB_PYTHON");
         let root = self.root.clone();
         let demo = root.join("demo.ipynb");
         let broken = root.join("broken.ipynb");
@@ -172,7 +172,7 @@ impl Workspace {
                     return;
                 }
             } else {
-                eprintln!("smoke-notebook: running cells skipped (set BRISK_SMOKE_NB_PYTHON to a Python with ipykernel)");
+                eprintln!("smoke-notebook: running cells skipped (set LITEBRISK_IDE_SMOKE_NB_PYTHON to a Python with ipykernel)");
             }
 
             // A file that is not a notebook says why and is never written over.

@@ -1,4 +1,4 @@
-//! Position units. Brisk counts columns in characters (UTF-32); a server that only speaks
+//! Position units. Litebrisk IDE counts columns in characters (UTF-32); a server that only speaks
 //! UTF-16 (TypeScript) gets its positions converted on the way out and back, for the whole
 //! message at once: every `{line, character}` object is a position, in the file named by the
 //! nearest `uri` / `targetUri` / `textDocument.uri` above it (or a `changes` map key).
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn utf16_positions_round_trip() {
-        let path = std::env::temp_dir().join("brisk-enc-test.ts");
+        let path = std::env::temp_dir().join("litebrisk-enc-test.ts");
         let uri = super::super::path_to_uri(&path);
         let docs: Docs = Arc::default();
         // "😀" is one character, two UTF-16 units.

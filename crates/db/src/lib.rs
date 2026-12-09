@@ -110,7 +110,7 @@ impl Ssl {
     }
 }
 
-/// A configured connection. Stored in `.brisk/dataSources.json` without the password.
+/// A configured connection. Stored in `.litebrisk-ide/dataSources.json` without the password.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DataSource {
     pub id: String,
@@ -277,7 +277,7 @@ impl DataSource {
     }
 
     /// Where its password is kept in the secret store. The id comes from the project's
-    /// `.brisk/dataSources.json`, which anyone with commit access can edit: the key also
+    /// `.litebrisk-ide/dataSources.json`, which anyone with commit access can edit: the key also
     /// holds the driver, user, host, port and SSL mode, so a data source whose server was
     /// changed, or whose TLS was turned down (to read the password off the wire), does not
     /// get the password saved for the old one.

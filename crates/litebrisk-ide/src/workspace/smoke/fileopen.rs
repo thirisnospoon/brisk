@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_FILEOPEN=1` (on an empty scratch folder): files that are not text. Writes a
+//! `LITEBRISK_IDE_SMOKE_FILEOPEN=1` (on an empty scratch folder): files that are not text. Writes a
 //! 40×20 `pic.png` and a `pack.zip` of two files, then checks: the picture opens in an image
 //! tab (not the editor) with its size read; the archive opens no tab but offers Extract,
 //! Open in System App and Cancel; Extract makes `pack/` with both files and the Project tree
@@ -25,7 +25,7 @@ fn check(ok: bool, what: &str, got: impl std::fmt::Debug) {
 
 impl Workspace {
     pub(in crate::workspace) fn fileopen_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hold = std::env::var("BRISK_SMOKE_FILEOPEN").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_FILEOPEN").unwrap_or_default();
         let root = self.root.clone();
         let pic = root.join("pic.png");
         let mut im = image::RgbImage::new(40, 20);

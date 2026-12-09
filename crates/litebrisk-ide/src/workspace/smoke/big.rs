@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_BIG=<file.py>`: open a large file, then type into it key by key and print how
+//! `LITEBRISK_IDE_SMOKE_BIG=<file.py>`: open a large file, then type into it key by key and print how
 //! long each keystroke takes to handle and to paint (time to the next frame), plus how long
 //! ruff and ty take to report on it.
 
@@ -68,7 +68,7 @@ impl Workspace {
                     this.status
                 );
                 eprintln!("smoke-big: done in {:.1?}", t0.elapsed());
-                if std::env::var_os("BRISK_SMOKE_BIG_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_BIG_HOLD").is_none() {
                     cx.quit();
                 }
             });

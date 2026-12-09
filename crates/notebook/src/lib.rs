@@ -1,4 +1,4 @@
-//! Jupyter notebooks: the `.ipynb` file ([`model`]), what Brisk draws of cell outputs
+//! Jupyter notebooks: the `.ipynb` file ([`model`]), what Litebrisk IDE draws of cell outputs
 //! ([`output`]) and the kernel cells run in ([`kernel`]).
 
 pub mod kernel;

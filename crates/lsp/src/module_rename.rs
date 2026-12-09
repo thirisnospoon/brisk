@@ -1,4 +1,4 @@
-//! Import updates for a moved Python module or package done by Brisk itself, for ty
+//! Import updates for a moved Python module or package done by Litebrisk IDE itself, for ty
 //! versions that answer `workspace/willRenameFiles` with nothing (0.0.104 does so for every
 //! folder and for any module moved to another folder).
 

@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_LATENCY=1|pytest on an empty folder: how long Shift+F10 takes — the work done
+//! LITEBRISK_IDE_SMOKE_LATENCY=1|pytest on an empty folder: how long Shift+F10 takes — the work done
 //! on the UI thread before the process starts, the moment the script's first line runs (its
 //! own clock), and when that line shows in the Run console. Several runs, the first one
 //! (which creates the Run window) reported apart.
@@ -17,7 +17,7 @@ fn now() -> f64 {
 impl Workspace {
     pub(in crate::workspace) fn latency_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
-        let pytest = std::env::var("BRISK_SMOKE_LATENCY").as_deref() == Ok("pytest");
+        let pytest = std::env::var("LITEBRISK_IDE_SMOKE_LATENCY").as_deref() == Ok("pytest");
         let _ = std::fs::write(root.join("lat.py"), "import time\nprint('FIRST', repr(time.time()), flush=True)\n");
         let _ = std::fs::write(root.join("test_lat.py"), "import time\n\ndef test_lat():\n    print('FIRST', repr(time.time()))\n");
         let cfg = if pytest {

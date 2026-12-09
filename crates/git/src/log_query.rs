@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn top_level_dirs_skip_hidden_and_files() {
-        let dir = std::env::temp_dir().join(format!("brisk-git-dirs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-git-dirs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for d in ["src", "Docs", ".git", "build"] {
             std::fs::create_dir_all(dir.join(d)).expect("create a folder");

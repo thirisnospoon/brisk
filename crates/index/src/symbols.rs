@@ -650,7 +650,7 @@ mod tests {
     use super::*;
 
     fn project(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-index-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-index-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("pkg")).unwrap();
         std::fs::write(d.join("pkg/models.py"), "class User:\n    def save(self):\n        pass\n\n    class Meta:\n        ordering = 1\n\nMAX_USERS = 10\n")

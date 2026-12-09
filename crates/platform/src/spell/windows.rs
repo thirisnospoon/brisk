@@ -206,7 +206,7 @@ fn sender() -> Option<Sender<Req>> {
     static TX: OnceLock<Mutex<Option<Sender<Req>>>> = OnceLock::new();
     let tx = TX.get_or_init(|| {
         let (tx, rx) = channel::<Req>();
-        let started = std::thread::Builder::new().name("brisk-spell".into()).spawn(move || {
+        let started = std::thread::Builder::new().name("litebrisk-spell".into()).spawn(move || {
             let checkers = Checkers::open();
             for req in rx {
                 match req {

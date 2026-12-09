@@ -1,4 +1,4 @@
-//! Second half of `BRISK_SMOKE_W7`: scratch files and New › Python Package / Python File with a
+//! Second half of `LITEBRISK_IDE_SMOKE_W7`: scratch files and New › Python Package / Python File with a
 //! template (E4), Python typing (E8), places: Back, Recent Locations, Last Edit Location and
 //! Go to Line:Column (E9), paste with the indent of where it goes (E10), the right margin (E11).
 //! The place steps run one update each: places are taken when the editor's notify is handled.
@@ -318,7 +318,7 @@ def g():
                 eprintln!("smoke-w7: mouse alt+drag block {:?}", sel(&ed, cx));
                 ed.update(cx, |e, cx| e.smoke_mouse((0, 0), none, 1, None, window, cx));
             });
-            if std::env::var_os("BRISK_SMOKE_W7_HOLD").is_some() {
+            if std::env::var_os("LITEBRISK_IDE_SMOKE_W7_HOLD").is_some() {
                 // For a look: wraps back on and a selection across rows.
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.dispatch(Action::ToggleSoftWrap, window, cx);
@@ -329,7 +329,7 @@ def g():
             }
             let _ = this.update_in(cx, |_, _, cx| {
                 eprintln!("smoke-w7: done");
-                if std::env::var_os("BRISK_SMOKE_W7_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_W7_HOLD").is_none() {
                     cx.quit();
                 }
             });

@@ -119,7 +119,7 @@ fn browser_session() {
         eprintln!("no browser on this machine");
         return;
     }
-    let dir = std::env::temp_dir().join(format!("brisk-cdp-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-cdp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("dist")).unwrap();

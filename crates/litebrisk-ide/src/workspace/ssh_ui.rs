@@ -200,7 +200,7 @@ impl Workspace {
     }
 
     /// A picked Python: becomes the project interpreter, with the project folder on the host
-    /// at `~/brisk-projects/<name>`.
+    /// at `~/litebrisk-projects/<name>`.
     pub(super) fn ssh_pick_python(&mut self, host: String, python: String, version: String, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         let home = self.env.update(cx, |e, _| e.ssh_found.take()).map(|(_, i)| i.home).unwrap_or_default();

@@ -1,5 +1,5 @@
 //! SSH interpreters, like PyCharm's: a Python on another machine reached through the system
-//! `ssh` (so `~/.ssh/config`, keys and the agent work as in a terminal; Brisk never asks for
+//! `ssh` (so `~/.ssh/config`, keys and the agent work as in a terminal; Litebrisk IDE never asks for
 //! or stores a password). The project is uploaded to a folder on the host before each run
 //! (only what changed), the run executes there, and paths in its output map back to the
 //! project.
@@ -16,17 +16,17 @@ pub const SCHEME: &str = "ssh://";
 
 /// Marks a run's command as remote, with `<remote root>\t<local root>`, so the console maps
 /// paths in the output back to the project.
-pub const MAP_ENV: &str = "BRISK_REMOTE_MAP";
+pub const MAP_ENV: &str = "LITEBRISK_IDE_REMOTE_MAP";
 /// The host of a remote run's command (what to sync to before it starts).
-pub const HOST_ENV: &str = "BRISK_REMOTE_HOST";
+pub const HOST_ENV: &str = "LITEBRISK_IDE_REMOTE_HOST";
 /// What the console shows as a container run's command line in place of the `ssh` / `docker`
 /// plumbing around it: `docker exec <container> <python> <args>`.
-pub const SHOW_ENV: &str = "BRISK_REMOTE_SHOW";
+pub const SHOW_ENV: &str = "LITEBRISK_IDE_REMOTE_SHOW";
 /// A remote test run's events file on the host and the host's Python: `<file>\t<python>`.
-pub const TESTS_ENV: &str = "BRISK_REMOTE_TESTS";
+pub const TESTS_ENV: &str = "LITEBRISK_IDE_REMOTE_TESTS";
 /// A container server's forward, `<port>\t<relay port>`: the `-L` target (the container's
 /// address on its engine's host) is looked up when the run starts, see [`resolve_forward`].
-pub const FORWARD_ENV: &str = "BRISK_REMOTE_FORWARD";
+pub const FORWARD_ENV: &str = "LITEBRISK_IDE_REMOTE_FORWARD";
 
 /// Runs next to a server in a container: listens on the relay port on all of the container's
 /// addresses and passes each connection to the server's port on the container's loopback,
@@ -49,7 +49,7 @@ s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 try:
     s.bind((h,r))
 except OSError as e:
-    sys.stderr.write("Brisk cannot forward port %d: %s\n"%(p,e))
+    sys.stderr.write("Litebrisk IDE cannot forward port %d: %s\n"%(p,e))
     sys.exit()
 s.listen(64)
 def pump(a,b):
@@ -208,11 +208,11 @@ pub fn invocation(host: &str, script: &str, tty: bool, ssh_opts: &[String]) -> (
         }
         Some((name, Some(via))) => {
             let remote = if tty {
-                let inner = format!("echo $$ > \"$BRISK_PIDFILE\" && exec sh -c {}", quote(script));
+                let inner = format!("echo $$ > \"$LITEBRISK_IDE_PIDFILE\" && exec sh -c {}", quote(script));
                 let end =
-                    "p=$(cat \"$BRISK_PIDFILE\" 2>/dev/null) && rm -f \"$BRISK_PIDFILE\" && [ -d /proc/$p ] && { kill -HUP -$p 2>/dev/null || kill -HUP $p; }";
+                    "p=$(cat \"$LITEBRISK_IDE_PIDFILE\" 2>/dev/null) && rm -f \"$LITEBRISK_IDE_PIDFILE\" && [ -d /proc/$p ] && { kill -HUP -$p 2>/dev/null || kill -HUP $p; }";
                 format!(
-                    "f=/tmp/brisk-exec-$$; trap : HUP; docker exec -it -e BRISK_PIDFILE=$f {n} sh -c {}; rc=$?; docker exec -e BRISK_PIDFILE=$f {n} sh -c {} >/dev/null 2>&1; exit $rc",
+                    "f=/tmp/litebrisk-exec-$$; trap : HUP; docker exec -it -e LITEBRISK_IDE_PIDFILE=$f {n} sh -c {}; rc=$?; docker exec -e LITEBRISK_IDE_PIDFILE=$f {n} sh -c {} >/dev/null 2>&1; exit $rc",
                     quote(&inner),
                     quote(end),
                     n = quote(name)
@@ -375,14 +375,14 @@ fn parse_probe(out: &str) -> HostInfo {
     info
 }
 
-/// The default project folder on the host: `<home>/brisk-projects/<project name>-<hash>`,
+/// The default project folder on the host: `<home>/litebrisk-projects/<project name>-<hash>`,
 /// the hash of the whole local path, so that `C:\a\backend` and `C:\b\backend` do not upload
 /// over each other, and the same project always finds its copy. (An interpreter keeps the
 /// folder it was set up with.)
 pub fn default_remote_root(home: &str, root: &Path) -> String {
     let name: String = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "project".into());
     let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    format!("{}/brisk-projects/{name}-{:06x}", home.trim_end_matches('/'), crate::devcontainer::path_hash(root))
+    format!("{}/litebrisk-projects/{name}-{:06x}", home.trim_end_matches('/'), crate::devcontainer::path_hash(root))
 }
 
 // --- Upload ---------------------------------------------------------------------------------
@@ -410,7 +410,7 @@ fn manifest_path(host: &str, root: &Path, remote_root: &str) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (host, root, remote_root).hash(&mut h);
-    std::env::temp_dir().join("brisk-ssh-sync").join(format!("{:016x}.json", h.finish()))
+    std::env::temp_dir().join("litebrisk-ssh-sync").join(format!("{:016x}.json", h.finish()))
 }
 
 /// Uploads the project's files (`.gitignore`d ones, `.git`, venvs and caches excluded) to
@@ -514,7 +514,7 @@ pub fn to_remote(root: &Path, remote_root: &str, s: &str) -> String {
     format!("{rr}{}", rest.replace('\\', "/"))
 }
 
-/// A path the host printed (`/home/dev/brisk-projects/app/x.py`) as the project's file.
+/// A path the host printed (`/home/dev/litebrisk-projects/app/x.py`) as the project's file.
 pub fn to_local(cmd_env: &HashMap<String, String>, path: &str) -> Option<PathBuf> {
     let (rr, local) = cmd_env.get(MAP_ENV)?.split_once('\t')?;
     remote_to_local(Path::new(local), rr, path)
@@ -553,7 +553,7 @@ pub fn server_port(kind: RunKind, args: &[String]) -> Option<u16> {
 pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command) -> Command {
     let map = |s: &str| to_remote(root, &remote.remote_root, s);
     let cwd = map(&cmd.cwd.display().to_string());
-    // Tests report to a file on the host (Brisk's runner is uploaded next to debugpy), which
+    // Tests report to a file on the host (Litebrisk IDE's runner is uploaded next to debugpy), which
     // a second connection follows into the test tree (see [`follow_events`]).
     let mut cmd = cmd.clone();
     let events = cfg.kind.is_tests().then(|| {
@@ -564,8 +564,8 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
             _ => crate::pytest::PLUGIN_MODULE.to_string(),
         };
         cmd.env.insert("PYTEST_PLUGINS".into(), plugins);
-        let file = format!("/tmp/brisk-test-events-{}-{}.jsonl", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-        cmd.env.insert("BRISK_TEST_EVENTS".into(), file.clone());
+        let file = format!("/tmp/litebrisk-test-events-{}-{}.jsonl", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        cmd.env.insert("LITEBRISK_IDE_TEST_EVENTS".into(), file.clone());
         file
     });
     let env = remote_env(root, remote, &cmd.env);
@@ -583,7 +583,7 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     for (k, v) in &env {
         // The runner's folder is in the home folder, which only the host's shell knows.
         if k == "PYTHONPATH" && events.is_some() {
-            script.push_str(&format!(" \"PYTHONPATH=$HOME/.brisk/helpers/{}:\"{}", runner_name(), quote(v)));
+            script.push_str(&format!(" \"PYTHONPATH=$HOME/.litebrisk-ide/helpers/{}:\"{}", runner_name(), quote(v)));
             continue;
         }
         script.push_str(&format!(" {}", quote(&format!("{k}={v}"))));
@@ -620,7 +620,7 @@ pub fn wrap(root: &Path, remote: &SshInterpreter, cfg: &RunConfig, cmd: &Command
     Command { program, args: ssh_args, cwd: cmd.cwd.clone(), env: local_env }
 }
 
-/// The test runner's folder name in `~/.brisk/helpers`: changes with its sources.
+/// The test runner's folder name in `~/.litebrisk-ide/helpers`: changes with its sources.
 fn runner_name() -> String {
     let mut h: u32 = 0x811c9dc5;
     for (_, src) in crate::pytest::runner_files() {
@@ -631,7 +631,7 @@ fn runner_name() -> String {
     format!("test-runner-{h:08x}")
 }
 
-/// Uploads Brisk's test runner to the host once, for a remote test run's command.
+/// Uploads Litebrisk IDE's test runner to the host once, for a remote test run's command.
 pub fn ensure_test_runner(host: &str) -> Result<String, String> {
     let files: Vec<(String, Vec<u8>)> = crate::pytest::runner_files().into_iter().map(|(n, s)| (n, s.as_bytes().to_vec())).collect();
     upload_helper(host, &runner_name(), files)
@@ -786,8 +786,8 @@ pub fn remote_env(root: &Path, remote: &SshInterpreter, env: &HashMap<String, St
 
 // --- Helpers on the host (debugpy for debugging) --------------------------------------------
 
-/// Makes sure `~/.brisk/helpers/<name>` on the host holds the files of `local` (a folder
-/// shipped with Brisk, such as the bundled debugpy), uploading it once; Windows binaries are
+/// Makes sure `~/.litebrisk-ide/helpers/<name>` on the host holds the files of `local` (a folder
+/// shipped with Litebrisk IDE, such as the bundled debugpy), uploading it once; Windows binaries are
 /// left out. Returns the folder's absolute path on the host.
 pub fn ensure_helper(host: &str, local: &Path, name: &str) -> Result<String, String> {
     let mut files = Vec::new();
@@ -814,11 +814,11 @@ pub fn ensure_helper(host: &str, local: &Path, name: &str) -> Result<String, Str
     upload_helper(host, name, files)
 }
 
-/// `~/.brisk/helpers/<name>` on the host with these files (relative path, contents), unless
+/// `~/.litebrisk-ide/helpers/<name>` on the host with these files (relative path, contents), unless
 /// an earlier upload completed. Returns the folder's absolute path there.
 fn upload_helper(host: &str, name: &str, files: Vec<(String, Vec<u8>)>) -> Result<String, String> {
     let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    let check = format!("d=\"$HOME/.brisk/helpers/{name}\"; echo \"$d\"; test -f \"$d/.complete\" && echo READY; true");
+    let check = format!("d=\"$HOME/.litebrisk-ide/helpers/{name}\"; echo \"$d\"; test -f \"$d/.complete\" && echo READY; true");
     let out = run_script(host, &check, None)?;
     let mut lines = out.lines();
     let dir = lines.next().unwrap_or("").trim().to_string();
@@ -949,7 +949,7 @@ mod tests {
             host: "dev-server".into(),
             python: "/usr/bin/python3".into(),
             version: "3.12.3".into(),
-            remote_root: "/home/dev/brisk-projects/app".into(),
+            remote_root: "/home/dev/litebrisk-projects/app".into(),
         };
         assert_eq!(s.uri(), "ssh://dev-server/usr/bin/python3");
         assert_eq!(parse_uri(&s.uri()), Some(("dev-server".into(), "/usr/bin/python3".into())));
@@ -963,7 +963,7 @@ mod tests {
             host: container_host("app-1", Some("dev-server")),
             python: "/usr/local/bin/python".into(),
             version: "3.12.8".into(),
-            remote_root: "/root/brisk-projects/app".into(),
+            remote_root: "/root/litebrisk-projects/app".into(),
         };
         assert_eq!(s.uri(), "docker://app-1@dev-server/usr/local/bin/python");
         assert!(is_uri(&s.uri()));
@@ -981,7 +981,7 @@ mod tests {
         assert_eq!(a.last().unwrap(), "docker exec -i app-1 sh -c 'echo hi'");
         let (_, a) = invocation(&s.host, "echo hi", true, &[]);
         let remote = a.last().unwrap();
-        assert!(a[0] == "-tt" && remote.contains("docker exec -it -e BRISK_PIDFILE=$f app-1 sh -c") && remote.ends_with("exit $rc"), "{remote}");
+        assert!(a[0] == "-tt" && remote.contains("docker exec -it -e LITEBRISK_IDE_PIDFILE=$f app-1 sh -c") && remote.ends_with("exit $rc"), "{remote}");
         let (p, a) = invocation("docker:app", "echo hi", false, &[]);
         assert_eq!((p, a), (docker_exe(), vec!["exec".to_string(), "-i".into(), "app".into(), "sh".into(), "-c".into(), "echo hi".into()]));
 
@@ -1003,18 +1003,18 @@ mod tests {
     }
 
     /// Against a running container on a host's engine:
-    /// `BRISK_SSH_TEST_HOST=dev-server BRISK_TEST_CONTAINER=name cargo test -p run -- --ignored container`.
+    /// `LITEBRISK_IDE_SSH_TEST_HOST=dev-server LITEBRISK_IDE_TEST_CONTAINER=name cargo test -p run -- --ignored container`.
     /// Uploads a project into it, and checks that hanging up a run with a terminal ends the
     /// process in the container (`docker exec` alone would leave it running).
     #[test]
     #[ignore]
     fn container_sync_and_hangup() {
-        let (Ok(via), Ok(name)) = (std::env::var("BRISK_SSH_TEST_HOST"), std::env::var("BRISK_TEST_CONTAINER")) else { return };
+        let (Ok(via), Ok(name)) = (std::env::var("LITEBRISK_IDE_SSH_TEST_HOST"), std::env::var("LITEBRISK_IDE_TEST_CONTAINER")) else { return };
         let host = container_host(&name, Some(&via));
-        let root = std::env::temp_dir().join(format!("brisk-ctr-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-ctr-{}", std::process::id()));
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         std::fs::write(root.join("pkg").join("a.txt"), "inside").unwrap();
-        let rr = format!("/tmp/brisk-ctr-{}", std::process::id());
+        let rr = format!("/tmp/litebrisk-ctr-{}", std::process::id());
         sync(&host, &root, &rr).unwrap();
         assert_eq!(run_script(&host, &format!("cat {rr}/pkg/a.txt"), None).unwrap(), "inside");
 
@@ -1044,13 +1044,13 @@ mod tests {
     #[ignore]
     fn container_server_forward() {
         use std::io::{Read, Write};
-        let (Ok(via), Ok(name)) = (std::env::var("BRISK_SSH_TEST_HOST"), std::env::var("BRISK_TEST_CONTAINER")) else { return };
+        let (Ok(via), Ok(name)) = (std::env::var("LITEBRISK_IDE_SSH_TEST_HOST"), std::env::var("LITEBRISK_IDE_TEST_CONTAINER")) else { return };
         let host = container_host(&name, Some(&via));
-        let root = std::env::temp_dir().join(format!("brisk-fwd-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-fwd-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let server = "import http.server,sys\np=int(sys.argv[sys.argv.index('--port')+1])\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        self.wfile.write(b'brisk-forward-ok')\nhttp.server.HTTPServer(('127.0.0.1',p),H).serve_forever()\n";
+        let server = "import http.server,sys\np=int(sys.argv[sys.argv.index('--port')+1])\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        self.wfile.write(b'litebrisk-forward-ok')\nhttp.server.HTTPServer(('127.0.0.1',p),H).serve_forever()\n";
         std::fs::write(root.join("server.py"), server).unwrap();
-        let rr = format!("/tmp/brisk-fwd-{}", std::process::id());
+        let rr = format!("/tmp/litebrisk-fwd-{}", std::process::id());
         sync(&host, &root, &rr).unwrap();
         let python = run_script(&host, "command -v python3", None).unwrap().trim().to_string();
         let remote = SshInterpreter { host: host.clone(), python: python.clone(), version: String::new(), remote_root: rr.clone() };
@@ -1072,7 +1072,7 @@ mod tests {
             let _ = s.write_all(b"GET / HTTP/1.0\r\n\r\n");
             body.clear();
             let _ = s.read_to_string(&mut body);
-            if body.contains("brisk-forward-ok") {
+            if body.contains("litebrisk-forward-ok") {
                 break;
             }
         }
@@ -1081,7 +1081,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(2));
         child.kill().unwrap();
         let _ = child.wait();
-        assert!(body.contains("brisk-forward-ok"), "{body:?}");
+        assert!(body.contains("litebrisk-forward-ok"), "{body:?}");
         std::thread::sleep(std::time::Duration::from_secs(3));
         assert_eq!(run_script(&host, &procs("[^ ]*python[^ ]* -c import os,socket"), None).unwrap().trim(), "0");
         run_script(&host, &format!("rm -rf {rr}"), None).unwrap();
@@ -1148,7 +1148,7 @@ mod tests {
         // A native path: on Linux `C:\work\My App` is a single file name.
         let local = Path::new("work").join("My App");
         let rr = default_remote_root("/home/dev/", &local);
-        assert!(rr.starts_with("/home/dev/brisk-projects/My_App-") && rr.len() == "/home/dev/brisk-projects/My_App-".len() + 6, "{rr}");
+        assert!(rr.starts_with("/home/dev/litebrisk-projects/My_App-") && rr.len() == "/home/dev/litebrisk-projects/My_App-".len() + 6, "{rr}");
         assert_eq!(default_remote_root("/home/dev", &local), rr, "the same on every call");
         assert_ne!(default_remote_root("/home/dev", &Path::new("other").join("My App")), rr, "another folder of the same name");
     }
@@ -1174,7 +1174,7 @@ mod tests {
             host: "dev-server".into(),
             python: "/home/dev/.venv/bin/python".into(),
             version: String::new(),
-            remote_root: "/home/dev/brisk-projects/app".into(),
+            remote_root: "/home/dev/litebrisk-projects/app".into(),
         };
         let cfg = RunConfig { kind: RunKind::FastApi, ..Default::default() };
         let mut env = HashMap::new();
@@ -1191,10 +1191,10 @@ mod tests {
         let w = wrap(root, &remote, &cfg, &cmd);
         assert!(is_remote(&w));
         let script = w.args.last().unwrap();
-        assert!(script.starts_with("cd /home/dev/brisk-projects/app && export PATH=/home/dev/.venv/bin:\"$PATH\" && exec env"), "{script}");
+        assert!(script.starts_with("cd /home/dev/litebrisk-projects/app && export PATH=/home/dev/.venv/bin:\"$PATH\" && exec env"), "{script}");
         assert!(
-            script.contains("DATA=/home/dev/brisk-projects/app/data")
-                && script.contains("PYTHONPATH=/home/dev/brisk-projects/app")
+            script.contains("DATA=/home/dev/litebrisk-projects/app/data")
+                && script.contains("PYTHONPATH=/home/dev/litebrisk-projects/app")
                 && !script.contains("Windows"),
             "{script}"
         );
@@ -1204,16 +1204,16 @@ mod tests {
         assert_eq!(server_port(RunKind::Python, &[]), None);
     }
 
-    /// Against a real host: `BRISK_SSH_TEST_HOST=dev-server cargo test -p run ssh -- --ignored`.
-    /// Uploads a small project to `~/brisk-projects/brisk-ssh-test-<pid>`, changes and deletes
+    /// Against a real host: `LITEBRISK_IDE_SSH_TEST_HOST=dev-server cargo test -p run ssh -- --ignored`.
+    /// Uploads a small project to `~/litebrisk-projects/litebrisk-ssh-test-<pid>`, changes and deletes
     /// a file, syncs again, runs the script there, and removes the folder.
     #[test]
     #[ignore]
     fn sync_and_run_on_a_host() {
-        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let Ok(host) = std::env::var("LITEBRISK_IDE_SSH_TEST_HOST") else { return };
         let info = probe(&host).unwrap();
         let (python, _) = info.pythons.first().cloned().expect("a Python on the host");
-        let root = std::env::temp_dir().join(format!("brisk-ssh-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-ssh-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         std::fs::write(
@@ -1257,10 +1257,10 @@ print('sum', pkg.util.add(2, 3))
     #[test]
     #[ignore]
     fn remote_tests_report_events() {
-        let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+        let Ok(host) = std::env::var("LITEBRISK_IDE_SSH_TEST_HOST") else { return };
         let info = probe(&host).unwrap();
         let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
-        let root = std::env::temp_dir().join(format!("brisk-ssh-tests-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-ssh-tests-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("tests")).unwrap();
         std::fs::write(root.join("tests/__init__.py"), "").unwrap();

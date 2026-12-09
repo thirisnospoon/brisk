@@ -1,6 +1,6 @@
 //! The last responses, kept so they can be opened again after a restart: one JSON file per
 //! response and an `index.json` listing them (newest first) in a folder the caller picks
-//! (the project's `.brisk/http-responses`). Only the newest [`KEEP`] stay.
+//! (the project's `.litebrisk-ide/http-responses`). Only the newest [`KEEP`] stay.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn save_index_load_and_prune() {
-        let dir = std::env::temp_dir().join(format!("brisk-http-hist-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-http-hist-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for i in 0..(KEEP as u64 + 3) {
             let s = Saved {

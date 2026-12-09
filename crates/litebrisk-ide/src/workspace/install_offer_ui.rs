@@ -133,7 +133,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_DEBUGPY_OFFER=1|offer on an empty folder, with a project interpreter that
+    /// LITEBRISK_IDE_SMOKE_DEBUGPY_OFFER=1|offer on an empty folder, with a project interpreter that
     /// has no debugpy and a build without a bundled copy (prints SKIP otherwise): debugging
     /// `hello.py` shows the install offer instead of an error toast; Install runs pip (offline
     /// under a smoke, so it reports pip's error). `=offer` stops on the offer.
@@ -177,7 +177,7 @@ impl Workspace {
                 let offer = this.install_offer.as_ref().map(|o| (o.package, matches!(o.then, Then::Debug(_))));
                 eprintln!("smoke-debugpy-offer: offer {offer:?} (package, debug), toast {:?}", this.toast.as_ref().map(|t| t.0.clone()));
             });
-            if std::env::var("BRISK_SMOKE_DEBUGPY_OFFER").as_deref() == Ok("offer") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_DEBUGPY_OFFER").as_deref() == Ok("offer") {
                 return;
             }
             let _ = this.update_in(cx, |this, window, cx| this.install_offered(window, cx));

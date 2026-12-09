@@ -1,8 +1,8 @@
 # Architecture
 
-This document describes how Brisk's code is organized today, what is wrong with that
+This document describes how Litebrisk IDE's code is organized today, what is wrong with that
 organization, and the order in which it is going to change. It is written for someone who
-wants to work on the code. What Brisk is meant to be (targets, principles, PyCharm
+wants to work on the code. What Litebrisk IDE is meant to be (targets, principles, PyCharm
 compatibility, resource limits) is in [goals.md](goals.md).
 
 Numbers in this document were measured on `main` at `a59b7de` (0.3.0). File paths that name
@@ -10,7 +10,7 @@ no crate are in `crates/litebrisk-ide/src/`. Line numbers drift; search for the 
 
 ## Bird's eye view
 
-Brisk is one native window drawn with GPUI. The window owns one `Workspace` entity, which
+Litebrisk IDE is one native window drawn with GPUI. The window owns one `Workspace` entity, which
 owns everything else: the project tree, editor tabs, tool windows, popups, dialogs and the
 state of every subsystem (git, runs, debugger, database, language servers).
 
@@ -41,18 +41,18 @@ of `src/`.
 
 | Crate | Lines | Tests | Depends on | Owns |
 |---|---|---|---|---|
-| `brisk-proc` | 178 | 2 | | The kill-on-close Job Object every long-lived child is adopted into. |
+| `litebrisk-proc` | 178 | 2 | | The kill-on-close Job Object every long-lived child is adopted into. |
 | `keymap` | 1,512 | 13 | | The `Action` enum (238 actions, `action.rs`), the `KeyContext` enum of focus contexts (`context.rs`), the PyCharm default keymap (`pycharm.rs`), the user keymap and its import from PyCharm XML, and `KeyResolver` (chords, double Shift). |
 | `text` | 2,459 | 40 | | The rope buffer, multi-caret selections, undo / redo, edit operations. |
 | `project` | 672 | 6 | | The lazy project tree, the flat file list for Go to File, and `.editorconfig` (`editorconfig`). |
 | `syntax` | 3,396 | 35 | | tree-sitter parsing, highlighting of the visible range, folding, outline, the symbol index. |
 | `search` | 398 | 7 | project | Find / Replace in Files, and the TODO / FIXME scan of the TODO tool window (`todo`). |
-| `index` | 1,776 | 6 | project, platform, syntax, search | The indexes saved in Brisk's cache folder: the memory-mapped symbol index of Search Everywhere (`symbols`) and the trigram index of Find in Files (`trigram`), on a common file format with a checked header and generation files (`store`). |
+| `index` | 1,776 | 6 | project, platform, syntax, search | The indexes saved in Litebrisk IDE's cache folder: the memory-mapped symbol index of Search Everywhere (`symbols`) and the trigram index of Find in Files (`trigram`), on a common file format with a checked header and generation files (`store`). |
 | `lint` | 472 | 4 | proc, run | ruff: discovery, checks, fixes, noqa. |
 | `lsp` | 1,436 | 10 | proc, lint | JSON-RPC over stdio and a typed API for ty. |
 | `dap` | 1,047 | 13 | proc | The Debug Adapter Protocol client for debugpy, and the debugger logic the Debug window shows: hover expressions, inline values, Smart Step Into targets, exception breakpoints, console completion, the Attach to Process list. |
 | `settings` | 590 | 4 | platform | The `Settings` type, `settings.json` (load, merged save, `.bak` of a broken file) and the globals painting code reads. |
-| `run` | 4,555 | 44 | project | Interpreter discovery, run configurations (`.brisk/run.json`, `.idea` and `.run/*.xml` import), command lines, pytest / unittest runners, traceback links, uv / Poetry detection, SSH interpreters, Run with Coverage and Profile (`coverage`, `profile`), Run Anything's parsing and history (`run_anything`), the Python Console's process and protocol (`console`). `env`: creating a venv and installing requirements, uv / Poetry sync and dependency changes, an interpreter's packages and the PyPI name list, the Terminal's activation of the project environment. |
+| `run` | 4,555 | 44 | project | Interpreter discovery, run configurations (`.litebrisk-ide/run.json`, `.idea` and `.run/*.xml` import), command lines, pytest / unittest runners, traceback links, uv / Poetry detection, SSH interpreters, Run with Coverage and Profile (`coverage`, `profile`), Run Anything's parsing and history (`run_anything`), the Python Console's process and protocol (`console`). `env`: creating a venv and installing requirements, uv / Poetry sync and dependency changes, an interpreter's packages and the PyPI name list, the Terminal's activation of the project environment. |
 | `git` | 2,384 | 23 | proc | Git through the `git` CLI: status, log with its lane layout and filters, diff, merge, stash, blame; a reader of the commit-graph file. |
 | `terminal` | 1,282 | 6 | proc | The PTY (ConPTY, openpty) and VT emulation through `alacritty_terminal`. |
 | `db` | 1,777 | 14 | | PostgreSQL, MySQL / MariaDB and SQLite: connections, schema, queries. |
@@ -60,14 +60,14 @@ of `src/`.
 | `web` | 1,087 | 7 | project | Django / FastAPI / Flask routes and template references. |
 | `vm` | 198 | 3 | | The Windows Hypervisor Platform check for the planned container VM (`docs/design/containers.md`). |
 | `update` | 1,174 | 21 | platform | Updates from GitHub Releases: the latest release and its notes, version order, the zip download, the ed25519-signed update manifest that every in-place update must pass (`manifest`, and the `update-sign` example that makes keys and signs releases), the install lock, the file swap of a portable install and its rollback. HTTP through the system `curl`, unpacking through `tar`, so no HTTP or TLS code is added to the exe. |
-| `setup` | | | platform, update | The Windows installer and uninstaller (`Brisk-<version>-setup.exe`), a small GPUI app. The registry, shortcut and payload code it uses is in `platform::install`. |
-| `xtask` | | | platform, update | `cargo xtask package-portable`, `package-setup` and `cargo xtask budget`, the release tasks (not part of Brisk). |
+| `setup` | | | platform, update | The Windows installer and uninstaller (`litebrisk-ide-<version>-setup.exe`), a small GPUI app. The registry, shortcut and payload code it uses is in `platform::install`. |
+| `xtask` | | | platform, update | `cargo xtask package-portable`, `package-setup` and `cargo xtask budget`, the release tasks (not part of Litebrisk IDE). |
 
 The dependency graph is shallow and has no cycles. Only `litebrisk-ide` depends on GPUI.
 
 ### `litebrisk-ide`
 
-57,457 lines, 86 unit tests. It is a binary crate (`[[bin]] brisk`), so it has no library
+57,457 lines, 86 unit tests. It is a binary crate (`[[bin]] litebrisk`), so it has no library
 target and nothing outside it can link against its code.
 
 - `main.rs`: picks the project folder, loads settings, loads fonts, opens the window with
@@ -112,10 +112,10 @@ the code that changes them is `impl Workspace` code that takes `&mut self`.
    configurations (`run_ui::Runs::new`, which imports `.idea` on first open), builds the
    project tree and the debugger state, and defers interpreter discovery, the web framework
    scan and the disk poll (`disk_ui.rs:64`) to after the first frame.
-3. The same function then makes 72 environment variable reads (`BRISK_SMOKE_*`,
-   `BRISK_OPEN_*`) and schedules the matching smoke test or screenshot helper.
+3. The same function then makes 72 environment variable reads (`LITEBRISK_IDE_SMOKE_*`,
+   `LITEBRISK_IDE_OPEN_*`) and schedules the matching smoke test or screenshot helper.
 
-`workspace/budget_probe.rs` records the time of each stage when `BRISK_BUDGET` is set;
+`workspace/budget_probe.rs` records the time of each stage when `LITEBRISK_IDE_BUDGET` is set;
 `scripts/budget.ps1` reads it.
 
 ### Keys and actions
@@ -165,7 +165,7 @@ lists fall out of step.
 ### Editors and events
 
 The editor, terminal, diff, merge and grid views are separate GPUI entities and the only
-places where Brisk uses events. `Workspace` subscribes to them where it creates them, for
+places where Litebrisk IDE uses events. `Workspace` subscribes to them where it creates them, for
 example `problems_ui.rs:210` for `EditorEvent` and `run_ui.rs:155` for `RunEvent`.
 Between the areas inside `Workspace` there are no events: run code that wants to show a
 toast calls `self.show_toast`, debug code that needs the run configuration reads
@@ -189,7 +189,7 @@ smoke drivers, uses `background_executor().timer` in a loop.
   drives the real window from inside the process, prints to stderr and quits. They are
   compiled into every build, including the release exe.
 - `scripts/budget.ps1` checks the release exe size (27 MB), the zip (40 MB), start to first
-  frame (400 ms), idle memory (110 MB) and memory after `BRISK_SMOKE_MEMBUDGET` (200 MB).
+  frame (400 ms), idle memory (110 MB) and memory after `LITEBRISK_IDE_SMOKE_MEMBUDGET` (200 MB).
 
 There is no CI. `rustfmt` and `clippy` are not part of any script, there is no
 `rustfmt.toml`, and 5,050 lines in `crates/*/src` are longer than 100 columns, so the code
@@ -238,10 +238,10 @@ and a new tool window or action is easy to wire half-way.
 ### 3. Smoke tests are part of the product
 
 - 7,803 lines of smoke code in the release exe.
-- `Workspace::new` is 420 lines, most of them `if std::env::var_os("BRISK_SMOKE_...")`
-  blocks. 91 `env::var` reads of `BRISK_SMOKE_*` outside the smoke files, 67 of them in
-  `workspace.rs`; 105 counting all `BRISK_*` variables.
-- Production paths change behaviour when any `BRISK_SMOKE_` variable is set:
+- `Workspace::new` is 420 lines, most of them `if std::env::var_os("LITEBRISK_IDE_SMOKE_...")`
+  blocks. 91 `env::var` reads of `LITEBRISK_IDE_SMOKE_*` outside the smoke files, 67 of them in
+  `workspace.rs`; 105 counting all `LITEBRISK_IDE_*` variables.
+- Production paths change behaviour when any `LITEBRISK_IDE_SMOKE_` variable is set:
   `py_packages.rs:152` (pip goes offline), `run_ui.rs:169` (no browser is opened).
 - Smokes call private `Workspace` methods, so they pin the internals and have to be updated
   by every refactor below.
@@ -298,7 +298,7 @@ Keymap contexts are `&'static str` (`"Editor"`, `"ToolWindow"`, `"GitLog"`) writ
 
 ### 10. Platform code is spread over the crates
 
-Brisk ships for Windows only, but most of its code is not tied to Windows: GPUI, the PTY
+Litebrisk IDE ships for Windows only, but most of its code is not tied to Windows: GPUI, the PTY
 (`terminal` has ConPTY and openpty), git, the DAP and LSP clients and the database
 drivers all work on Linux and macOS. What is tied to Windows is scattered:
 
@@ -309,11 +309,11 @@ drivers all work on Linux and macOS. What is tied to Windows is scattered:
 - Default shells (`cmd`, PowerShell, `$SHELL`) are chosen in 9 files, among them
   `terminal`, `run`, `terminal_view.rs` and `run_anything.rs`.
 - `CREATE_NO_WINDOW` is set by hand at 24 call sites in 22 files; the kill-on-close Job
-  Object lives in `brisk-proc`, but every call site has to remember `adopt`.
+  Object lives in `litebrisk-proc`, but every call site has to remember `adopt`.
 - The atomic replace uses `ReplaceFileW` in `editor/disk.rs:121`, with its own fallback.
 - Saved database passwords use DPAPI (`db/src/secrets.rs`); without it they are stored
   as `plain:` hex, which a Linux build would do.
-- The settings folder (`%APPDATA%\Brisk`, or `data` in the portable build) is defined in
+- The settings folder (`%USERPROFILE%\Litebrisk IDE`, or `data` in the portable build) is defined in
   `db/src/config.rs:24` and used by the whole app; `APPDATA` is also read directly in 6
   other files.
 - Build and release tooling is PowerShell only, and the mouse smokes post Win32 messages
@@ -400,9 +400,9 @@ can be tested without starting the binary.
 - Smokes drive the app through actions and sub-model methods, not private `Workspace`
   methods, so they survive refactors of the workspace.
 - `budget_probe` stays in the release build: it measures the shipped exe and costs one
-  environment read. `BRISK_SMOKE_MEMBUDGET` runs on a `--features smoke` build of the same
+  environment read. `LITEBRISK_IDE_SMOKE_MEMBUDGET` runs on a `--features smoke` build of the same
   commit.
-- The screenshot helpers (`BRISK_OPEN_FILE`, `BRISK_OPEN_SETTINGS`, ...) move under the same
+- The screenshot helpers (`LITEBRISK_IDE_OPEN_FILE`, `LITEBRISK_IDE_OPEN_SETTINGS`, ...) move under the same
   feature.
 
 ### Tool window and action registry
@@ -451,19 +451,19 @@ PyCharm import refer to by id.
 ### `platform`
 
 One crate at the bottom of the dependency graph holds everything that differs between
-operating systems. It has no `brisk-*` dependencies, so every crate can use it. Inside, each
+operating systems. It has no `litebrisk-*` dependencies, so every crate can use it. Inside, each
 concern is a module with `windows.rs` and `unix.rs` (or `linux.rs` / `macos.rs` where they
 differ) behind one `#[cfg]` on the `mod` line. A Linux port is a second implementation of
 this crate; callers do not change.
 
 | Module | API | Windows today |
 |---|---|---|
-| `process` | `command(program) -> Command` (no console window, adopted into the kill-on-close group on spawn), `kill_tree`, `memory`, `live_children` | `CREATE_NO_WINDOW`, Job Object (all of `brisk-proc` moves here) |
+| `process` | `command(program) -> Command` (no console window, adopted into the kill-on-close group on spawn), `kill_tree`, `memory`, `live_children` | `CREATE_NO_WINDOW`, Job Object (all of `litebrisk-proc` moves here) |
 | `python` | `Layout::Windows` / `Layout::Unix` with `python()`, `scripts_dir()`, `activate()`; `Layout::host()` for this machine | `Scripts\python.exe`. The layout is a value, not a `cfg`, because an SSH or WSL interpreter has the Unix layout on a Windows host. |
 | `shell` | `default_shell()`, `shell_command(line)` | `cmd` / PowerShell |
 | `fs` | `replace_atomic(tmp, target)`, `reveal(path)`, `trash(path)`, `open_with_default(path)` | `ReplaceFileW`, Explorer |
 | `secrets` | `protect(&[u8])`, `unprotect(&[u8])` | DPAPI. The Unix side returns "no secret store" until a keyring backend is written; the data source dialog then refuses to save the password and says why, instead of writing it in clear text. |
-| `dirs` | `config_dir()`, `data_dir()`, `cache_dir()`, `portable()`, `home()`, `roots()` | `%APPDATA%\Brisk`, `data` next to the exe, `%USERPROFILE%`, drive letters |
+| `dirs` | `config_dir()`, `data_dir()`, `cache_dir()`, `portable()`, `home()`, `roots()` | `%USERPROFILE%\Litebrisk IDE`, `data` next to the exe, `%USERPROFILE%`, drive letters |
 | `fonts` | default UI and editor font names, extra font folders | Segoe UI, Consolas (now in `theme.rs` and `main.rs`) |
 
 Rules:
@@ -553,7 +553,7 @@ Checks still owed, all needing a visible window:
   `start_ms` and `idle_mb` (the background smokes cannot measure the first frame).
 - The DATAVIEW smoke needs network access to install pandas.
 - In the KEYMAP and PACKAGES smokes the foreground window changed in some runs and not in
-  others; find out whether Brisk takes the focus there.
+  others; find out whether Litebrisk IDE takes the focus there.
 
 Smaller items left along the way: `[workspace.lints]` with `clippy::unwrap_used`; the smoke
 functions inside ordinary files (`smoke.rs` hooks are moved, the functions are not);
@@ -605,12 +605,12 @@ Done on branch `smoke-feature`. The hooks of `Workspace::new` moved unchanged in
 `on(name)` for production code. The 41 smoke files, `win_input.rs`, 55 smoke functions and
 70 probe methods in ordinary files are behind `#[cfg(feature = "smoke")]`; the compiler's
 dead-code warnings found the probes. `budget.ps1` runs MEMBUDGET on the smoke build
-(`-SmokeExe`, default `target\smoke\release\brisk.exe`). Measured: the release exe went from
-25.99 to 21.58 MB and contains no `BRISK_SMOKE` string; with a `BRISK_SMOKE_*` variable set
+(`-SmokeExe`, default `target\smoke\release\litebrisk-ide.exe`). Measured: the release exe went from
+25.99 to 21.58 MB and contains no `LITEBRISK_IDE_SMOKE` string; with a `LITEBRISK_IDE_SMOKE_*` variable set
 it starts normally. Start-up time is unchanged against `main` on the same machine.
 
 Later the smoke build got its own cargo profile, `smoke`: release without LTO, with 256
-incremental codegen units, built to `target\smoke\brisk.exe`. A rebuild after a change takes
+incremental codegen units, built to `target\smoke\litebrisk-ide.exe`. A rebuild after a change takes
 about a minute instead of ten.
 
 #### Step 5. Move the smoke files into `workspace/smoke/`
@@ -660,16 +660,16 @@ the windows that redraw when it changes kept an entry for every entity ever draw
 file opened and closed left a little behind (about 3 KB a minute in the soak smoke). The copy
 removes entries for released entities; `BRISK.md` there lists the lines.
 
-#### Step P2. Create `platform` from `brisk-proc`
+#### Step P2. Create `platform` from `litebrisk-proc`
 
-Rename `brisk-proc` to `platform::process` and add `command()`. Replace the 24
+Rename `litebrisk-proc` to `platform::process` and add `command()`. Replace the 24
 `creation_flags` sites with it, and the `adopt` calls where `command()` now does it.
-Files: `crates/brisk-proc`, the 22 files with `creation_flags`, every `Cargo.toml` that
-names `brisk-proc`. Verify: tests; RUN, DEBUG, LSP, LINT, GIT smokes; MEMBUDGET reports 0
+Files: `crates/litebrisk-proc`, the 22 files with `creation_flags`, every `Cargo.toml` that
+names `litebrisk-proc`. Verify: tests; RUN, DEBUG, LSP, LINT, GIT smokes; MEMBUDGET reports 0
 live children after exit. Risk: medium: a missed `adopt` leaves a child running after a
 crash.
 
-Done on branch `batch1`. `crates/brisk-proc` became `crates/platform` with one module,
+Done on branch `batch1`. `crates/litebrisk-proc` became `crates/platform` with one module,
 `process` (`mod.rs` for the API, `windows.rs` and `unix.rs` behind one `cfg_attr` on the `mod`
 line). 21 of the `#[cfg(windows)] { ... creation_flags(...) }` blocks became
 `process::no_window(&mut c)`; `process::command(program)` does the same for new code. The
@@ -705,7 +705,7 @@ mode.
 
 Done on branch `batch2`. `fs::replace_atomic` uses `ReplaceFileW` on Windows when the target
 exists and falls back to copying the permissions and renaming. `dirs::config_dir` resolves as
-before (portable `data`, then `%APPDATA%\Brisk`, `~/Library/Application Support/Brisk` or the
+before (portable `data`, then `%USERPROFILE%\Litebrisk IDE`, `~/Library/Application Support/Litebrisk IDE` or the
 XDG folder); `db::config::config_dir` re-exports it, and the three `APPDATA` reads that
 were left go through `dirs::roaming_app_data`. The path logic takes the environment as a
 function, so portable and installed mode are unit tests.
@@ -827,7 +827,7 @@ trip, the key names and value forms of the file, unknown keys and another window
 kept on save, a broken file copied to `settings.json.bak`. Two helpers it used moved into
 `platform` so the crate does not depend on `litebrisk-ide`: `fs::write_atomic` (from
 `editor/disk.rs`, which re-exports it) and `fonts::ui` / `fonts::mono` with the
-`BRISK_UI_FONT` / `BRISK_MONO_FONT` overrides (from `theme.rs`, which calls them). The
+`LITEBRISK_IDE_UI_FONT` / `LITEBRISK_IDE_MONO_FONT` overrides (from `theme.rs`, which calls them). The
 statics stay as they are (problem 8); call sites use `settings::` instead of
 `crate::settings::`.
 
@@ -868,7 +868,7 @@ Done on branch `arch2`. `keymap::KeyContext` has the 13 contexts the keymap and
 `Workspace` use. `Binding::context`, `Keymap::bind`, `KeyResolver::key_down`,
 `Keymap::context_of` and `Workspace::contexts` take it instead of `&'static str`, so a
 misspelt context no longer compiles. `as_str` and `parse` give the string form (`parse`
-returns `None` for a name Brisk does not know), with a round-trip test. User keymap files
+returns `None` for a name Litebrisk IDE does not know), with a round-trip test. User keymap files
 store no context today (an action's shortcuts take the context of its defaults), so their
 format is unchanged. GPUI's own `.key_context("…")` strings are a separate mechanism and
 stay as they are.

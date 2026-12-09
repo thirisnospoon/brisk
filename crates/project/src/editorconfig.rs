@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn files_and_overrides() {
-        let dir = std::env::temp_dir().join(format!("brisk-ec-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-ec-{}", std::process::id()));
         let sub = dir.join("web");
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(

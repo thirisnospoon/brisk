@@ -277,11 +277,11 @@ pub fn has_debugpy(python: &Path) -> bool {
     c.status().is_ok_and(|s| s.success())
 }
 
-/// A folder that holds a `debugpy` package: `BRISK_DEBUGPY`, `<exe dir>/lib`, or
+/// A folder that holds a `debugpy` package: `LITEBRISK_IDE_DEBUGPY`, `<exe dir>/lib`, or
 /// `vendor/debugpy-lib` above the executable (development builds).
 pub fn bundled_debugpy() -> Option<PathBuf> {
     let ok = |d: &Path| d.join("debugpy").join("__init__.py").is_file();
-    if let Some(d) = std::env::var_os("BRISK_DEBUGPY").map(PathBuf::from) {
+    if let Some(d) = std::env::var_os("LITEBRISK_IDE_DEBUGPY").map(PathBuf::from) {
         if ok(&d) {
             return Some(d);
         }
@@ -294,7 +294,7 @@ pub fn bundled_debugpy() -> Option<PathBuf> {
     dir.ancestors().map(|a| a.join("vendor").join("debugpy-lib")).find(|d| ok(d))
 }
 
-/// Neither the interpreter nor Brisk has debugpy: installing it into the interpreter helps.
+/// Neither the interpreter nor Litebrisk IDE has debugpy: installing it into the interpreter helps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugpyMissing;
 
@@ -307,7 +307,7 @@ impl std::fmt::Display for DebugpyMissing {
 impl std::error::Error for DebugpyMissing {}
 
 pub fn adapter_command(python: &Path) -> Result<AdapterCommand, DebugpyMissing> {
-    if std::env::var_os("BRISK_DEBUGPY").is_none() && has_debugpy(python) {
+    if std::env::var_os("LITEBRISK_IDE_DEBUGPY").is_none() && has_debugpy(python) {
         return Ok(AdapterCommand { program: python.to_path_buf(), args: vec!["-m".into(), "debugpy.adapter".into()], bundled: None });
     }
     let lib = bundled_debugpy().ok_or(DebugpyMissing)?;
@@ -325,8 +325,8 @@ fn bootstrap(lib: &Path) -> String {
 
 pub fn initialize_args() -> Value {
     json!({
-        "clientID": "brisk",
-        "clientName": "Brisk",
+        "clientID": "litebrisk",
+        "clientName": "Litebrisk IDE",
         "adapterID": "debugpy",
         "pathFormat": "path",
         "linesStartAt1": true,
@@ -356,7 +356,7 @@ pub fn launch_args(l: &Launch) -> Value {
     python.extend(l.python_args.iter().cloned());
     let env: serde_json::Map<String, Value> = l.env.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     let mut v = json!({
-        "name": "Brisk",
+        "name": "Litebrisk IDE",
         "type": "python",
         "request": "launch",
         "python": python,
@@ -380,7 +380,7 @@ pub fn launch_args(l: &Launch) -> Value {
 /// Attach to a running Python process: debugpy injects itself (`debugpy --pid`).
 pub fn attach_args(pid: u32, just_my_code: bool) -> Value {
     json!({
-        "name": "Brisk",
+        "name": "Litebrisk IDE",
         "type": "python",
         "request": "attach",
         "processId": pid,

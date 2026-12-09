@@ -34,7 +34,7 @@ json.dump({"meta": {"api-version": "1.0"}, "projects": [{"name": n} for n in nam
 /// The smokes' own Python, made offline in the smoke folder: a `.venv` from an interpreter
 /// on this machine, local wheels in `wheels/` that pip installs from (`PIP_FIND_LINKS`,
 /// `PIP_NO_INDEX`: it never asks PyPI) and a local index for the name suggestions
-/// (`BRISK_PYPI_INDEX`). `preinstall` goes into the venv first. Blocks for seconds.
+/// (`LITEBRISK_IDE_PYPI_INDEX`). `preinstall` goes into the venv first. Blocks for seconds.
 fn setup_smoke_python(root: &Path, preinstall: &[&str]) -> Result<(), String> {
     let base = run::discover_all(root).into_iter().find(|i| i.kind == run::InterpKind::System).ok_or("no Python on this machine")?.path;
     let wheels = root.join("wheels");
@@ -43,10 +43,10 @@ fn setup_smoke_python(root: &Path, preinstall: &[&str]) -> Result<(), String> {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
     let url = format!("file:///{}", wheels.join("simple.json").to_string_lossy().replace('\\', "/").trim_start_matches('/'));
-    // Read by pip and by Brisk's own index fetch; set before anything starts them.
+    // Read by pip and by Litebrisk IDE's own index fetch; set before anything starts them.
     std::env::set_var("PIP_FIND_LINKS", &wheels);
     std::env::set_var("PIP_NO_INDEX", "1");
-    std::env::set_var("BRISK_PYPI_INDEX", url);
+    std::env::set_var("LITEBRISK_IDE_PYPI_INDEX", url);
     let py = run::env::venv::create(&base, &root.join(".venv"))?;
     for req in preinstall {
         let out = std::process::Command::new(&py).args(["-m", "pip", "install", "--disable-pip-version-check", req]).output().map_err(|e| e.to_string())?;
@@ -71,7 +71,7 @@ impl Workspace {
         res.is_ok()
     }
 
-    /// BRISK_SMOKE_PACKAGES=1 on an empty folder (it makes its own venv and local wheels, and
+    /// LITEBRISK_IDE_SMOKE_PACKAGES=1 on an empty folder (it makes its own venv and local wheels, and
     /// never reaches the network): list, filter, install, uninstall.
     pub(in crate::workspace) fn python_packages_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
@@ -132,7 +132,7 @@ impl Workspace {
                 this.smoke_type("demo", window, cx);
             });
             pause(300).await;
-            let hold = std::env::var("BRISK_SMOKE_PACKAGES").as_deref() == Ok("hold");
+            let hold = std::env::var("LITEBRISK_IDE_SMOKE_PACKAGES").as_deref() == Ok("hold");
             let _ = this.update_in(cx, |this, window, cx| {
                 eprintln!("smoke-packages: filter demo -> {:?}", names(this, cx));
                 let f = this.packages.as_ref().unwrap().focus.clone();
@@ -161,7 +161,7 @@ impl Workspace {
         .detach();
     }
 
-    /// BRISK_SMOKE_PKGQUEUE=1 on an empty folder (its own venv holding briskdemo 1.0, local
+    /// LITEBRISK_IDE_SMOKE_PKGQUEUE=1 on an empty folder (its own venv holding briskdemo 1.0, local
     /// wheels briskdemo 2.0 and brisktwo 1.0, a local index; no network): the outdated check,
     /// name suggestions, an install and an upgrade queued behind it (spinner, "Queued"), then
     /// the final list. Also the working set around the suggestions, and one search over a
@@ -211,7 +211,7 @@ impl Workspace {
                     break;
                 }
             }
-            let mode = std::env::var("BRISK_SMOKE_PKGQUEUE").unwrap_or_default();
+            let mode = std::env::var("LITEBRISK_IDE_SMOKE_PKGQUEUE").unwrap_or_default();
             if mode == "popup" {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.smoke_press("down", window, cx);

@@ -176,7 +176,7 @@ impl Workspace {
             return;
         }
         let Some((dir, (name, text, others))) = dirs.iter().find_map(|d| keymap::active_keymap(d).map(|k| (d.clone(), k))) else {
-            self.show_toast("PyCharm uses its built-in keymap, which is Brisk's default already. Nothing to import.".into(), false, cx);
+            self.show_toast("PyCharm uses its built-in keymap, which is Litebrisk IDE's default already. Nothing to import.".into(), false, cx);
             return;
         };
         match keymap::import_xml(&text, &others) {
@@ -184,7 +184,7 @@ impl Workspace {
                 let version = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let mut msg = format!("Imported '{name}' from {version}: {} action(s)", imp.actions);
                 if imp.skipped > 0 {
-                    msg.push_str(&format!(", {} skipped (actions or keys Brisk does not have)", imp.skipped));
+                    msg.push_str(&format!(", {} skipped (actions or keys Litebrisk IDE does not have)", imp.skipped));
                 }
                 if let Some(p) = &imp.foreign_parent {
                     msg.push_str(&format!(". It is based on '{p}'; only its own changes were taken, on top of PyCharm's default keymap"));

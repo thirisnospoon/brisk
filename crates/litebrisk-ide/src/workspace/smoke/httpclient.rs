@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_HTTPCLIENT=1` (on an empty scratch folder, no network needed): the HTTP
+//! `LITEBRISK_IDE_SMOKE_HTTPCLIENT=1` (on an empty scratch folder, no network needed): the HTTP
 //! Client. Starts a small HTTP server on 127.0.0.1 (std `TcpListener`), writes `api.http`
 //! (a file variable, an environment variable, a JSON POST and a slow request) and
 //! `http-client.env.json`, then checks: the ▶ marks, the environment choice, the request
@@ -134,7 +134,7 @@ impl Workspace {
                     t.http_set_env(&frame, &file, Some("dev".into()), cx);
                 }
             });
-            let pref = std::fs::read_to_string(root.join(".brisk").join("http-client.json")).unwrap_or_default();
+            let pref = std::fs::read_to_string(root.join(".litebrisk-ide").join("http-client.json")).unwrap_or_default();
             check(pref.contains("\"api.http\": \"dev\""), "the environment is remembered", &pref);
             let _ = this.update(cx, |t, cx| {
                 if let Some(ed) = t.active_editor().cloned() {
@@ -150,7 +150,7 @@ impl Workspace {
                 &body,
             );
             let head = seen.lock().map(|v| v.last().cloned().unwrap_or_default()).unwrap_or_default();
-            check(head.contains("Content-Type: application/json") && head.contains("User-Agent: Brisk/"), "headers as sent", &head);
+            check(head.contains("Content-Type: application/json") && head.contains("User-Agent: Litebrisk IDE/"), "headers as sent", &head);
             let shown = this
                 .update(cx, |t, cx| {
                     let id = t.http.entries.first().map(|e| e.id);
@@ -184,9 +184,9 @@ impl Workspace {
 
             // History: three saved responses, outside the project's files.
             wait(cx, 300).await;
-            let index = std::fs::read_to_string(root.join(".brisk").join("http-responses").join("index.json")).unwrap_or_default();
-            let n = http_client::history::index(&root.join(".brisk").join("http-responses")).len();
-            check(n == 3, "responses saved in .brisk/http-responses", (n, index.len()));
+            let index = std::fs::read_to_string(root.join(".litebrisk-ide").join("http-responses").join("index.json")).unwrap_or_default();
+            let n = http_client::history::index(&root.join(".litebrisk-ide").join("http-responses")).len();
+            check(n == 3, "responses saved in .litebrisk-ide/http-responses", (n, index.len()));
             eprintln!("smoke-httpclient: OK");
             let _ = this.update(cx, |_, cx| cx.quit());
         })

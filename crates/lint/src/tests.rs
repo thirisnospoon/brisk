@@ -71,7 +71,7 @@ fn noqa() {
 /// Real ruff, when it is installed next to some Python on this machine.
 #[test]
 fn real_ruff() {
-    let root = std::env::temp_dir().join(format!("brisk-lint-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-lint-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let ruff = run::discover_all(&root).iter().find_map(|i| find_ruff(Some(&i.path))).or_else(|| find_ruff(None));
@@ -147,7 +147,7 @@ fn ty_checks_a_project() {
         platform::skip_test("ty", "ty_checks_a_project");
         return;
     };
-    let root = std::env::temp_dir().join(format!("brisk-ty-project-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-ty-project-{}", std::process::id()));
     std::fs::create_dir_all(root.join("pkg")).unwrap();
     std::fs::write(root.join("pkg").join("m.py"), "x: int = 'a'\n").unwrap();
     std::fs::write(root.join("ok.py"), "y: int = 1\n").unwrap();

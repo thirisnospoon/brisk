@@ -2,8 +2,8 @@
 # Prints a table and exits with 1 when a limit is exceeded (2 when something cannot be measured).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\budget.ps1 [-Build] [-Package] [-Runs 3]
-#       [-Exe target\release\brisk.exe] [-Zip dist\x.zip] [-Project examples\demo_project]
-#       [-SmokeExe target\smoke\brisk.exe] [-NoMembudget] [-SizeOnly] [-Out results.json]
+#       [-Exe target\release\litebrisk-ide.exe] [-Zip dist\x.zip] [-Project examples\demo_project]
+#       [-SmokeExe target\smoke\litebrisk-ide.exe] [-NoMembudget] [-SizeOnly] [-Out results.json]
 #
 # The work, the limits and what each number means are in `cargo xtask budget`
 # (xtask\src\budget.rs, or `cargo xtask budget --help`); this keeps the old command working.

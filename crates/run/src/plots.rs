@@ -1,15 +1,15 @@
-//! Plots of a run in Brisk's Plots tool window, as PyCharm's "Show plots in tool window": a
-//! small matplotlib backend (`brisk_mpl`, on PYTHONPATH and chosen with MPLBACKEND) whose
-//! `plt.show()` saves the open figures as PNG files into a folder Brisk reads. Nothing runs
+//! Plots of a run in Litebrisk IDE's Plots tool window, as PyCharm's "Show plots in tool window": a
+//! small matplotlib backend (`litebrisk_mpl`, on PYTHONPATH and chosen with MPLBACKEND) whose
+//! `plt.show()` saves the open figures as PNG files into a folder Litebrisk IDE reads. Nothing runs
 //! when the program does not use matplotlib.
 
 use crate::Command;
 use std::path::{Path, PathBuf};
 
 /// The backend module. It writes `<time in ns>-<figure number>.png` (a `.part` file first,
-/// so Brisk never reads half a picture) and closes the figures, as a window backend's
+/// so Litebrisk IDE never reads half a picture) and closes the figures, as a window backend's
 /// `show()` returns once its windows are closed.
-pub const BACKEND: &str = r#""""Brisk's matplotlib backend: plt.show() hands the figures to the Plots tool window."""
+pub const BACKEND: &str = r#""""Litebrisk IDE's matplotlib backend: plt.show() hands the figures to the Plots tool window."""
 import os
 import time
 
@@ -19,7 +19,7 @@ from matplotlib.backends.backend_agg import _BackendAgg
 
 
 def _save_figures():
-    folder = os.environ.get("BRISK_PLOTS_DIR")
+    folder = os.environ.get("LITEBRISK_IDE_PLOTS_DIR")
     if not folder:
         return
     os.makedirs(folder, exist_ok=True)
@@ -29,7 +29,7 @@ def _save_figures():
             manager.canvas.figure.savefig(name + ".part", format="png")
             os.replace(name + ".part", name)
         except Exception as e:
-            print("Brisk plots: cannot save figure %s: %s" % (manager.num, e))
+            print("Litebrisk IDE plots: cannot save figure %s: %s" % (manager.num, e))
 
 
 @_Backend.export
@@ -41,7 +41,7 @@ class _BackendBrisk(_BackendAgg):
 "#;
 
 fn base() -> PathBuf {
-    std::env::temp_dir().join("brisk-plots")
+    std::env::temp_dir().join("litebrisk-plots")
 }
 
 /// The folder the plots of the project at `root` go to.
@@ -52,10 +52,10 @@ pub fn plots_dir(root: &Path) -> PathBuf {
     base().join(format!("{:016x}", h.finish()))
 }
 
-/// The folder that holds `brisk_mpl.py`, written when it is missing or old.
+/// The folder that holds `litebrisk_mpl.py`, written when it is missing or old.
 fn backend_dir() -> std::io::Result<PathBuf> {
     let dir = base().join("backend");
-    let file = dir.join("brisk_mpl.py");
+    let file = dir.join("litebrisk_mpl.py");
     if std::fs::read_to_string(&file).ok().as_deref() != Some(BACKEND) {
         std::fs::create_dir_all(&dir)?;
         std::fs::write(&file, BACKEND)?;
@@ -76,8 +76,8 @@ pub fn apply(cmd: &mut Command, root: &Path) -> std::io::Result<()> {
         None => dir.display().to_string(),
     };
     cmd.env.insert("PYTHONPATH".into(), pp);
-    cmd.env.insert("MPLBACKEND".into(), "module://brisk_mpl".into());
-    cmd.env.insert("BRISK_PLOTS_DIR".into(), plots_dir(root).display().to_string());
+    cmd.env.insert("MPLBACKEND".into(), "module://litebrisk_mpl".into());
+    cmd.env.insert("LITEBRISK_IDE_PLOTS_DIR".into(), plots_dir(root).display().to_string());
     Ok(())
 }
 
@@ -99,15 +99,15 @@ mod tests {
         let root = Path::new("C:/proj");
         let mut cmd = Command { program: "python".into(), args: vec![], cwd: root.into(), env: HashMap::from([("PYTHONPATH".into(), "C:/proj".into())]) };
         apply(&mut cmd, root).unwrap();
-        assert_eq!(cmd.env["MPLBACKEND"], "module://brisk_mpl");
+        assert_eq!(cmd.env["MPLBACKEND"], "module://litebrisk_mpl");
         assert!(cmd.env["PYTHONPATH"].starts_with("C:/proj"));
         assert!(cmd.env["PYTHONPATH"].ends_with("backend"));
-        assert_eq!(cmd.env["BRISK_PLOTS_DIR"], plots_dir(root).display().to_string());
+        assert_eq!(cmd.env["LITEBRISK_IDE_PLOTS_DIR"], plots_dir(root).display().to_string());
         assert_eq!(plots_dir(root), plots_dir(Path::new("c:/PROJ")));
         // A configuration that picks a backend keeps it.
         let mut own = Command { env: HashMap::from([("MPLBACKEND".into(), "TkAgg".into())]), ..cmd.clone() };
         apply(&mut own, root).unwrap();
         assert_eq!(own.env["MPLBACKEND"], "TkAgg");
-        assert!(!own.env.contains_key("BRISK_PLOTS_DIR"));
+        assert!(!own.env.contains_key("LITEBRISK_IDE_PLOTS_DIR"));
     }
 }

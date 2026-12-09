@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_AUTOTEST=1 on an empty folder: a unittest run, Toggle Auto-test on its tab, a
+//! LITEBRISK_IDE_SMOKE_AUTOTEST=1 on an empty folder: a unittest run, Toggle Auto-test on its tab, a
 //! save that breaks the test (the run starts again by itself and fails), a save while it is
 //! off (no run). Exits with 1 on a failure. `=hold` stays open with Auto-test on (for
 //! ui-shot).
@@ -55,7 +55,7 @@ impl Workspace {
             let _ = this.update_in(cx, |t, window, cx| t.toggle_auto_test_for_smoke(window, cx));
             let on = this.update(cx, |t, cx| state(t, cx).3).unwrap_or(0);
             check(on == 1, format!("auto-test on -> {on} tab(s)"));
-            if std::env::var("BRISK_SMOKE_AUTOTEST").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_AUTOTEST").as_deref() == Ok("hold") {
                 eprintln!("smoke-autotest: holding");
                 return;
             }

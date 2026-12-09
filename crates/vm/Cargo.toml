@@ -3,7 +3,7 @@ name = "vm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Brisk Engine: a Linux VM on Windows Hypervisor Platform for containers, without Docker Desktop or WSL"
+description = "Litebrisk IDE Engine: a Linux VM on Windows Hypervisor Platform for containers, without Docker Desktop or WSL"
 
 [dependencies]
 

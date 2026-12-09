@@ -36,7 +36,7 @@ impl Conn {
     }
 
     pub fn request(&mut self, method: &str, path: &str, body: Option<&[u8]>) -> std::io::Result<Response> {
-        let mut head = format!("{method} {path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: Brisk\r\n");
+        let mut head = format!("{method} {path} HTTP/1.1\r\nHost: docker\r\nUser-Agent: Litebrisk IDE\r\n");
         if let Some(b) = body {
             head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
         } else if method != "GET" && method != "HEAD" {

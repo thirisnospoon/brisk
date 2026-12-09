@@ -65,7 +65,7 @@ impl Workspace {
         }
         let python = self.interpreter(cx).map(|i| i.path).unwrap_or_else(|| PathBuf::from("python"));
         #[cfg(feature = "smoke")]
-        let python = std::env::var_os("BRISK_SMOKE_NB_PYTHON").map(PathBuf::from).unwrap_or(python);
+        let python = std::env::var_os("LITEBRISK_IDE_SMOKE_NB_PYTHON").map(PathBuf::from).unwrap_or(python);
         let env = kernel_env(&self.root, &python);
         // Relative paths in a notebook start at its folder, as in Jupyter.
         let cwd = nb.read(cx).path.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());

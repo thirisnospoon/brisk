@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_MAP=1 on an empty folder: the scrollbar's map mode. Turns the map on (not
+//! LITEBRISK_IDE_SMOKE_MAP=1 on an empty folder: the scrollbar's map mode. Turns the map on (not
 //! saved), opens a 3,000-line Python file and checks the map's width, its colours (a comment
 //! line in the comment colour, a string line in the string colour), that an edit inside a line
 //! re-lexes that line only, that opening a `"""` re-lexes the lines after it and closing it
@@ -42,7 +42,7 @@ fn close(a: [u8; 3], b: gpui::Hsla) -> bool {
 
 impl Workspace {
     pub(in crate::workspace) fn map_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mode = std::env::var("BRISK_SMOKE_MAP").unwrap_or_default();
+        let mode = std::env::var("LITEBRISK_IDE_SMOKE_MAP").unwrap_or_default();
         let mut s = settings::current();
         s.scrollbar_map = true;
         settings::apply(&s);

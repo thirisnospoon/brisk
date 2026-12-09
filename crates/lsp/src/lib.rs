@@ -89,7 +89,7 @@ fn answer_server(method: &str, params: &Value, config: &Mutex<Value>) -> Value {
             )
         }
         // The result must say whether the edit was applied; `null` is not an answer.
-        "workspace/applyEdit" => json!({"applied": false, "failureReason": "Brisk does not apply edits a server sends on its own"}),
+        "workspace/applyEdit" => json!({"applied": false, "failureReason": "Litebrisk IDE does not apply edits a server sends on its own"}),
         _ => Value::Null,
     }
 }
@@ -750,7 +750,7 @@ fn exe(name: &str) -> String {
 }
 
 /// A tool installed next to a Python interpreter (`.venv\Scripts\ty.exe`); with `None`, on
-/// PATH, else the copy bundled with Brisk.
+/// PATH, else the copy bundled with Litebrisk IDE.
 pub fn find_tool(name: &str, python: Option<&Path>) -> Option<PathBuf> {
     // Restricted mode: an interpreter folder may be the project's own virtual environment.
     if let Some(dir) = python.and_then(Path::parent).filter(|_| !platform::trust::restricted()) {
@@ -796,7 +796,7 @@ impl Server {
         }
         let s = Self::launch("ty", ty, &["server"], root, &env, settings)?;
         if s.enc != Encoding::Utf32 {
-            return Err("ty uses UTF-16 positions; Brisk needs utf-32 (update ty)".into());
+            return Err("ty uses UTF-16 positions; Litebrisk IDE needs utf-32 (update ty)".into());
         }
         Ok(s)
     }
@@ -867,7 +867,7 @@ impl Server {
         let enc = match init.pointer("/capabilities/positionEncoding").and_then(Value::as_str).unwrap_or("utf-16") {
             "utf-32" => Encoding::Utf32,
             "utf-16" => Encoding::Utf16,
-            other => return Err(format!("{name} uses {other} positions, which Brisk does not support")),
+            other => return Err(format!("{name} uses {other} positions, which Litebrisk IDE does not support")),
         };
         client.notify("initialized", json!({}));
         Ok(Server { client, name, enc, docs: Arc::default() })

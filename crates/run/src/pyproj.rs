@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn lock_file_wins() {
-        let dir = std::env::temp_dir().join(format!("brisk-pyproj-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-pyproj-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(detect(&dir), None);

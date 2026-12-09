@@ -1,10 +1,10 @@
-//! `cargo xtask <task>` (the alias is in `.cargo/config.toml`): Brisk's release tasks, in Rust
+//! `cargo xtask <task>` (the alias is in `.cargo/config.toml`): Litebrisk IDE's release tasks, in Rust
 //! so that they run wherever Cargo does.
 //!
-//! - `package-portable [--no-build]`: `dist/Brisk-<version>-windows-x64.zip` (see `package.rs`).
+//! - `package-portable [--no-build]`: `dist/litebrisk-ide-<version>-windows-x64.zip` (see `package.rs`).
 //! - `budget [options]`: size, startup and memory of the release build against its limits
 //!   (see `budget.rs`, or `cargo xtask budget --help`).
-//! - `package-setup [--no-build]`: `dist/Brisk-<version>-setup.exe`, the installer with the
+//! - `package-setup [--no-build]`: `dist/litebrisk-ide-<version>-setup.exe`, the installer with the
 //!   zip inside (see `setup.rs`).
 //!
 //! `scripts\package-portable.ps1` and `scripts\budget.ps1` are wrappers that call these.
@@ -19,8 +19,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask <task>
 
 tasks:
-  package-portable [--no-build]   build dist/Brisk-<version>-windows-x64.zip
-  package-setup [--no-build]      build dist/Brisk-<version>-setup.exe (the zip too)
+  package-portable [--no-build]   build dist/litebrisk-ide-<version>-windows-x64.zip
+  package-setup [--no-build]      build dist/litebrisk-ide-<version>-setup.exe (the zip too)
   budget [options]                check size, startup and memory (--help for the options)";
 
 fn main() -> ExitCode {
@@ -57,15 +57,15 @@ fn cargo(args: &[&str]) -> Result<(), String> {
     }
 }
 
-/// Signs `file` with the command in `BRISK_SIGN`, where `{file}` stands for the path; with
-/// no `BRISK_SIGN` the release stays unsigned. For example, with signtool and a certificate
+/// Signs `file` with the command in `LITEBRISK_IDE_SIGN`, where `{file}` stands for the path; with
+/// no `LITEBRISK_IDE_SIGN` the release stays unsigned. For example, with signtool and a certificate
 /// in the store: `signtool sign /fd sha256 /tr http://time.certum.pl /td sha256 /a {file}`.
 ///
 /// This Authenticode signature is for Windows (SmartScreen, "Verified publisher"); the in-app
 /// update trusts the signed manifest of [`sign_update`] instead.
 fn sign(file: &Path) -> Result<(), String> {
-    let Ok(template) = std::env::var("BRISK_SIGN") else {
-        eprintln!("warning: BRISK_SIGN is not set, {} stays unsigned", file.display());
+    let Ok(template) = std::env::var("LITEBRISK_IDE_SIGN") else {
+        eprintln!("warning: LITEBRISK_IDE_SIGN is not set, {} stays unsigned", file.display());
         return Ok(());
     };
     let line = template.replace("{file}", &format!("\"{}\"", file.display()));
@@ -80,14 +80,14 @@ fn sign(file: &Path) -> Result<(), String> {
 
 /// Writes `<zip>.sig.json`, the signed update manifest of `zip` (see
 /// `update::manifest`), with the ed25519 key in the file named by
-/// `BRISK_UPDATE_KEY_FILE`. Without it the zip gets no manifest (with a warning), so local
+/// `LITEBRISK_IDE_UPDATE_KEY_FILE`. Without it the zip gets no manifest (with a warning), so local
 /// builds still work; installed copies then refuse to update to it in place.
 fn sign_update(zip: &Path, version: &str) -> Result<(), String> {
     let manifest = update::manifest::path_for(zip);
     // A manifest of an earlier build of the same version would not match this zip.
     let _ = std::fs::remove_file(&manifest);
-    let Some(key) = std::env::var_os("BRISK_UPDATE_KEY_FILE").filter(|k| !k.is_empty()) else {
-        eprintln!("warning: BRISK_UPDATE_KEY_FILE is not set, so {} gets no signed update manifest", zip.display());
+    let Some(key) = std::env::var_os("LITEBRISK_IDE_UPDATE_KEY_FILE").filter(|k| !k.is_empty()) else {
+        eprintln!("warning: LITEBRISK_IDE_UPDATE_KEY_FILE is not set, so {} gets no signed update manifest", zip.display());
         return Ok(());
     };
     let seed = update::manifest::read_key_file(Path::new(&key))?;
@@ -97,7 +97,9 @@ fn sign_update(zip: &Path, version: &str) -> Result<(), String> {
     update::manifest::verify_zip(zip, &[key])?;
     println!("Signed update manifest {} (public key {public})", out.display());
     if !update::UPDATE_PUBLIC_KEYS.iter().any(|k| update::manifest::public_key(k) == Some(key)) {
-        eprintln!("warning: the key in BRISK_UPDATE_KEY_FILE is not in UPDATE_PUBLIC_KEYS, so this Brisk will not install the release in place");
+        eprintln!(
+            "warning: the key in LITEBRISK_IDE_UPDATE_KEY_FILE is not in UPDATE_PUBLIC_KEYS, so this Litebrisk IDE will not install the release in place"
+        );
     }
     Ok(())
 }

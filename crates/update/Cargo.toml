@@ -3,10 +3,10 @@ name = "update"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Brisk's updates from GitHub Releases: the latest release, its signed manifest, its download and the file swap of a portable install"
+description = "Litebrisk IDE's updates from GitHub Releases: the latest release, its signed manifest, its download and the file swap of a portable install"
 
 [features]
-# BRISK_UPDATE_FEED, BRISK_UPDATE_TEST_KEY and file:// feeds in an optimized build (the smoke
+# LITEBRISK_IDE_UPDATE_FEED, LITEBRISK_IDE_UPDATE_TEST_KEY and file:// feeds in an optimized build (the smoke
 # build). Debug builds and tests have them anyway; release builds never.
 test-feed = []
 

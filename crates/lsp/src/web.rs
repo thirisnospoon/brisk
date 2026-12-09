@@ -1,4 +1,4 @@
-//! Frontend language servers that come with the project: Vue's (Volar) and ESLint's. Brisk
+//! Frontend language servers that come with the project: Vue's (Volar) and ESLint's. Litebrisk IDE
 //! downloads neither; each runs only when the project has it in `node_modules` (and Node is
 //! on `PATH`), starts with the first file that needs it and is stopped like the others by
 //! [`crate::manager`] (keys [`VOLAR`] and [`ESLINT`]).
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn project_servers() {
-        let dir = std::env::temp_dir().join(format!("brisk-web-lsp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-web-lsp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let make = |rel: &str| {
             let p = dir.join(rel);

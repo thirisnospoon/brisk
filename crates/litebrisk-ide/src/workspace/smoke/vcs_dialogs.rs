@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_REBASE=1` and `BRISK_SMOKE_CLONE=1` on an empty folder. REBASE makes the
+//! `LITEBRISK_IDE_SMOKE_REBASE=1` and `LITEBRISK_IDE_SMOKE_CLONE=1` on an empty folder. REBASE makes the
 //! folder a repository with four commits and drives Interactively Rebase from Here… through
 //! its keys: c3 squashed into c2 with a typed message, c4 reworded, then checks the log. It
 //! then rebases from the root with Edit on c1, checks the branch label and VCS Operations
@@ -120,7 +120,7 @@ impl Workspace {
                 this.rebase_smoke_select("c4", cx);
                 cx.notify();
             });
-            if hold("BRISK_SMOKE_REBASE") {
+            if hold("LITEBRISK_IDE_SMOKE_REBASE") {
                 eprintln!("smoke-rebase: holding the dialog open");
                 return;
             }
@@ -204,7 +204,7 @@ impl Workspace {
             wait_until(&this, cx, 2000, |this, cx| this.clone_smoke_fields().is_some_and(|(_, d)| d.read(cx).text_string() == target.to_string_lossy())).await;
             let dir = this.update(cx, |this, cx| this.clone_smoke_fields().map(|(_, d)| d.read(cx).text_string())).ok().flatten().unwrap_or_default();
             check(&mut failed, "clone", "directory follows the URL", Path::new(&dir) == target, dir);
-            if hold("BRISK_SMOKE_CLONE") {
+            if hold("LITEBRISK_IDE_SMOKE_CLONE") {
                 eprintln!("smoke-clone: holding the dialog open");
                 return;
             }

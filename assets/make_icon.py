@@ -1,4 +1,4 @@
-"""Draws the Brisk icon (assets/brisk.png, assets/brisk.ico). Needs Pillow: `python assets/make_icon.py`."""
+"""Draws the Litebrisk IDE icon (assets/litebrisk-ide.png, assets/litebrisk-ide.ico). Needs Pillow: `python assets/make_icon.py`."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -52,9 +52,9 @@ def draw():
 
 def main():
     img = draw()
-    img.resize((256, 256), Image.LANCZOS).save(HERE / "brisk.png")
+    img.resize((256, 256), Image.LANCZOS).save(HERE / "litebrisk-ide.png")
     sizes = [(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)]
-    img.save(HERE / "brisk.ico", sizes=sizes)
+    img.save(HERE / "litebrisk-ide.ico", sizes=sizes)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_MEMBUDGET=1` (on a scratch copy of a project: writes `mb_flood.py` and
+//! `LITEBRISK_IDE_SMOKE_MEMBUDGET=1` (on a scratch copy of a project: writes `mb_flood.py` and
 //! `mb_tabs/`): runs a script printing 200k lines, opens and closes 50 tabs, runs Find in
 //! Files (in between, the background tabs drop their syntax trees as idle tabs do, see
 //! `workspace/memory_ui.rs`), then prints the working set, private bytes and live child processes and exits with
@@ -22,7 +22,7 @@ fn mb(b: u64) -> u64 {
 
 impl Workspace {
     pub(in crate::workspace) fn membudget_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let arg = std::env::var("BRISK_SMOKE_MEMBUDGET").unwrap_or_default();
+        let arg = std::env::var("LITEBRISK_IDE_SMOKE_MEMBUDGET").unwrap_or_default();
         let hold = arg == "hold";
         let budget = arg.parse::<u64>().ok().filter(|&n| n > 1).unwrap_or(DEFAULT_BUDGET_MB);
         let root = self.root.clone();

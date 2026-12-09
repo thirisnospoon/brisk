@@ -1,5 +1,5 @@
 //! The trigram index behind Find in Files ([`index::TrigramIndex`]): read back from
-//! Brisk's cache and brought up to date in the background when the project opens (reading
+//! Litebrisk IDE's cache and brought up to date in the background when the project opens (reading
 //! only files whose size or modification time changed), again when the file list changes and
 //! when Find in Files opens. A search then reads only the files that can match, plus every
 //! file saved or open since the index was built; a query the index cannot narrow, or a file
@@ -54,7 +54,7 @@ fn rel(root: &Path, p: &Path) -> Option<String> {
 impl Workspace {
     /// Brings the index up to date in the background. `Refresh::List` builds it when it is
     /// missing or was built over another file list; `Refresh::Saves` reads only the files
-    /// Brisk saved since; `Refresh::Disk` also looks for files other programs changed (one
+    /// Litebrisk IDE saved since; `Refresh::Disk` also looks for files other programs changed (one
     /// listing per folder). Only files with a new size or modification time are read.
     pub(super) fn ensure_text_index(&mut self, how: Refresh, cx: &mut Context<Self>) {
         let Some(files) = self.files.clone() else { return };
@@ -115,7 +115,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Files Brisk saved: searched whatever the index says until an update has read them.
+    /// Files Litebrisk IDE saved: searched whatever the index says until an update has read them.
     /// The indexes read them lazily: the symbol index when it is next used, the trigram
     /// index now if Find in Files is open (it is searching), else when it opens.
     pub(super) fn text_files_saved(&mut self, saved: &[PathBuf], cx: &mut Context<Self>) {

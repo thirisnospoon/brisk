@@ -1,6 +1,6 @@
-//! `BRISK_SMOKE_VCS=1` on an empty scratch folder: makes it a Git repository and checks the
+//! `LITEBRISK_IDE_SMOKE_VCS=1` on an empty scratch folder: makes it a Git repository and checks the
 //! VCS work of w5 phase by phase (V1: the diff viewer, V2: the merge window). Never run it on
-//! a real project: it commits there. `BRISK_SMOKE_VCS_HOLD=<phase>` stops at that phase with
+//! a real project: it commits there. `LITEBRISK_IDE_SMOKE_VCS_HOLD=<phase>` stops at that phase with
 //! the window open (`diff`: the live side-by-side diff; `unified`: the unified one; `merge`:
 //! the merge window as it opens; `merged`: after resolving, before Apply; `annotate`: a file
 //! annotated; `previous`: Annotate Previous Revision's tab; `popup`: a change marker's popup;
@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 fn hold(phase: &str) -> bool {
-    std::env::var("BRISK_SMOKE_VCS_HOLD").is_ok_and(|v| v == phase)
+    std::env::var("LITEBRISK_IDE_SMOKE_VCS_HOLD").is_ok_and(|v| v == phase)
 }
 
 async fn pause(bg: &gpui::BackgroundExecutor, ms: u64) {
@@ -76,7 +76,7 @@ impl Workspace {
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             Self::smoke_vcs_diff(&this, cx, &bg, &root).await;
-            let held = |p: &[&str]| std::env::var_os("BRISK_SMOKE_VCS_HOLD").is_none() || p.iter().any(|p| hold(p));
+            let held = |p: &[&str]| std::env::var_os("LITEBRISK_IDE_SMOKE_VCS_HOLD").is_none() || p.iter().any(|p| hold(p));
             if held(&["merge", "merged"]) {
                 Self::smoke_vcs_merge(&this, cx, &bg, &root).await;
             }
@@ -94,7 +94,7 @@ impl Workspace {
             }
             let _ = this.update(cx, |_, cx| {
                 eprintln!("smoke-vcs: done");
-                if std::env::var_os("BRISK_SMOKE_VCS_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_VCS_HOLD").is_none() {
                     cx.quit();
                 }
             });

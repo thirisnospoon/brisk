@@ -51,7 +51,7 @@ pub fn spawn(l: &Launch) -> std::io::Result<(Child, mpsc::Receiver<(&'static str
     }
     platform::process::no_window(&mut cmd);
     let mut child = cmd.spawn()?;
-    // Dies with Brisk, and `kill_tree` on stop ends the test workers it started.
+    // Dies with Litebrisk IDE, and `kill_tree` on stop ends the test workers it started.
     platform::process::adopt(&child);
     let (tx, rx) = mpsc::channel();
     fn pump(r: impl Read + Send + 'static, cat: &'static str, tx: mpsc::Sender<(&'static str, String)>) {

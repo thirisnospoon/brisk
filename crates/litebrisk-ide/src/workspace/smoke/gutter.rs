@@ -1,9 +1,9 @@
-//! `BRISK_SMOKE_GUTTER=1` (on an empty folder: writes `gutter.py`): the editor gutter with
+//! `LITEBRISK_IDE_SMOKE_GUTTER=1` (on an empty folder: writes `gutter.py`): the editor gutter with
 //! real Windows mouse messages (WM_MOUSEMOVE) and the cursor style the editor then gives its
 //! hitbox (GPUI applies it only while the real pointer is over the window, so GetCursor
 //! cannot see it from posted messages). Over a line number: the hand and a faint
 //! breakpoint; over a breakpoint: the hand and its tooltip (line, condition); over ▶ and a
-//! fold marker: the hand; over the text: the I-beam. `BRISK_SMOKE_GUTTER_HOLD=preview|tip`
+//! fold marker: the hand; over the text: the I-beam. `LITEBRISK_IDE_SMOKE_GUTTER_HOLD=preview|tip`
 //! stops in that state for a screenshot.
 
 use crate::editor::breakpoints::Breakpoint;
@@ -25,7 +25,7 @@ impl Workspace {
         // A breakpoint with a condition on `return os.sep` (line 6).
         ed.update(cx, |e, _| e.set_breakpoints(&[(5, Breakpoint::new(Some("x > 1".into())))]));
         let scale = window.scale_factor();
-        let hold = std::env::var("BRISK_SMOKE_GUTTER_HOLD").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_GUTTER_HOLD").unwrap_or_default();
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             let pause = |ms| bg.timer(Duration::from_millis(ms));

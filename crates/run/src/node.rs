@@ -1,7 +1,7 @@
 //! Node.js runs, as PyCharm's npm and Node.js configurations: a `package.json` script through
 //! the project's package manager (npm, pnpm, yarn or bun, chosen by the lock file), and a
 //! JS / TS file with node (TypeScript through the project's `tsx` when it has one, else
-//! node's own type stripping). No Node code ships with Brisk: the tools come from the project
+//! node's own type stripping). No Node code ships with Litebrisk IDE: the tools come from the project
 //! (`node_modules/.bin`) or PATH.
 
 use crate::config::{RunConfig, RunKind};
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn manager_from_lock_and_field() {
-        let d = std::env::temp_dir().join(format!("brisk-node-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-node-{}", std::process::id()));
         let sub = d.join("pkg");
         std::fs::create_dir_all(&sub).unwrap();
         assert_eq!(Manager::detect(&sub), Manager::Npm);
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn npm_args_go_after_double_dash() {
-        let d = std::env::temp_dir().join(format!("brisk-node-npm-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-node-npm-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("package.json"), "{}").unwrap();
         let mut c = RunConfig::for_npm(&d, &d.join("package.json"), "dev");

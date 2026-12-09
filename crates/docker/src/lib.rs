@@ -1,6 +1,6 @@
-//! Docker in Brisk, like PyCharm's Docker plugin: Brisk talks the Docker Engine API to an
+//! Docker in Litebrisk IDE, like PyCharm's Docker plugin: Litebrisk IDE talks the Docker Engine API to an
 //! engine that already runs (Docker Desktop's or Podman's pipe, a Unix socket, or another
-//! machine's engine through `ssh`). No `docker` CLI is needed and Brisk does not start a VM.
+//! machine's engine through `ssh`). No `docker` CLI is needed and Litebrisk IDE does not start a VM.
 //! Every call blocks: run them in the background.
 
 mod http;
@@ -434,20 +434,21 @@ mod tests {
         assert_eq!(parse_stamp("1970-01-02T00:00:01Z"), Some((86401, 0)));
     }
 
-    /// Against a real host: `BRISK_DOCKER_TEST_HOST=dev-server cargo test -p docker -- --ignored`.
+    /// Against a real host: `LITEBRISK_IDE_DOCKER_TEST_HOST=dev-server cargo test -p docker -- --ignored`.
     /// Lists, then starts, stops and removes a container of its own (made from an image the
-    /// host already has, labelled `brisk.test`), reading its logs on the way.
+    /// host already has, labelled `litebrisk.test`), reading its logs on the way.
     #[test]
     #[ignore]
     fn engine_over_ssh() {
-        let Ok(host) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
+        let Ok(host) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
         let c = Client::new(Engine::Ssh(host));
         let info = c.info().unwrap();
         assert!(!info.version.is_empty());
         let images = c.images().unwrap();
         let image = images.iter().find(|i| i.tags.iter().any(|t| t.contains("alpine"))).or(images.first()).expect("an image").name();
-        let name = format!("brisk-test-{}", std::process::id());
-        let body = serde_json::json!({ "Image": image, "Entrypoint": ["sh", "-c", "echo hello from brisk; sleep 60"], "Labels": { "brisk.test": "1" } });
+        let name = format!("litebrisk-test-{}", std::process::id());
+        let body =
+            serde_json::json!({ "Image": image, "Entrypoint": ["sh", "-c", "echo hello from litebrisk; sleep 60"], "Labels": { "litebrisk.test": "1" } });
         let r = c.request("POST", &format!("/containers/create?name={name}"), Some(body.to_string().as_bytes())).unwrap();
         assert!(r.ok(), "{}", r.error());
         c.start(&name).unwrap();
@@ -455,7 +456,7 @@ mod tests {
         assert!(listed.iter().any(|x| x.name == name && x.running()), "{listed:?}");
         std::thread::sleep(std::time::Duration::from_millis(800));
         let logs = c.logs(&name, None, 100).unwrap();
-        assert_eq!(logs.last().map(|l| l.1.as_str()), Some("hello from brisk"), "{logs:?}");
+        assert_eq!(logs.last().map(|l| l.1.as_str()), Some("hello from litebrisk"), "{logs:?}");
         assert!(c.logs(&name, Some(logs[0].0), 100).unwrap().is_empty());
         assert!(c.remove(&name, false).is_err(), "a running container is not removed without force");
         c.stop(&name).unwrap();

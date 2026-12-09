@@ -1,4 +1,4 @@
-"""Brisk test runner plugin: reports pytest progress as JSON lines to $BRISK_TEST_EVENTS.
+"""Litebrisk IDE test runner plugin: reports pytest progress as JSON lines to $LITEBRISK_IDE_TEST_EVENTS.
 
 Loaded through PYTEST_PLUGINS, so the command line stays a plain `python -m pytest ...`.
 Only reporting hooks are used; collection and execution are pytest's own.
@@ -13,7 +13,7 @@ _reports = {}
 def _emit(**ev):
     global _out
     if _out is None:
-        path = os.environ.get("BRISK_TEST_EVENTS")
+        path = os.environ.get("LITEBRISK_IDE_TEST_EVENTS")
         if not path:
             return
         _out = open(path, "a", encoding="utf-8")
@@ -46,7 +46,7 @@ def pytest_collection_finish(session):
 
 def pytest_collection_modifyitems(session, config, items):
     # "Rerun Failed Tests First": the IDE lists the last run's failures in this file.
-    path = os.environ.get("BRISK_TESTS_FIRST")
+    path = os.environ.get("LITEBRISK_IDE_TESTS_FIRST")
     if not path:
         return
     try:

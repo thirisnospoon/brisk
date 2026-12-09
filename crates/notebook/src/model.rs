@@ -1,4 +1,4 @@
-//! The `.ipynb` file: nbformat 4 JSON. Brisk edits a cell's source, outputs and execution
+//! The `.ipynb` file: nbformat 4 JSON. Litebrisk IDE edits a cell's source, outputs and execution
 //! count and adds, removes and moves cells; every other field (metadata, attachments, fields
 //! of newer nbformat versions) is kept as it was read. Saving writes what Jupyter writes:
 //! keys sorted, one space of indent, text split into lines, a final newline. A notebook

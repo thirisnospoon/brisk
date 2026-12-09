@@ -106,7 +106,7 @@ pub(crate) fn load(base: &Path, magic: &[u8; 8], version: u32) -> Option<(Bytes,
 
 fn load_file(path: &Path, magic: &[u8; 8], version: u32) -> Option<(Bytes, usize)> {
     let f = std::fs::File::open(path).ok()?;
-    // SAFETY: the file is Brisk's own and is never written after it got its name (see
+    // SAFETY: the file is Litebrisk IDE's own and is never written after it got its name (see
     // `save`); a file changed under the map anyway fails the checksum or the bounds checks
     // of the reader, which never trusts an offset it has not checked.
     let map = unsafe { memmap2::Mmap::map(&f) }.ok()?;

@@ -145,7 +145,7 @@ pub fn docker_marks(name: &str, text: &str) -> Vec<(usize, DockerMark)> {
 }
 
 /// The project folder where the engine behind `via` sees it: uploaded to
-/// `~/brisk-projects/<name>` for an engine over ssh, the folder itself here. Blocks.
+/// `~/litebrisk-projects/<name>` for an engine over ssh, the folder itself here. Blocks.
 pub fn project_dir(root: &Path, via: Option<&str>) -> Result<String, String> {
     match via {
         Some(h) => {
@@ -273,7 +273,7 @@ pub fn project_name(root: &Path) -> String {
     }
 }
 
-/// [`project_name`] and a short hash of the whole path, for what Brisk itself names per
+/// [`project_name`] and a short hash of the whole path, for what Litebrisk IDE itself names per
 /// project (a dev container and its images): `C:\a\backend` and `C:\b\backend` must not
 /// share a container, or bringing up one removes the other's.
 pub fn unique_name(root: &Path) -> String {
@@ -289,7 +289,7 @@ pub(crate) fn path_hash(root: &Path) -> u64 {
 }
 
 /// The label that records, on each dev container, the project folder it was made for.
-const PROJECT_LABEL: &str = "brisk.project";
+const PROJECT_LABEL: &str = "litebrisk.project";
 
 /// The dev containers in `listing` (`docker ps` lines of `<name>\t<project folder>`) whose
 /// project folder is gone while the folder it was in is still there: the project was
@@ -321,7 +321,7 @@ pub struct Up {
 }
 
 /// Where `docker` runs: this machine (the project folder as it is) or an engine's host over
-/// ssh (an uploaded copy in `~/brisk-projects/<name>`).
+/// ssh (an uploaded copy in `~/litebrisk-projects/<name>`).
 struct Place<'a> {
     via: Option<&'a str>,
     /// The project folder where `docker` sees it.
@@ -514,7 +514,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
     }
 
     let unique = unique_name(root);
-    let container = format!("brisk-dev-{unique}");
+    let container = format!("litebrisk-dev-{unique}");
     let workspace = str_of("workspaceFolder")
         .unwrap_or_else(|| format!("/workspaces/{}", root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name.clone())));
     // A changed devcontainer.json, or project folder on the engine's side (what is mounted),
@@ -526,7 +526,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         "--filter".into(),
         format!("name=^{container}$"),
         "--format".into(),
-        "{{.State}} {{.Label \"brisk.devcontainer\"}}".into(),
+        "{{.State}} {{.Label \"litebrisk.devcontainer\"}}".into(),
     ])?;
     if let Some(line) = existing.lines().map(str::trim).find(|l| !l.is_empty()) {
         let (state, label) = line.split_once(' ').unwrap_or((line, ""));
@@ -551,7 +551,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("{file}: build has no dockerfile"))?;
             let context = build.get("context").and_then(Value::as_str).unwrap_or(".");
-            let tag = format!("brisk-dev-{unique}:latest");
+            let tag = format!("litebrisk-dev-{unique}:latest");
             progress("Building the image…");
             let mut a = vec!["build".to_string(), "-t".into(), tag.clone(), "-f".into(), place.path(&rel(dockerfile))];
             if let Some(Value::Object(args)) = build.get("args") {
@@ -592,7 +592,7 @@ fn dev_up(place: &Place, root: &Path, file: &str, rebuild: bool, progress: &dyn 
         "--name".into(),
         container.clone(),
         "--label".into(),
-        format!("brisk.devcontainer={stamp}"),
+        format!("litebrisk.devcontainer={stamp}"),
         "--label".into(),
         format!("{PROJECT_LABEL}={}", root.display()),
         "-v".into(),
@@ -661,7 +661,7 @@ fn compose_features(
         place.docker(&a)?;
     }
     let tag = features::build(place, spec, text, folder, &image, &format!("{}-{service}", project_name(place.root)), rebuild, progress)?;
-    let dir = place.scratch(&format!("brisk-compose-{project}"))?;
+    let dir = place.scratch(&format!("litebrisk-compose-{project}"))?;
     let over = place.join(&dir, "features.yaml");
     place.write(&over, format!("services:\n  {service}:\n    image: {}\n", serde_json::to_string(&tag).unwrap_or_default()).as_bytes())?;
     Ok(Some(over))
@@ -708,17 +708,17 @@ mod tests {
 
     #[test]
     fn containers_of_renamed_projects_are_orphans() {
-        let d = std::env::temp_dir().join(format!("brisk-orphans-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-orphans-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("kept")).unwrap();
         let listing = format!(
-            "brisk-dev-kept-1\t{}\nbrisk-dev-old-2\t{}\nbrisk-dev-ours-3\t{}\nbrisk-dev-offline-4\t{}\nbrisk-dev-nolabel-5\t\n",
+            "litebrisk-dev-kept-1\t{}\nlitebrisk-dev-old-2\t{}\nlitebrisk-dev-ours-3\t{}\nlitebrisk-dev-offline-4\t{}\nlitebrisk-dev-nolabel-5\t\n",
             d.join("kept").display(),
             d.join("old-name").display(),
             d.join("ours").display(),
             d.join("no-such-drive").join("proj").display(),
         );
-        assert_eq!(orphaned_containers(&listing, "brisk-dev-ours-3"), ["brisk-dev-old-2"]);
+        assert_eq!(orphaned_containers(&listing, "litebrisk-dev-ours-3"), ["litebrisk-dev-old-2"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -760,10 +760,10 @@ mod tests {
             is_compose_file("docker-compose.prod.yml") && is_dockerfile("app.Dockerfile") && !is_compose_file("compose.json") && !is_dockerfile("Dockerfiles")
         );
         let root = Path::new("C:/work/My App");
-        let a = mark_args(root, Some("h"), "/home/u/brisk-projects/my-app", "docker/Dockerfile.dev", &DockerMark::Build);
+        let a = mark_args(root, Some("h"), "/home/u/litebrisk-projects/my-app", "docker/Dockerfile.dev", &DockerMark::Build);
         assert_eq!(
             a,
-            ["build", "-t", "my-app-dev:latest", "-f", "/home/u/brisk-projects/my-app/docker/Dockerfile.dev", "/home/u/brisk-projects/my-app/docker"]
+            ["build", "-t", "my-app-dev:latest", "-f", "/home/u/litebrisk-projects/my-app/docker/Dockerfile.dev", "/home/u/litebrisk-projects/my-app/docker"]
         );
         let a = mark_args(root, Some("h"), "/p", "compose.yaml", &DockerMark::Compose(Some("web".into())));
         assert_eq!(a, ["compose", "-f", "/p/compose.yaml", "-p", "my-app", "up", "-d", "web"]);
@@ -771,7 +771,7 @@ mod tests {
 
     #[test]
     fn finds_targets() {
-        let root = std::env::temp_dir().join(format!("brisk-devc-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-devc-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
         std::fs::write(root.join(".devcontainer/devcontainer.json"), "{ \"name\": \"Py\", \"image\": \"python:3.12\" }").unwrap();
         std::fs::write(root.join("compose.yaml"), "services:\n  api:\n    image: x\n").unwrap();
@@ -787,16 +787,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Against an engine's host: `BRISK_DOCKER_TEST_HOST=dev-server cargo test -p run -- --ignored dev_container_up`.
-    /// Needs `python:3.12-slim` there, or the image in `BRISK_DOCKER_TEST_IMAGE`. Brings up a
+    /// Against an engine's host: `LITEBRISK_IDE_DOCKER_TEST_HOST=dev-server cargo test -p run -- --ignored dev_container_up`.
+    /// Needs `python:3.12-slim` there, or the image in `LITEBRISK_IDE_DOCKER_TEST_IMAGE`. Brings up a
     /// dev container from an image with postCreateCommand and postStartCommand, checks the
     /// project is mounted, starts it again stopped, rebuilds it, then removes it.
     #[test]
     #[ignore]
     fn dev_container_up() {
-        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
-        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
-        let root = std::env::temp_dir().join(format!("brisk-devup-{}", std::process::id()));
+        let Ok(via) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("LITEBRISK_IDE_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let root = std::env::temp_dir().join(format!("litebrisk-devup-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
         std::fs::write(root.join("app.py"), "print('hi')\n").unwrap();
         // A Feature next to devcontainer.json: its option reaches install.sh, its containerEnv the container.
@@ -807,7 +807,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join(".devcontainer/hello/install.sh"), "#!/bin/sh\nset -e\necho \"$GREETING $_REMOTE_USER\" > /etc/hello-feature\n").unwrap();
-        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"IMAGE\",\n \"runArgs\": [\"--label\", \"brisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n \"postStartCommand\": [\"sh\", \"-c\", \"echo x >> /tmp/started\"],\n \"postAttachCommand\": \"echo a >> /tmp/attached\",\n \"forwardPorts\": [8765],\n \"features\": { \"./hello\": { \"greeting\": \"hiya\" } },\n}\n".replace("IMAGE", &image)).unwrap();
+        std::fs::write(root.join(".devcontainer/devcontainer.json"), "{\n // test\n \"image\": \"IMAGE\",\n \"runArgs\": [\"--label\", \"litebrisk.test=1\"],\n \"postCreateCommand\": \"touch /tmp/created\",\n \"postStartCommand\": [\"sh\", \"-c\", \"echo x >> /tmp/started\"],\n \"postAttachCommand\": \"echo a >> /tmp/attached\",\n \"forwardPorts\": [8765],\n \"features\": { \"./hello\": { \"greeting\": \"hiya\" } },\n}\n".replace("IMAGE", &image)).unwrap();
         let t = targets(&root).remove(0);
         let up = up(&root, &t, Some(&via), false, &|_| {}).unwrap();
         let host = ssh::container_host(&up.container, Some(&via));
@@ -836,7 +836,7 @@ mod tests {
         ssh::run_script(
             &via,
             &format!(
-                "docker rm -f {c} && docker rmi {c}-features && rm -rf {d} /tmp/brisk-features-{n}",
+                "docker rm -f {c} && docker rmi {c}-features && rm -rf {d} /tmp/litebrisk-features-{n}",
                 c = up.container,
                 d = remote_dir(&root),
                 n = root.file_name().unwrap().to_string_lossy()
@@ -851,8 +851,8 @@ mod tests {
     #[test]
     #[ignore]
     fn compose_service_up() {
-        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
-        let root = std::env::temp_dir().join(format!("brisk-compose-{}", std::process::id()));
+        let Ok(via) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
+        let root = std::env::temp_dir().join(format!("litebrisk-compose-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(
             root.join("compose.yaml"),
@@ -861,7 +861,7 @@ mod tests {
     image: python:3.12-slim
     command: sleep 600
     labels:
-      brisk.test: \"1\"
+      litebrisk.test: \"1\"
 ",
         )
         .unwrap();
@@ -881,13 +881,13 @@ mod tests {
     #[test]
     #[ignore]
     fn compose_dev_features() {
-        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
-        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
-        let root = std::env::temp_dir().join(format!("brisk-cfeat-{}", std::process::id()));
+        let Ok(via) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("LITEBRISK_IDE_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let root = std::env::temp_dir().join(format!("litebrisk-cfeat-{}", std::process::id()));
         let dc = root.join(".devcontainer");
         std::fs::create_dir_all(&dc).unwrap();
         std::fs::write(dc.join("Dockerfile"), format!("FROM {image}\n")).unwrap();
-        std::fs::write(dc.join("compose.yaml"), "services:\n  app:\n    build: .\n    command: sleep 600\n    labels:\n      brisk.test: \"1\"\n").unwrap();
+        std::fs::write(dc.join("compose.yaml"), "services:\n  app:\n    build: .\n    command: sleep 600\n    labels:\n      litebrisk.test: \"1\"\n").unwrap();
         std::fs::write(
             dc.join("devcontainer.json"),
             r#"{
@@ -916,7 +916,7 @@ mod tests {
         let _ = ssh::run_script(
             &via,
             &format!(
-                "cd {d}/.devcontainer && docker compose -p {p}_devcontainer down; docker rmi brisk-dev-{p}-app-features {p}_devcontainer-app; rm -rf {d} /tmp/brisk-features-{p}-app /tmp/brisk-compose-{p}_devcontainer"
+                "cd {d}/.devcontainer && docker compose -p {p}_devcontainer down; docker rmi litebrisk-dev-{p}-app-features {p}_devcontainer-app; rm -rf {d} /tmp/litebrisk-features-{p}-app /tmp/litebrisk-compose-{p}_devcontainer"
             ),
             None,
         );
@@ -932,22 +932,22 @@ mod tests {
     #[test]
     #[ignore]
     fn registry_feature_up() {
-        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
-        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
-        let root = std::env::temp_dir().join(format!("brisk-feat-{}", std::process::id()));
+        let Ok(via) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("LITEBRISK_IDE_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let root = std::env::temp_dir().join(format!("litebrisk-feat-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".devcontainer")).unwrap();
         let json = r#"{
   "image": "IMAGE",
-  "runArgs": ["--label", "brisk.test=1"],
+  "runArgs": ["--label", "litebrisk.test=1"],
   "features": { "ghcr.io/devcontainers/features/git:1": { "version": "os-provided" } }
 }"#;
         std::fs::write(root.join(".devcontainer/devcontainer.json"), json.replace("IMAGE", &image)).unwrap();
         let t = targets(&root).remove(0);
         let res = up(&root, &t, Some(&via), false, &|m| eprintln!("{m}"));
         let n = root.file_name().unwrap().to_string_lossy().to_string();
-        let c = format!("brisk-dev-{}", unique_name(&root));
+        let c = format!("litebrisk-dev-{}", unique_name(&root));
         let got = res.as_ref().map(|up| ssh::run_script(&ssh::container_host(&up.container, Some(&via)), "git --version", None));
-        let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf {} /tmp/brisk-features-{n}", remote_dir(&root)), None);
+        let _ = ssh::run_script(&via, &format!("docker rm -f {c}; docker rmi {c}-features; rm -rf {} /tmp/litebrisk-features-{n}", remote_dir(&root)), None);
         let _ = std::fs::remove_dir_all(&root);
         let out = got.unwrap().unwrap();
         assert!(out.starts_with("git version"), "{out}");

@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_PROBE=ts` (with `BRISK_TSC`) or `BRISK_SMOKE_PROBE=stage1` (without it), on an
+//! `LITEBRISK_IDE_SMOKE_PROBE=ts` (with `LITEBRISK_IDE_TSC`) or `LITEBRISK_IDE_SMOKE_PROBE=stage1` (without it), on an
 //! empty scratch folder: a broad probe of the JS / TS / HTML / CSS features. Every scenario
 //! logs `smoke-probe: ok …` or `smoke-probe: FAIL …` and the probe goes on; it exits 0 at the
 //! end with a count of failures (exit 1 when any failed).
@@ -97,7 +97,7 @@ const UNI: &str = "import { User } from './user';\nconst w = new User();\nconst 
 
 impl Workspace {
     pub(in crate::workspace) fn probe_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mode = std::env::var("BRISK_SMOKE_PROBE").unwrap_or_default();
+        let mode = std::env::var("LITEBRISK_IDE_SMOKE_PROBE").unwrap_or_default();
         if mode == "stage1" {
             return self.probe_stage1(window, cx);
         }
@@ -706,7 +706,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Without TypeScript: the offer, then Brisk's own JS / TS / HTML / CSS support.
+    /// Without TypeScript: the offer, then Litebrisk IDE's own JS / TS / HTML / CSS support.
     fn probe_stage1(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
         let w = |n: &str, s: &str| {

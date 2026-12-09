@@ -221,7 +221,7 @@ impl Repo {
             return Err(GitError("The rebase stopped on conflicts: resolve them before committing".into()));
         }
         let git_dir = PathBuf::from(self.git(&["rev-parse", "--absolute-git-dir"])?.trim());
-        let index = git_dir.join("brisk-partial-index");
+        let index = git_dir.join("litebrisk-partial-index");
         let res = (|| {
             let has_head = self.run(&["rev-parse", "--verify", "-q", "HEAD"]).is_ok_and(|o| o.status.success());
             if has_head {

@@ -1,7 +1,7 @@
-//! Updates, as in PyCharm: once a day Brisk asks GitHub for the latest release, and a newer
+//! Updates, as in PyCharm: once a day Litebrisk IDE asks GitHub for the latest release, and a newer
 //! one shows a balloon. Its dialog has the version, the date, the size and the release notes;
 //! Update downloads the zip, swaps the files of the portable install (`update`) and
-//! offers to restart. Help › Check for Updates asks at once, Help › What's New in Brisk shows
+//! offers to restart. Help › Check for Updates asks at once, Help › What's New in Litebrisk IDE shows
 //! the notes of the running version. An install that is not the portable zip (a build from
 //! source) gets the release page instead of Update. While a newer release is known, the
 //! title bar shows its version; the last check's answer is kept in `update.json`, so later
@@ -85,7 +85,7 @@ enum Note {
 
 /// GitHub's release Markdown as headings, bullets and paragraphs; inline markup stays for
 /// `inline_markdown`. Continuation lines join the bullet or paragraph above them. The
-/// Install section (download the zip, unpack it) is left out: inside Brisk that is done.
+/// Install section (download the zip, unpack it) is left out: inside Litebrisk IDE that is done.
 fn notes(md: &str) -> Vec<Note> {
     let mut out: Vec<Note> = Vec::new();
     let mut open = false;
@@ -255,7 +255,7 @@ impl Workspace {
                             this.update.dialog = manual;
                             this.update.balloon = !manual;
                         } else if manual {
-                            this.show_toast(format!("Brisk {CURRENT} is the latest version"), false, cx);
+                            this.show_toast(format!("Litebrisk IDE {CURRENT} is the latest version"), false, cx);
                         }
                     }
                     Err(e) => {
@@ -272,7 +272,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Help › What's New in Brisk: the release notes of the running version.
+    /// Help › What's New in Litebrisk IDE: the release notes of the running version.
     pub(super) fn whats_new(&mut self, cx: &mut Context<Self>) {
         self.status = "Loading the release notes…".into();
         let task = cx.background_executor().spawn(async move { update::release(CURRENT) });
@@ -286,7 +286,7 @@ impl Workspace {
                         if this.update.busy() || this.update.phase == Phase::Ready {
                             this.show_toast(
                                 format!(
-                                    "Brisk {} is being installed; its notes are in the update dialog",
+                                    "Litebrisk IDE {} is being installed; its notes are in the update dialog",
                                     this.update.release.as_ref().map_or("", |r| r.version.as_str())
                                 ),
                                 false,
@@ -310,7 +310,7 @@ impl Workspace {
     }
 
     /// Update: download, check and swap the files in (`update::update`), then offer the
-    /// restart. Without a portable install, or for a release this Brisk cannot verify
+    /// restart. Without a portable install, or for a release this Litebrisk IDE cannot verify
     /// (`update::in_place_refusal`), the release page opens instead.
     fn update_start(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.update.release.clone() else { return };
@@ -389,16 +389,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Restart: save everything, start the new brisk.exe on this project, quit.
+    /// Restart: save everything, start the new litebrisk-ide.exe on this project, quit.
     fn update_restart(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = update::install_dir() else { return };
         if !self.save_all_for_quit(cx) {
             return;
         }
-        let exe = dir.join(format!("brisk{}", std::env::consts::EXE_SUFFIX));
+        let exe = dir.join(format!("litebrisk{}", std::env::consts::EXE_SUFFIX));
         match std::process::Command::new(&exe).arg(&self.root).current_dir(&dir).spawn() {
             Ok(_) => cx.quit(),
-            Err(e) => self.show_toast(format!("Cannot start {}: {e}. Start Brisk again yourself.", exe.display()), true, cx),
+            Err(e) => self.show_toast(format!("Cannot start {}: {e}. Start Litebrisk IDE again yourself.", exe.display()), true, cx),
         }
     }
 
@@ -491,7 +491,7 @@ impl Workspace {
         Some(match &self.update.phase {
             Phase::Downloading => (format!("Downloading… {}", self.update_progress_text().1), false),
             Phase::Installing => ("Installing…".into(), false),
-            Phase::Ready => (format!("Brisk {} is installed. Restart to use it.", r.version), false),
+            Phase::Ready => (format!("Litebrisk IDE {} is installed. Restart to use it.", r.version), false),
             Phase::Failed(e) => (format!("The update failed: {e}"), true),
             _ if self.update.whats_new => {
                 let mut s = "This is the version you have".to_string();
@@ -522,13 +522,13 @@ impl Workspace {
             false => self.update.available.as_ref(),
         }?;
         let (icon, text, tip) = match self.update.phase {
-            Phase::Ready if pending => ("rotate-cw", "Restart".to_string(), format!("Brisk {} is installed. Restart to use it.", r.version)),
+            Phase::Ready if pending => ("rotate-cw", "Restart".to_string(), format!("Litebrisk IDE {} is installed. Restart to use it.", r.version)),
             Phase::Downloading if pending => {
                 let pct = (self.update_progress_text().0 * 100.).clamp(0., 99.) as u32;
-                ("arrow-down-to-line", format!("{pct}%"), format!("Downloading Brisk {}", r.version))
+                ("arrow-down-to-line", format!("{pct}%"), format!("Downloading Litebrisk IDE {}", r.version))
             }
-            Phase::Installing if pending => ("arrow-down-to-line", "Installing".into(), format!("Installing Brisk {}", r.version)),
-            _ => ("arrow-down-to-line", r.version.clone(), format!("Brisk {} is available. You have {CURRENT}.", r.version)),
+            Phase::Installing if pending => ("arrow-down-to-line", "Installing".into(), format!("Installing Litebrisk IDE {}", r.version)),
+            _ => ("arrow-down-to-line", r.version.clone(), format!("Litebrisk IDE {} is available. You have {CURRENT}.", r.version)),
         };
         let tip: gpui::SharedString = tip.into();
         let bg = Theme::accent().opacity(0.16);
@@ -571,7 +571,7 @@ impl Workspace {
         let r = self.update.release.as_ref()?;
         let title = match self.update.phase {
             Phase::Ready => "Update installed".to_string(),
-            _ => format!("Brisk {} is available", r.version),
+            _ => format!("Litebrisk IDE {} is available", r.version),
         };
         let (line, bad) = self.update_line().unwrap_or_default();
         let downloading = matches!(self.update.phase, Phase::Downloading | Phase::Installing);
@@ -632,7 +632,7 @@ impl Workspace {
         }
         let r = self.update.release.as_ref()?;
         let (line, bad) = self.update_line().unwrap_or_default();
-        let title = if self.update.whats_new { format!("What's New in Brisk {}", r.version) } else { r.title.clone() };
+        let title = if self.update.whats_new { format!("What's New in Litebrisk IDE {}", r.version) } else { r.title.clone() };
         let mut body: Vec<gpui::AnyElement> = Vec::new();
         for (i, n) in notes(&r.notes).into_iter().enumerate() {
             let id = ElementId::NamedInteger("update-note".into(), i as u64);
@@ -742,13 +742,13 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_UPDATE=1 with BRISK_UPDATE_FEED pointing at a release JSON whose asset
+    /// LITEBRISK_IDE_SMOKE_UPDATE=1 with LITEBRISK_IDE_UPDATE_FEED pointing at a release JSON whose asset
     /// is a `file://` zip, from a copy of a portable install: the startup check shows the
     /// balloon, What's New opens the dialog with the notes, Update downloads and swaps the
     /// files in, and the dialog offers the restart. Exits 1 on a failure.
     #[cfg(feature = "smoke")]
     pub(super) fn update_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hold = std::env::var("BRISK_SMOKE_UPDATE").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_UPDATE").unwrap_or_default();
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             let pause = |ms| bg.timer(Duration::from_millis(ms));
@@ -796,7 +796,7 @@ impl Workspace {
             let dir = update::install_dir();
             let marker = dir.as_ref().and_then(|d| std::fs::read_to_string(d.join("UPDATED.txt")).ok());
             check(marker.is_some(), format!("new file in {dir:?}: {marker:?}"));
-            let retired = dir.as_ref().is_some_and(|d| d.join(format!("brisk.exe{}", update::OLD_SUFFIX)).is_file());
+            let retired = dir.as_ref().is_some_and(|d| d.join(format!("litebrisk-ide.exe{}", update::OLD_SUFFIX)).is_file());
             check(retired, "the running exe was renamed aside".into());
             if hold == "ready" {
                 return;

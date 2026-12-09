@@ -216,7 +216,7 @@ impl Workspace {
                 }
                 // Smoke: select a container by name, so clicks reach only the test's own.
                 #[cfg(feature = "smoke")]
-                if let Ok(name) = std::env::var("BRISK_SMOKE_DOCKER_SELECT") {
+                if let Ok(name) = std::env::var("LITEBRISK_IDE_SMOKE_DOCKER_SELECT") {
                     let found = this
                         .docker
                         .engines

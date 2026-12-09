@@ -30,7 +30,7 @@ impl Report {
 
 /// The data file of a project's coverage runs.
 pub fn data_file(root: &Path) -> PathBuf {
-    root.join(".brisk").join("coverage.data")
+    root.join(".litebrisk-ide").join("coverage.data")
 }
 
 /// `python [opts] -m coverage run --data-file=F <the rest>`: the run's own arguments follow
@@ -150,8 +150,8 @@ mod tests {
         let cfg = RunConfig { target: "app.py".into(), parameters: "x".into(), interpreter_options: "-X dev".into(), ..Default::default() };
         let mut cmd =
             Command { program: "python".into(), args: vec!["-X".into(), "dev".into(), "/p/app.py".into(), "x".into()], cwd: root.into(), env: HashMap::new() };
-        wrap(&mut cmd, &cfg, Path::new("/p/.brisk/coverage.data"));
-        assert_eq!(cmd.args[..6], ["-X", "dev", "-m", "coverage", "run", "--data-file=/p/.brisk/coverage.data"]);
+        wrap(&mut cmd, &cfg, Path::new("/p/.litebrisk-ide/coverage.data"));
+        assert_eq!(cmd.args[..6], ["-X", "dev", "-m", "coverage", "run", "--data-file=/p/.litebrisk-ide/coverage.data"]);
         assert_eq!(cmd.args[6..], ["/p/app.py", "x"]);
     }
 
@@ -175,10 +175,10 @@ mod tests {
         let root = std::env::temp_dir().join("app");
         let json = r#"{"files": {
             "pkg/a.py": {"executed_lines": [1, 2], "missing_lines": [3], "summary": {"num_statements": 3, "percent_covered": 66.7}},
-            "/home/dev/brisk-projects/app/b.py": {"executed_lines": [1], "missing_lines": [], "summary": {"num_statements": 1, "percent_covered": 100.0}},
+            "/home/dev/litebrisk-projects/app/b.py": {"executed_lines": [1], "missing_lines": [], "summary": {"num_statements": 1, "percent_covered": 100.0}},
             "/usr/lib/python3.12/json/__init__.py": {"executed_lines": [1], "missing_lines": [], "summary": {"num_statements": 1, "percent_covered": 100.0}}
         }}"#;
-        let r = parse_remote(json, &root, "/home/dev/brisk-projects/app", "/home/dev/brisk-projects/app").unwrap();
+        let r = parse_remote(json, &root, "/home/dev/litebrisk-projects/app", "/home/dev/litebrisk-projects/app").unwrap();
         assert_eq!(r.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), [root.join("b.py"), root.join("pkg").join("a.py")]);
         assert_eq!(r.file(&root.join("pkg").join("a.py")).unwrap().missed, [2]);
         assert!(remote_json_script("/usr/bin/python3", "/h/app/.brisk-coverage.data", "/h/app").ends_with("cat /h/app/.brisk-coverage.data.json"));

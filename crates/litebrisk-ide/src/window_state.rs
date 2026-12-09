@@ -48,7 +48,7 @@ pub fn initial(cx: &App) -> WindowBounds {
 /// Remembers the window's size and state for the next start (written only when it changed).
 pub fn remember(window: &gpui::Window) {
     // Smokes move and size their windows: that must not become the user's next start.
-    if std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("BRISK_SMOKE") || k == "BRISK_TOUR_SYNC") {
+    if std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("LITEBRISK_IDE_SMOKE") || k == "LITEBRISK_IDE_TOUR_SYNC") {
         return;
     }
     let maximized = window.is_maximized();

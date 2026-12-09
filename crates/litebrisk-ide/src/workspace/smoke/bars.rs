@@ -1,8 +1,8 @@
-//! `BRISK_SMOKE_BARS=1` on a folder with a couple hundred files: the scrollbars of the Project
+//! `LITEBRISK_IDE_SMOKE_BARS=1` on a folder with a couple hundred files: the scrollbars of the Project
 //! tree and the Run console with real Windows mouse messages. For each: hover over the thumb,
 //! a click on the track (a page), a thumb drag, the release. The tree's selection must not
 //! change; in Run, paging up stops following the output and dragging to the bottom follows
-//! it again. `BRISK_SMOKE_BARS_HOLD=tree|run` stops with the thumb dragged, for a screenshot.
+//! it again. `LITEBRISK_IDE_SMOKE_BARS_HOLD=tree|run` stops with the thumb dragged, for a screenshot.
 
 use crate::scrollbar::{Metrics, Source};
 use crate::workspace::smoke::win_input::{post, Mouse};
@@ -28,7 +28,7 @@ impl Workspace {
     pub(in crate::workspace) fn bars_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = std::fs::write(self.root.join("out.py"), "for i in range(500):\n    print(f'line {i}')\n");
         let scale = window.scale_factor();
-        let hold = std::env::var("BRISK_SMOKE_BARS_HOLD").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_BARS_HOLD").unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(Duration::from_millis(ms));

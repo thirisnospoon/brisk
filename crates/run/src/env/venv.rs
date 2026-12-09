@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn requirements_and_dir() {
-        let dir = std::env::temp_dir().join(format!("brisk-venv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-venv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(requirements(&dir), None);

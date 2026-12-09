@@ -1230,15 +1230,15 @@ impl Workspace {
         }
     }
 
-    /// `BRISK_SMOKE_PULLS=1|hold` on a folder whose `origin` is a GitHub repository with pull
+    /// `LITEBRISK_IDE_SMOKE_PULLS=1|hold` on a folder whose `origin` is a GitHub repository with pull
     /// requests (no commits needed): opens the window, waits for the list and the first pull
     /// request, goes through the tabs, then the New Pull Request form (not submitted: the
     /// folder has no branch on GitHub, so it is blocked). Exits with 1 on a failure.
     #[cfg(feature = "smoke")]
     pub(super) fn pulls_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use keymap::Action;
-        let hold = std::env::var("BRISK_SMOKE_PULLS").as_deref() == Ok("hold");
-        let tab = std::env::var("BRISK_SMOKE_PULLS_TAB").unwrap_or_default();
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_PULLS").as_deref() == Ok("hold");
+        let tab = std::env::var("LITEBRISK_IDE_SMOKE_PULLS_TAB").unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(std::time::Duration::from_millis(ms));
@@ -1334,7 +1334,7 @@ impl Workspace {
                 });
             }
             // The write bar up to the question for each step; nothing is sent.
-            if let Ok(steps) = std::env::var("BRISK_SMOKE_PULLS_WRITE") {
+            if let Ok(steps) = std::env::var("LITEBRISK_IDE_SMOKE_PULLS_WRITE") {
                 let _ = this.update_in(cx, |this, window, cx| {
                     if let Some(m) = model(this) {
                         m.update(cx, |m, cx| {

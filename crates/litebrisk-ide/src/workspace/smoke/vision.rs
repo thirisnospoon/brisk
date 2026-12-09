@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_VISION=1 on a copy of examples/demo_project: the "N usages" lines above the
+//! LITEBRISK_IDE_SMOKE_VISION=1 on a copy of examples/demo_project: the "N usages" lines above the
 //! definitions of app/models.py, their counts, the rows they take, a click on one (Find
 //! Usages), a count that goes up after another file is saved with a new usage, a fold that
 //! hides labels, and the setting turned off. Exits with 1 on a failure. `=hold` stays open
@@ -18,7 +18,7 @@ fn has(got: &[(usize, String)], want: &[(usize, &str)]) -> bool {
 
 impl Workspace {
     pub(in crate::workspace) fn vision_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hold = std::env::var("BRISK_SMOKE_VISION").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_VISION").as_deref() == Ok("hold");
         let models = self.root.join("app").join("models.py");
         let main = self.root.join("app").join("main.py");
         self.open_file(&models, window, cx);

@@ -274,12 +274,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `BRISK_SMOKE_SEQCONV=1|hold`: a file with three lines, three carets, Insert Sequence
+    /// `LITEBRISK_IDE_SMOKE_SEQCONV=1|hold`: a file with three lines, three carets, Insert Sequence
     /// (live preview, hex, Esc, Enter, one undo), then each conversion and two bad inputs.
     #[cfg(feature = "smoke")]
     pub(super) fn texttools_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use text::Selection;
-        let hold = std::env::var("BRISK_SMOKE_SEQCONV").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_SEQCONV").as_deref() == Ok("hold");
         let path = self.root.join("tools.txt");
         let _ = std::fs::write(&path, "item a\nitem b\nitem c\n");
         self.open_file(&path, window, cx);

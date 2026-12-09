@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// The history file, next to the run configurations.
-pub const HISTORY_FILE: &str = ".brisk/run-anything.txt";
+pub const HISTORY_FILE: &str = ".litebrisk-ide/run-anything.txt";
 const HISTORY_MAX: usize = 30;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn history_is_newest_first_and_unique() {
-        let dir = std::env::temp_dir().join(format!("brisk-ra-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-ra-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut h = load_history(&dir);

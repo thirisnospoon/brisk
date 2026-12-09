@@ -318,7 +318,7 @@ impl Workspace {
         };
         let theme =
             choices("set-theme", vec![("Dark".into(), !s.light, SetCtl::Theme(false)), ("Light".into(), s.light, SetCtl::Theme(true))], cx).into_any_element();
-        // UI style: the setting; BRISK_DESIGN, when it names a style, wins (and says so).
+        // UI style: the setting; LITEBRISK_IDE_DESIGN, when it names a style, wins (and says so).
         let forced = crate::theme::islands_override();
         let style = choices("set-style", vec![("Classic".into(), !s.islands, SetCtl::Style(false)), ("Islands".into(), s.islands, SetCtl::Style(true))], cx)
             .when_some(forced, |d, on| {
@@ -327,7 +327,7 @@ impl Workspace {
                         .pl(px(6.))
                         .text_size(ui_px(11.5))
                         .text_color(Theme::text_dim())
-                        .child(format!("BRISK_DESIGN sets {} for this run", if on { "Islands" } else { "Classic" })),
+                        .child(format!("LITEBRISK_IDE_DESIGN sets {} for this run", if on { "Islands" } else { "Classic" })),
                 )
             })
             .into_any_element();
@@ -407,8 +407,14 @@ impl Workspace {
         let vision = checkbox("set-vision", s.code_vision_usages, "Show usages", "(\u{201c}N usages\u{201d} above Python definitions)", SetCtl::CodeVision, cx);
         let biome =
             checkbox("set-biome", s.biome_everywhere, "Use Biome without biome.json", "(its recommended rules for JS, TS, CSS, JSON)", SetCtl::Biome, cx);
-        let reformat =
-            checkbox("set-reformat", s.reformat_on_save, "Reformat code", "(ruff for Python; Biome, Prettier or Brisk for the rest)", SetCtl::Reformat, cx);
+        let reformat = checkbox(
+            "set-reformat",
+            s.reformat_on_save,
+            "Reformat code",
+            "(ruff for Python; Biome, Prettier or Litebrisk IDE for the rest)",
+            SetCtl::Reformat,
+            cx,
+        );
         let imports = checkbox("set-imports", s.optimize_imports_on_save, "Optimize imports", "(ruff: unused, sorted)", SetCtl::Imports, cx);
         let animations = checkbox("set-anim", s.animations, "Animate popups, dialogs and tool windows", "(off: they appear at once)", SetCtl::Animations, cx);
         let plots = checkbox("set-plots", s.python_plots, "Show plots in tool window", "(matplotlib figures of runs and debug sessions)", SetCtl::Plots, cx);
@@ -593,7 +599,7 @@ impl Workspace {
         )
     }
 
-    /// Smoke hook (BRISK_SMOKE_SETTINGS): the dialog, live preview, Cancel, OK, zoom.
+    /// Smoke hook (LITEBRISK_IDE_SMOKE_SETTINGS): the dialog, live preview, Cancel, OK, zoom.
     #[cfg(feature = "smoke")]
     pub(super) fn settings_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let show = || {
@@ -609,7 +615,7 @@ impl Workspace {
         };
         eprintln!("smoke-settings: start -> {}", show());
         self.dispatch(Action::Settings, window, cx);
-        if std::env::var_os("BRISK_SMOKE_SETTINGS_HOLD").is_some() {
+        if std::env::var_os("LITEBRISK_IDE_SMOKE_SETTINGS_HOLD").is_some() {
             eprintln!("smoke-settings: holding with the dialog open");
             return;
         }

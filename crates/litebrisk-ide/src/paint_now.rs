@@ -6,7 +6,7 @@
 //! drawn, and its frame then reaches the screen at the next composition. Invalidating the
 //! window when a key arrives makes Windows send `WM_PAINT` as soon as the key's message is
 //! handled: GPUI draws the frame then (only if something changed) and presents it, so it
-//! catches the next composition. `BRISK_PAINT_ON_TICK=1` turns this off, for measuring.
+//! catches the next composition. `LITEBRISK_IDE_PAINT_ON_TICK=1` turns this off, for measuring.
 
 use gpui::Window;
 
@@ -35,7 +35,7 @@ pub fn request(window: &Window) {
 
 fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("BRISK_PAINT_ON_TICK").is_none())
+    *ON.get_or_init(|| std::env::var_os("LITEBRISK_IDE_PAINT_ON_TICK").is_none())
 }
 
 /// Time to the next display refresh and the refresh period, in ms (DWM's timing), for

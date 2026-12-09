@@ -3,7 +3,7 @@
 //!
 //! How long ty takes for Find Usages (and the references a Rename starts from) of the
 //! function `name` defined in `file` (relative to the project): the first request, when ty
-//! has to check the project first, and a second one. This decides whether Brisk needs a
+//! has to check the project first, and a second one. This decides whether Litebrisk IDE needs a
 //! usages index of its own.
 
 use std::path::PathBuf;

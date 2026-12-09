@@ -1,4 +1,4 @@
-//! The priority of Brisk's own threads.
+//! The priority of Litebrisk IDE's own threads.
 
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "unix.rs")]

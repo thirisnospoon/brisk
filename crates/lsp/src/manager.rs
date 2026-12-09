@@ -56,8 +56,8 @@ pub struct Policy {
 const MB: u64 = 1024 * 1024;
 
 impl Policy {
-    /// Brisk's defaults for its servers, by key: "ty", "typescript", "biome"; others get the
-    /// generic one (10 minutes idle, 1 GB). `BRISK_LSP_IDLE_SECS` and `BRISK_LSP_MEMORY_MB`
+    /// Litebrisk IDE's defaults for its servers, by key: "ty", "typescript", "biome"; others get the
+    /// generic one (10 minutes idle, 1 GB). `LITEBRISK_IDE_LSP_IDLE_SECS` and `LITEBRISK_IDE_LSP_MEMORY_MB`
     /// override the idle time and the cap for every server (tests, measurements).
     pub fn for_server(key: &str) -> Policy {
         let (idle, cap) = match key {
@@ -71,8 +71,8 @@ impl Policy {
         };
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok());
         Policy {
-            idle: Some(Duration::from_secs(env("BRISK_LSP_IDLE_SECS").unwrap_or(idle))),
-            memory_cap: Some(env("BRISK_LSP_MEMORY_MB").map(|m| m * MB).unwrap_or(cap)),
+            idle: Some(Duration::from_secs(env("LITEBRISK_IDE_LSP_IDLE_SECS").unwrap_or(idle))),
+            memory_cap: Some(env("LITEBRISK_IDE_LSP_MEMORY_MB").map(|m| m * MB).unwrap_or(cap)),
         }
     }
 }
@@ -124,7 +124,7 @@ impl Stop {
         match &self.reason {
             Reason::Idle(d) => format!("{name} stopped after {} min without use{again}", d.as_secs().div_ceil(60)),
             Reason::Memory(b) => {
-                let hint = if self.restart == Some(Restart::GiveUp) { " (BRISK_LSP_MEMORY_MB raises the limit)" } else { "" };
+                let hint = if self.restart == Some(Restart::GiveUp) { " (LITEBRISK_IDE_LSP_MEMORY_MB raises the limit)" } else { "" };
                 format!("{name} used {} MB and was stopped{again}{hint}", b / MB)
             }
             Reason::Exited => match exit_reason(&self.stderr) {
@@ -327,16 +327,16 @@ fn tree_memory(all: &[platform::process::ProcessInfo], pid: u32) -> u64 {
 mod tests {
     use super::*;
 
-    /// With the real ty (BRISK_TEST_TY or on PATH): a busy server stays, an idle one is
+    /// With the real ty (LITEBRISK_IDE_TEST_TY or on PATH): a busy server stays, an idle one is
     /// stopped and its process ends, one over its memory cap is stopped too.
     #[test]
     fn real_sweep() {
-        let ty = std::env::var_os("BRISK_TEST_TY").map(std::path::PathBuf::from).or_else(|| crate::find_tool("ty", None));
+        let ty = std::env::var_os("LITEBRISK_IDE_TEST_TY").map(std::path::PathBuf::from).or_else(|| crate::find_tool("ty", None));
         let Some(ty) = ty else {
             platform::skip_test("ty", "real_sweep");
             return;
         };
-        let root = std::env::temp_dir().join(format!("brisk-lsp-manager-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-lsp-manager-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let m = Manager::new();
         let quick = Policy { idle: Some(Duration::from_millis(600)), memory_cap: None };
@@ -369,7 +369,7 @@ mod tests {
     fn policies() {
         let ty = Policy::for_server("ty");
         let other = Policy::for_server("volar");
-        if std::env::var_os("BRISK_LSP_IDLE_SECS").is_none() {
+        if std::env::var_os("LITEBRISK_IDE_LSP_IDLE_SECS").is_none() {
             assert!(ty.idle > other.idle);
         }
         assert!(other.memory_cap.is_some());
@@ -378,7 +378,7 @@ mod tests {
         let memory = Stop { reason: Reason::Memory(1600 * MB), restart: Some(Restart::After(Duration::from_secs(5))), ..stop.clone() };
         assert_eq!(memory.message(), "ty used 1600 MB and was stopped; it starts again in 5 s");
         let gave_up = Stop { restart: Some(Restart::GiveUp), ..memory }.message();
-        assert!(gave_up.contains("stays off") && gave_up.contains("BRISK_LSP_MEMORY_MB"), "{gave_up}");
+        assert!(gave_up.contains("stays off") && gave_up.contains("LITEBRISK_IDE_LSP_MEMORY_MB"), "{gave_up}");
         let crash =
             Stop { reason: Reason::Exited, restart: Some(Restart::After(Duration::from_secs(60))), stderr: "info: x\nerror: out of disk".into(), ..stop };
         assert_eq!(crash.message(), "ty exited (error: out of disk); it starts again in 1 min");

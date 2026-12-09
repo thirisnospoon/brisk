@@ -3,7 +3,7 @@ name = "platform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The operating-system specific parts of Brisk: processes, Python layouts, shells, files, folders, fonts and saved passwords"
+description = "The operating-system specific parts of Litebrisk IDE: processes, Python layouts, shells, files, folders, fonts and saved passwords"
 
 [dependencies]
 serde_json = "1"

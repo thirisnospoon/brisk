@@ -1,6 +1,6 @@
-# Writes THIRD-PARTY-NOTICES.txt: the licenses of everything compiled into brisk.exe (the Rust
+# Writes THIRD-PARTY-NOTICES.txt: the licenses of everything compiled into litebrisk-ide.exe (the Rust
 # crates litebrisk-ide depends on at run time for Windows x64, and the Lucide icons). The portable
-# package ships it next to brisk.exe. Rerun after changing dependencies.
+# package ships it next to litebrisk-ide.exe. Rerun after changing dependencies.
 # Usage (from the repository root): powershell -ExecutionPolicy Bypass -File scripts\third-party-notices.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -33,9 +33,9 @@ $out = New-Object System.Text.StringBuilder
 function Add([string]$s) { [void]$out.Append($s.Replace("`r`n", "`n").TrimEnd() + "`n") }
 $rule = '=' * 78
 
-Add "Third-party software in Brisk"
+Add "Third-party software in Litebrisk IDE"
 Add ""
-Add "brisk.exe contains the components listed below. Each is used under its own license,"
+Add "litebrisk-ide.exe contains the components listed below. Each is used under its own license,"
 Add "reproduced in full. Where several components carry an identical license file, the text"
 Add "is printed once and later entries refer back to it."
 Add ""

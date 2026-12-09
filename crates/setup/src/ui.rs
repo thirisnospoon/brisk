@@ -46,12 +46,12 @@ pub struct Setup {
     shown: f32,
     launch: bool,
     delete_settings: bool,
-    /// Brisk windows running from the folder: the step waits for them.
+    /// Litebrisk IDE windows running from the folder: the step waits for them.
     blocked: usize,
     logo: Arc<Image>,
 }
 
-// The palette: Brisk's blue, a violet, and near-black surfaces.
+// The palette: Litebrisk IDE's blue, a violet, and near-black surfaces.
 fn blue() -> Hsla {
     rgb(0x3574f0).into()
 }
@@ -91,7 +91,7 @@ fn glyph(code: &str, size: f32, color: Hsla) -> gpui::Div {
 impl Setup {
     pub fn new(mode: Mode, cx: &mut Context<Self>) -> Self {
         let existing = install::installed();
-        let dir = existing.as_ref().map(|i| i.dir.clone()).or_else(install::default_dir).unwrap_or_else(|| PathBuf::from(r"C:\Brisk"));
+        let dir = existing.as_ref().map(|i| i.dir.clone()).or_else(install::default_dir).unwrap_or_else(|| PathBuf::from(r"C:\Litebrisk IDE"));
         let options = existing.as_ref().map(|i| i.options.clone()).unwrap_or_default();
         let page = match mode {
             Mode::Modify => Page::Customize,
@@ -109,7 +109,7 @@ impl Setup {
             launch: true,
             delete_settings: false,
             blocked: 0,
-            logo: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../../assets/brisk.png").to_vec())),
+            logo: Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../../assets/litebrisk-ide.png").to_vec())),
         }
     }
 
@@ -170,8 +170,8 @@ impl Setup {
             if let Ok(Ok(Some(paths))) = rx.await {
                 if let Some(p) = paths.into_iter().next() {
                     let _ = this.update(cx, |this, cx| {
-                        // A parent folder gets its own Brisk folder, as installers do.
-                        this.dir = if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Brisk")) { p } else { p.join("Brisk") };
+                        // A parent folder gets its own Litebrisk IDE folder, as installers do.
+                        this.dir = if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Litebrisk IDE")) { p } else { p.join("Litebrisk IDE") };
                         cx.notify();
                     });
                 }
@@ -199,10 +199,10 @@ impl Setup {
             )
         };
         let (title, line) = match self.mode {
-            Mode::Install if self.existing.is_some() => ("Update Brisk", "Your settings and projects stay as they are."),
-            Mode::Install => ("Brisk", "A fast, light IDE that feels like PyCharm."),
-            Mode::Uninstall => ("Brisk", "Sorry to see you go."),
-            Mode::Modify => ("Brisk", "Change how Brisk fits into Windows."),
+            Mode::Install if self.existing.is_some() => ("Update Litebrisk IDE", "Your settings and projects stay as they are."),
+            Mode::Install => ("Litebrisk IDE", "A fast, light IDE that feels like PyCharm."),
+            Mode::Uninstall => ("Litebrisk IDE", "Sorry to see you go."),
+            Mode::Modify => ("Litebrisk IDE", "Change how Litebrisk IDE fits into Windows."),
         };
         div()
             .relative()
@@ -448,7 +448,7 @@ impl Setup {
                 .rounded(px(10.))
                 .bg(rgba(0xf0525f1f))
                 .child(glyph("\u{E7BA}", 14., danger()))
-                .child(div().text_size(px(13.)).text_color(text()).child("Brisk is running. Close its windows, then try again."))
+                .child(div().text_size(px(13.)).text_color(text()).child("Litebrisk IDE is running. Close its windows, then try again."))
         })
     }
 
@@ -458,14 +458,17 @@ impl Setup {
         let update = self.existing.is_some();
         let (title, sub, go) = match self.mode {
             Mode::Uninstall => (
-                "Uninstall Brisk".to_string(),
-                format!("Removes Brisk from {} and from the Start menu, the Explorer menu and PATH. Your projects are not touched.", self.dir.display()),
+                "Uninstall Litebrisk IDE".to_string(),
+                format!(
+                    "Removes Litebrisk IDE from {} and from the Start menu, the Explorer menu and PATH. Your projects are not touched.",
+                    self.dir.display()
+                ),
                 "Uninstall",
             ),
             _ if update => (
                 format!("Update to {}", ops::VERSION),
                 format!(
-                    "Brisk {} is installed in {}. The update replaces its files and keeps your settings.",
+                    "Litebrisk IDE {} is installed in {}. The update replaces its files and keeps your settings.",
                     self.existing.clone().unwrap_or_default(),
                     self.dir.display()
                 ),
@@ -473,7 +476,7 @@ impl Setup {
             ),
             _ => (
                 "Ready when you are".to_string(),
-                format!("Brisk goes to {} for your account only: no administrator rights, no restart.", self.dir.display()),
+                format!("Litebrisk IDE goes to {} for your account only: no administrator rights, no restart.", self.dir.display()),
                 "Install",
             ),
         };
@@ -485,8 +488,8 @@ impl Setup {
             [
                 (o.start_menu, "\u{E71D}", "Start menu shortcut"),
                 (o.desktop, "\u{E7F4}", "Desktop shortcut"),
-                (o.path, "\u{E756}", "brisk command in terminals"),
-                (o.context_menu, "\u{E8A5}", "\"Edit with Brisk\" in Explorer"),
+                (o.path, "\u{E756}", "litebrisk command in terminals"),
+                (o.context_menu, "\u{E8A5}", "\"Edit with Litebrisk IDE\" in Explorer"),
                 (!o.file_types.is_empty(), "\u{E8B7}", "Listed in \"Open with\" for code files"),
             ]
             .into_iter()
@@ -584,8 +587,8 @@ impl Setup {
             .gap(px(16.))
             .pb(px(12.))
             .child(Self::heading(
-                if modify { "Change Brisk's setup" } else { "Make it yours" },
-                "Everything here can be changed later from Apps & features › Brisk › Modify.",
+                if modify { "Change Litebrisk IDE's setup" } else { "Make it yours" },
+                "Everything here can be changed later from Apps & features › Litebrisk IDE › Modify.",
             ))
             .when(!modify, |d| {
                 d.child(
@@ -622,7 +625,7 @@ impl Setup {
                     .gap(px(10.))
                     .child(Self::toggle_card("opt-start", "\u{E71D}", "Start menu", "A shortcut in Start", o.start_menu, cx, |o| o.start_menu = !o.start_menu))
                     .child(Self::toggle_card("opt-desktop", "\u{E7F4}", "Desktop", "A shortcut there", o.desktop, cx, |o| o.desktop = !o.desktop))
-                    .child(Self::toggle_card("opt-path", "\u{E756}", "Add to PATH", "brisk . in any terminal", o.path, cx, |o| o.path = !o.path))
+                    .child(Self::toggle_card("opt-path", "\u{E756}", "Add to PATH", "litebrisk . in any terminal", o.path, cx, |o| o.path = !o.path))
                     .child(Self::toggle_card("opt-menu", "\u{E8A5}", "Explorer menu", "Right-click a file or folder", o.context_menu, cx, |o| {
                         o.context_menu = !o.context_menu
                     })),
@@ -631,7 +634,7 @@ impl Setup {
                 div()
                     .flex()
                     .items_center()
-                    .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(text()).child("Open with Brisk"))
+                    .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(text()).child("Open with Litebrisk IDE"))
                     .child(div().text_size(px(12.)).text_color(muted()).child(format!("{} of {} types", o.file_types.len(), FILE_TYPES.len()))),
             )
             .child(div().flex().flex_wrap().gap(px(6.)).children(chips))
@@ -674,9 +677,9 @@ impl Setup {
     fn busy(&self) -> gpui::AnyElement {
         let (_, step, _) = self.progress.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let title = match self.mode {
-            Mode::Install if self.existing.is_some() => "Updating Brisk",
-            Mode::Install => "Installing Brisk",
-            Mode::Uninstall => "Removing Brisk",
+            Mode::Install if self.existing.is_some() => "Updating Litebrisk IDE",
+            Mode::Install => "Installing Litebrisk IDE",
+            Mode::Uninstall => "Removing Litebrisk IDE",
             Mode::Modify => "Applying",
         };
         let pct = (self.shown * 100.).round().clamp(0., 100.);
@@ -723,15 +726,20 @@ impl Setup {
 
     fn done(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let (title, sub) = match self.mode {
-            Mode::Install if self.existing.is_some() => ("Updated", format!("Brisk {} is ready.", ops::VERSION)),
-            Mode::Install => {
-                ("You're all set", "Find Brisk in Start, or type brisk in a terminal. Right-click a file or folder for Edit with Brisk.".to_string())
-            }
-            Mode::Uninstall => (
-                "Brisk is removed",
-                if self.delete_settings { "Its settings are gone too.".into() } else { "Your settings stay in %APPDATA%\\Brisk for a later install.".into() },
+            Mode::Install if self.existing.is_some() => ("Updated", format!("Litebrisk IDE {} is ready.", ops::VERSION)),
+            Mode::Install => (
+                "You're all set",
+                "Find Litebrisk IDE in Start, or type litebrisk-ide in a terminal. Right-click a file or folder for Edit with Litebrisk IDE.".to_string(),
             ),
-            Mode::Modify => ("Saved", "Brisk's Windows integration is updated.".into()),
+            Mode::Uninstall => (
+                "Litebrisk IDE is removed",
+                if self.delete_settings {
+                    "Its settings are gone too.".into()
+                } else {
+                    "Your settings stay in %APPDATA%\\Litebrisk IDE for a later install.".into()
+                },
+            ),
+            Mode::Modify => ("Saved", "Litebrisk IDE's Windows integration is updated.".into()),
         };
         div()
             .flex()
@@ -753,7 +761,7 @@ impl Setup {
                     }),
             )
             .child(Self::heading(title, &sub))
-            .when(self.mode == Mode::Install, |d| d.child(Self::checkbox("launch", self.launch, "Open Brisk now", cx, |s| s.launch = !s.launch)))
+            .when(self.mode == Mode::Install, |d| d.child(Self::checkbox("launch", self.launch, "Open Litebrisk IDE now", cx, |s| s.launch = !s.launch)))
             .child(div().flex_1())
             .child(div().flex().child(div().flex_1()).child(self.primary("finish", "Finish", false, cx, |this, window, cx| this.finish(window, cx))))
             .into_any_element()

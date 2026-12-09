@@ -122,7 +122,7 @@ impl Workspace {
                 }
                 let mut msg = Vec::new();
                 if crashed {
-                    msg.push(format!("Brisk closed unexpectedly last time. The report is in {}", crate::crash::log_path().display()));
+                    msg.push(format!("Litebrisk IDE closed unexpectedly last time. The report is in {}", crate::crash::log_path().display()));
                 }
                 if !restored.is_empty() {
                     msg.push(format!("Unsaved changes recovered in {} (not saved yet; Undo returns the file's text)", restored.join(", ")));

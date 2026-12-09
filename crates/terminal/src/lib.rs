@@ -100,7 +100,7 @@ impl SpawnOptions {
         let mut env = HashMap::new();
         env.insert("TERM".into(), "xterm-256color".into());
         env.insert("COLORTERM".into(), "truecolor".into());
-        env.insert("TERMINAL_EMULATOR".into(), "Brisk".into());
+        env.insert("TERMINAL_EMULATOR".into(), "Litebrisk IDE".into());
         // Restricted mode (an untrusted project): its virtual environment stays off PATH.
         let venvs: &[&str] = if platform::trust::restricted() { &[] } else { &[".venv", "venv"] };
         for name in venvs {
@@ -990,7 +990,7 @@ mod tests {
     /// exit is reported, and the console keeps only the newest lines.
     #[test]
     fn pipe_flood_arrives_before_exit() {
-        let path = std::env::temp_dir().join(format!("brisk-flood-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("litebrisk-flood-{}.txt", std::process::id()));
         let mut data = String::new();
         for i in 0..300_000 {
             data.push_str(&format!("line {i} {}\n", "x".repeat(i % 40)));
@@ -1058,14 +1058,14 @@ mod tests {
             let _ = tx.send(e);
         })
         .expect("spawn");
-        s.write(b"echo brisk-ok-42\r".to_vec());
+        s.write(b"echo litebrisk-ok-42\r".to_vec());
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let _ = rx.recv_timeout(Duration::from_millis(200));
             let snap = s.snapshot();
             let text: String = snap.cells.iter().map(|c| c.c).collect();
             // The echoed command and its output: the marker appears at least twice.
-            if text.matches("brisk-ok-42").count() >= 2 {
+            if text.matches("litebrisk-ok-42").count() >= 2 {
                 break;
             }
             assert!(Instant::now() < deadline, "no output; screen:\n{}", text);

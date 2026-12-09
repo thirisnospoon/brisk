@@ -1,6 +1,6 @@
 //! Typos: misspelled words in comments and strings (and in Markdown and text files)
 //! underlined in green, as PyCharm's Typo inspection does. The words are checked by the
-//! system's own spell checker (`platform::spell`), so Brisk ships no dictionary;
+//! system's own spell checker (`platform::spell`), so Litebrisk IDE ships no dictionary;
 //! answers are cached per word. Code is not checked: identifiers are full of abbreviations,
 //! and any word the file also uses as a name counts as known.
 

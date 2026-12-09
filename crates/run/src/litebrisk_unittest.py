@@ -1,8 +1,8 @@
-"""Brisk test runner for unittest and doctest: the same JSON events as the pytest plugin
-(written to $BRISK_TEST_EVENTS), with unittest's usual console output.
+"""Litebrisk IDE test runner for unittest and doctest: the same JSON events as the pytest plugin
+(written to $LITEBRISK_IDE_TEST_EVENTS), with unittest's usual console output.
 
-`python -m brisk_unittest <unittest arguments>` stands in for `python -m unittest ...`;
-`python -m brisk_unittest --doctest [-v] [-o FLAG] file.py[::name] ...` for
+`python -m litebrisk_unittest <unittest arguments>` stands in for `python -m unittest ...`;
+`python -m litebrisk_unittest --doctest [-v] [-o FLAG] file.py[::name] ...` for
 `python -m doctest ...`. The IDE swaps the module only for the process it starts.
 """
 import doctest
@@ -21,7 +21,7 @@ _out = None
 def _emit(**ev):
     global _out
     if _out is None:
-        path = os.environ.get("BRISK_TEST_EVENTS")
+        path = os.environ.get("LITEBRISK_IDE_TEST_EVENTS")
         if not path:
             return
         _out = open(path, "a", encoding="utf-8")
@@ -139,7 +139,7 @@ class _Result(unittest.TextTestResult):
         self._current = None
 
 
-class BriskRunner(unittest.TextTestRunner):
+class LitebriskRunner(unittest.TextTestRunner):
     resultclass = _Result
 
     def run(self, test):
@@ -198,7 +198,7 @@ def _doctest_main(argv):
         for t in _flat(sub):
             if not only or t._dt_test.name == only:
                 suite.addTest(t)
-    result = BriskRunner(verbosity=verbosity).run(suite)
+    result = LitebriskRunner(verbosity=verbosity).run(suite)
     sys.exit(0 if result.wasSuccessful() else 1)
 
 
@@ -208,7 +208,7 @@ def main():
         _doctest_main(argv[1:])
         return
     sys.argv[0] = "python -m unittest"
-    unittest.main(module=None, argv=[sys.argv[0]] + argv, testRunner=BriskRunner)
+    unittest.main(module=None, argv=[sys.argv[0]] + argv, testRunner=LitebriskRunner)
 
 
 if __name__ == "__main__":

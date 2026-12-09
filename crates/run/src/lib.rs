@@ -1,5 +1,5 @@
 //! Python run support, UI-free: interpreter discovery, PyCharm-style run configurations
-//! (`.brisk/run.json`, imported from `.idea`), command lines and traceback links.
+//! (`.litebrisk-ide/run.json`, imported from `.idea`), command lines and traceback links.
 
 mod config;
 pub mod console;

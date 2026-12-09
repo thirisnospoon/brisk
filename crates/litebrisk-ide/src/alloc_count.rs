@@ -114,7 +114,7 @@ pub fn start_sites() {
     SAMPLING.store(true, Ordering::Relaxed);
 }
 
-/// The sampled allocations still alive, grouped by the first frames in Brisk's or GPUI's code
+/// The sampled allocations still alive, grouped by the first frames in Litebrisk IDE's or GPUI's code
 /// (the allocator's and std's own frames left out), biggest first: bytes and blocks (scaled
 /// back up by the sampling rate) and the frames.
 pub fn report_sites(top: usize) -> Vec<String> {

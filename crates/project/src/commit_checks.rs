@@ -1,5 +1,5 @@
 //! The Commit window's Before Commit options (PyCharm's commit options gear), kept per
-//! project in `.brisk/commit.json`.
+//! project in `.litebrisk-ide/commit.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ pub struct CommitChecks {
 
 impl CommitChecks {
     pub fn file(root: &Path) -> PathBuf {
-        root.join(".brisk").join("commit.json")
+        root.join(".litebrisk-ide").join("commit.json")
     }
 
     /// The saved options, or all off. A file that does not parse is kept as `.bak`.
@@ -32,7 +32,7 @@ impl CommitChecks {
 
     /// Write the options (through a temporary file, so a crash never leaves half of one).
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(root.join(".brisk"))?;
+        std::fs::create_dir_all(root.join(".litebrisk-ide"))?;
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)? + "\n";
         let tmp = Self::file(root).with_extension("json.tmp");
         std::fs::write(&tmp, text)?;
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn round_trip_and_broken_file() {
-        let d = std::env::temp_dir().join(format!("brisk-commit-checks-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-commit-checks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(CommitChecks::load(&d), CommitChecks::default());

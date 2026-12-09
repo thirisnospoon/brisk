@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/brisk-logo.png" width="96" height="96" alt="Brisk logo">
+  <img src="docs/images/litebrisk-ide-logo.png" width="96" height="96" alt="Litebrisk IDE logo">
 </p>
 
-<h1 align="center">Brisk IDE: a lightweight, open-source PyCharm alternative</h1>
+<h1 align="center">Litebrisk IDE: a lightweight, open-source PyCharm alternative</h1>
 
 <p align="center">
   A fast, native Python IDE written in Rust, for developers who like the PyCharm workflow
@@ -10,19 +10,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/thirisnospoon/brisk/releases/latest"><img src="https://img.shields.io/github/v/release/thirisnospoon/brisk?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/litebrisk/litebrisk-ide/releases/latest"><img src="https://img.shields.io/github/v/release/litebrisk/litebrisk-ide?include_prereleases&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-blue" alt="Platform: Windows 10/11 x64">
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT or Apache-2.0">
 </p>
 
 <p align="center">
-  <b><a href="https://github.com/thirisnospoon/brisk/releases/latest">Download for Windows</a></b>
+  <b><a href="https://github.com/litebrisk/litebrisk-ide/releases/latest">Download for Windows</a></b>
   · <a href="docs/features.md">Features</a>
   · <a href="#frequently-asked-questions">FAQ</a>
   · <a href="docs/building.md">Build from source</a>
 </p>
 
-Brisk IDE is a free, open-source Python IDE. It keeps PyCharm's window layout, default
+Litebrisk IDE is a free, open-source Python IDE. It keeps PyCharm's window layout, default
 keymap and action names, so your habits carry over, and it is written from scratch
 in Rust on [GPUI](https://www.gpui.rs/), the GPU-rendered UI framework behind the Zed
 editor. The IDE is a single 25 MB executable, opens a project in under half a second,
@@ -31,11 +31,11 @@ separate processes; [details](#performance-and-memory-usage)). Probably less tha
 browser tab you are reading this in.
 
 > [!WARNING]
-> **Brisk is in early development (version 0.7.x) and still raw.** Expect bugs, missing
+> **Litebrisk IDE is in early development (version 0.7.x) and still raw.** Expect bugs, missing
 > features and rough edges. Only Windows builds exist. Settings and file formats may
 > change between versions. The full list of gaps is in
 > [What it does not do (yet)](#what-it-does-not-do-yet).
-> Bug reports are very welcome: [open an issue](https://github.com/thirisnospoon/brisk/issues).
+> Bug reports are very welcome: [open an issue](https://github.com/litebrisk/litebrisk-ide/issues).
 > It is raw. Not "rare steak" raw anymore, more "medium rare, ask the chef" raw.
 
 Raw, but already useful: you can write, run, test and debug real Python in it, and the
@@ -44,16 +44,16 @@ time to try it is now, while your bug report still changes the plan instead of l
 a backlog of 4,000 issues. Star the repository so you do not lose it, or click **Watch →
 Custom → Releases** to hear when a new version is out.
 
-![Brisk lightweight Python IDE with the project tree, a Python file open in the editor, inlay hints and the PyCharm-style toolbar](docs/images/brisk.png)
+![Litebrisk IDE lightweight Python IDE with the project tree, a Python file open in the editor, inlay hints and the PyCharm-style toolbar](docs/images/litebrisk-ide.png)
 
-## Why Brisk?
+## Why Litebrisk IDE?
 
 Full IDEs are great at Python. They also bring a JVM or a browser engine, hundreds of
 megabytes of memory before you open a file, and background indexing you can hear from the
 next room through the laptop fan. Lightweight editors start instantly, and then you spend
 an evening assembling twelve extensions and learning new shortcuts.
 
-Brisk aims at the middle:
+Litebrisk IDE aims at the middle:
 
 - **Native and small.** Compiled Rust, no JVM, no Electron. One executable plus the
   Python tools it drives; an installer if you want Start menu entries, a portable zip
@@ -68,7 +68,7 @@ Brisk aims at the middle:
   every release (see below), and leaks with a long-session soak test. If the IDE gets
   fatter, we notice before you do.
 
-Brisk is an independent project and is not a copy of PyCharm's code. It reproduces
+Litebrisk IDE is an independent project and is not a copy of PyCharm's code. It reproduces
 behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
@@ -79,7 +79,7 @@ launch uses a fresh settings folder. Numbers are working sets unless noted.
 
 | Metric | Brisk 0.7.3 | Limit checked before each release |
 |---|---|---|
-| `brisk.exe` size | 27.4 MB | 27 MB |
+| `litebrisk-ide.exe` size | 27.4 MB | 27 MB |
 | Portable zip (with ty, ruff, debugpy) | 39.5 MB | 40 MB |
 | Startup, process start to first frame with the project open | 0.26 s | 0.4 s |
 | IDE process, idle, 5 s after start | 66 MB (78 MB private) | 110 MB |
@@ -95,7 +95,7 @@ What these numbers do and do not say:
   navigation), ruff (inspections, formatting) and TypeScript's server run as child
   processes. Their memory grows with the size of your project; most figures above are
   for a small project. Language servers stop when idle and start again when needed.
-- `brisk.exe` is 0.4 MB over its own limit in this release: the signed-update check,
+- `litebrisk-ide.exe` is 0.4 MB over its own limit in this release: the signed-update check,
   archive extraction and the audit fixes added to it. Trimming it back is next.
 - Of the 0.26 s to the first frame, most is GPUI bringing up the window and the GPU
   (`app_run`, about 115 ms). Yes, we are that petty about milliseconds.
@@ -103,16 +103,16 @@ What these numbers do and do not say:
   reaches the screen at the next refresh.
 - A 10-minute session of opening files, running, searching and Git shows no growth in
   handles or threads, and memory settles after the caches fill.
-- Brisk has not been benchmarked against other IDEs here. If you compare, measure on
+- Litebrisk IDE has not been benchmarked against other IDEs here. If you compare, measure on
   your own machine and project.
 
 We wanted a splash screen like PyCharm's: a nice logo, a progress bar, time to make tea.
-Sadly, Brisk opens a project in under half a second, and the splash would not get its
+Sadly, Litebrisk IDE opens a project in under half a second, and the splash would not get its
 first frame on screen. We are not slowing the IDE down to show it.
 
 ## Features
 
-The full list, including the places where Brisk deliberately differs from PyCharm, is in
+The full list, including the places where Litebrisk IDE deliberately differs from PyCharm, is in
 [docs/features.md](docs/features.md). In short:
 
 **Editing**
@@ -222,7 +222,7 @@ The full list, including the places where Brisk deliberately differs from PyChar
   HTML and CSS get highlighting and some navigation, other languages highlighting only.
 - No plugins and no WSL interpreters. Notebooks cover running cells and their outputs, not
   widgets, interactive plots or debugging a cell.
-- Windows only. GPUI runs on macOS and Linux, and Brisk's OS-specific code sits behind
+- Windows only. GPUI runs on macOS and Linux, and Litebrisk IDE's OS-specific code sits behind
   one interface per concern, but the Linux build is not released yet.
 - Far fewer features than PyCharm overall. It covers everyday editing, running,
   debugging, testing and Git for a Python project, not everything a full IDE does.
@@ -230,12 +230,12 @@ The full list, including the places where Brisk deliberately differs from PyChar
 If you need plugins, Jupyter widgets and macOS today, PyCharm is right there, and we will
 not be offended. Much.
 
-## Brisk, PyCharm and VS Code compared
+## Litebrisk IDE, PyCharm and VS Code compared
 
 A factual comparison of how the three are built and what they cover. It is not a
 benchmark.
 
-| | Brisk | PyCharm | VS Code |
+| | Litebrisk IDE | PyCharm | VS Code |
 |---|---|---|---|
 | Built with | Rust, native GPU-rendered UI (GPUI) | Java / Kotlin on the IntelliJ Platform (JVM) | TypeScript on Electron (Chromium, Node.js) |
 | Python support | Built in; JS, TS and Vue through their own servers | Built in | Through extensions (Python, Pylance, debugger) |
@@ -251,23 +251,29 @@ benchmark.
 ## Download and installation
 
 **Requirements:** Windows 10 or 11, 64-bit. A Python interpreter on the machine to run
-and debug code (Brisk does not bundle Python itself).
+and debug code (Litebrisk IDE does not bundle Python itself).
 
-The [latest release](https://github.com/thirisnospoon/brisk/releases/latest) has two
-downloads, the same Brisk in both:
+The [latest release](https://github.com/litebrisk/litebrisk-ide/releases/latest) has two
+downloads, the same Litebrisk IDE in both:
 
-- **`Brisk-<version>-setup.exe`** installs Brisk for your account, with no
-  administrator rights: Start menu, "Open Folder in Brisk" in Explorer, "Open with" for
-  code files and the `brisk` command in terminals, each of which you can turn off.
-  Settings go to `%APPDATA%\Brisk`.
-- **`Brisk-<version>-windows-x64.zip`** is the portable version: unpack it anywhere and
-  run `brisk.exe`. Settings stay in a `data` folder next to the executable, so the
+- **`litebrisk-ide-<version>-setup.exe`** installs Litebrisk IDE for your account, with no
+  administrator rights: Start menu, "Open Folder in Litebrisk IDE" in Explorer, "Open with" for
+  code files and the `litebrisk-ide` command (and `brisk`, its old name) in terminals, each of which you can turn off.
+  Settings go to `%USERPROFILE%\Litebrisk IDE`.
+- **`litebrisk-ide-<version>-windows-x64.zip`** is the portable version: unpack it anywhere and
+  run `litebrisk-ide.exe`. Settings stay in a `data` folder next to the executable, so the
   folder can be moved or carried on a USB stick.
 
 Both contain [ty](https://github.com/astral-sh/ty),
 [ruff](https://github.com/astral-sh/ruff) and
-[debugpy](https://github.com/microsoft/debugpy). Brisk updates itself from GitHub
+[debugpy](https://github.com/microsoft/debugpy). Litebrisk IDE updates itself from GitHub
 Releases (Help › Check for Updates).
+
+**Coming from Brisk?** Litebrisk IDE is the new name of Brisk. Brisk 0.4.1 and newer
+update to it in place. On the first start, settings are copied from `%APPDATA%\Brisk` to
+`%USERPROFILE%\Litebrisk IDE`, and each project's `.brisk` folder to `.litebrisk-ide`; the
+old folders stay as they were. Shortcuts, the Explorer menu and the Apps & features entry
+move to the new name, and the `brisk` command keeps working.
 
 Windows SmartScreen will warn you about an unsigned executable from the internet. It is
 right to be suspicious; we are just not paying for a code-signing certificate yet. Choose
@@ -278,8 +284,8 @@ right to be suspicious; we are just not paying for a code-signing certificate ye
 You need a stable Rust toolchain (MSVC on Windows) and PowerShell.
 
 ```powershell
-git clone https://github.com/thirisnospoon/brisk
-cd brisk
+git clone https://github.com/litebrisk/litebrisk-ide
+cd litebrisk-ide
 powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1     # ty and ruff into vendor\tools
 powershell -ExecutionPolicy Bypass -File scripts\fetch-debugpy.ps1   # debugpy for the debugger
 cargo run --release -p litebrisk-ide -- examples\demo_project
@@ -290,7 +296,7 @@ builds both the zip and the installer. See
 [docs/building.md](docs/building.md) for details and [docs/testing.md](docs/testing.md)
 for the unit and UI smoke tests.
 
-## Who is Brisk for?
+## Who is Litebrisk IDE for?
 
 - Python developers who know PyCharm's shortcuts and want them in a lighter tool.
 - People on laptops or machines with limited memory who need a low-memory Python IDE,
@@ -341,47 +347,47 @@ Design notes are in [docs/architecture.md](docs/architecture.md).
 
 ## Frequently asked questions
 
-**What is Brisk IDE?**
+**What is Litebrisk IDE?**
 A lightweight, open-source Python IDE for Windows, written in Rust. It follows
 PyCharm's layout, keymap and behaviour.
 
-**Is Brisk a free and open-source PyCharm alternative?**
+**Is Litebrisk IDE a free and open-source PyCharm alternative?**
 Yes. It is free and licensed under MIT OR Apache-2.0. It is an alternative for
 everyday Python work, not a full replacement for PyCharm (see the next answers).
 
-**Is Brisk lighter than PyCharm? How much RAM does it use?**
+**Is Litebrisk IDE lighter than PyCharm? How much RAM does it use?**
 The IDE process uses about 70 MB while idle. With a medium project open and both ty and
-TypeScript's server running, Brisk and all its helpers together use about 300 MB. We
+TypeScript's server running, Litebrisk IDE and all its helpers together use about 300 MB. We
 have not published side-by-side measurements with other IDEs; see
 [Performance and memory usage](#performance-and-memory-usage).
 
-**Is Brisk written in Rust? Does it use Electron?**
+**Is Litebrisk IDE written in Rust? Does it use Electron?**
 It is written in Rust on GPUI and draws its UI on the GPU. There is no Electron,
 browser engine or JVM.
 
-**Does Brisk support Python debugging?**
+**Does Litebrisk IDE support Python debugging?**
 Yes, through debugpy: breakpoints, conditions, exception breakpoints, stepping,
 Evaluate, Watches and Attach to Process.
 
-**Does Brisk support code completion and refactoring?**
+**Does Litebrisk IDE support code completion and refactoring?**
 Yes. Completion and navigation come from ty; Rename, Extract, Inline, Generate and
 other refactorings are built in.
 
-**Can Brisk run on low-end computers?**
+**Can Litebrisk IDE run on low-end computers?**
 It is meant to be a fast Python IDE that is light on memory and CPU, but it has only
 been tested on modern hardware so far. Reports from older machines are welcome; we
 promise to read them faster than the old machine boots.
 
-**Which operating systems does Brisk support?**
+**Which operating systems does Litebrisk IDE support?**
 Windows 10 and 11, 64-bit. A Linux build is in the works; macOS is not started.
 
-**Can Brisk replace PyCharm for everyday Python development?**
+**Can Litebrisk IDE replace PyCharm for everyday Python development?**
 For everyday editing, running, debugging, testing and Git on a Python project, it is
 worth a try today. Start with a side project, not the production hotfix at 2 a.m.
 
-**What are the differences between Brisk and VS Code?**
+**What are the differences between Litebrisk IDE and VS Code?**
 VS Code is a general-purpose editor on Electron that gets Python support from
-extensions. Brisk is a native, Python-only IDE with PyCharm's workflow built in, and
+extensions. Litebrisk IDE is a native, Python-only IDE with PyCharm's workflow built in, and
 far less mature.
 
 ## Roadmap
@@ -408,7 +414,7 @@ far less mature.
   Features; JavaScript and TypeScript code insight; Biome; the installer.
 - **New in 0.4.1:** updates from inside the app: a balloon when a new version is out, its
   release notes, and Update and Restart (Help › Check for Updates).
-- **New in 0.4.0:** Brisk's own folder picker for Open and New Project; darker consoles;
+- **New in 0.4.0:** Litebrisk IDE's own folder picker for Open and New Project; darker consoles;
   a round of speed and memory work (the heavy session from 152 to 85 MB, the exe from
   26 to 22 MB).
 - **New in 0.3.0:** uv and Poetry projects; Django, FastAPI and Flask navigation with an
@@ -417,17 +423,17 @@ far less mature.
 - **In progress:** the Linux build.
 - **Planned:** WSL interpreters; a local PostgreSQL with one click; Docker containers
   without Docker Desktop or WSL ([design](docs/design/containers.md)).
-- **Idea:** BriskAPI, a FastAPI application generated from a visual model of entities
+- **Idea:** LitebriskAPI, a FastAPI application generated from a visual model of entities
   and relations, which stays editable visually and by hand: an API in two clicks, three
-  if you read the dialog ([design](docs/design/briskapi.md)).
+  if you read the dialog ([design](docs/design/litebriskapi.md)).
 - **Not started:** a macOS build, plugins.
 
 ## Contributing
 
 Issues and pull requests are welcome.
 
-- Bugs and feature requests: [GitHub issues](https://github.com/thirisnospoon/brisk/issues).
-  For a bug, include the Brisk version, Windows version and steps to reproduce.
+- Bugs and feature requests: [GitHub issues](https://github.com/litebrisk/litebrisk-ide/issues).
+  For a bug, include the Litebrisk IDE version, Windows version and steps to reproduce.
 - Code: build with the steps above, run `cargo test --workspace`, and see
   [docs/testing.md](docs/testing.md) for the UI smoke tests. Keep changes inside the
   size and memory budget (`scripts\budget.ps1`).
@@ -436,8 +442,8 @@ Issues and pull requests are welcome.
 
 ## Relationship to JetBrains
 
-Brisk is an independent project and is not affiliated with, endorsed by or sponsored
-by JetBrains. PyCharm is a trademark of JetBrains s.r.o. Brisk reproduces PyCharm's
+Litebrisk IDE is an independent project and is not affiliated with, endorsed by or sponsored
+by JetBrains. PyCharm is a trademark of JetBrains s.r.o. Litebrisk IDE reproduces PyCharm's
 behaviour and shortcuts so that habits carry over; the code, icons and artwork are
 its own.
 
@@ -447,6 +453,6 @@ Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
 
 Bundled third-party components keep their own licenses: Lucide icons (ISC),
-ty and ruff (MIT), debugpy (MIT), and the Rust crates compiled into `brisk.exe`.
+ty and ruff (MIT), debugpy (MIT), and the Rust crates compiled into `litebrisk-ide.exe`.
 Their full texts are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which
 `scripts\third-party-notices.ps1` regenerates and the release zip includes.

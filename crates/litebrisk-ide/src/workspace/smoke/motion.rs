@@ -1,8 +1,8 @@
-//! BRISK_SMOKE_MOTION=1 on an empty folder: smooth scrolling (wheel, Page Down / Page Up,
+//! LITEBRISK_IDE_SMOKE_MOTION=1 on an empty folder: smooth scrolling (wheel, Page Down / Page Up,
 //! Ctrl+End / Ctrl+Home, Go to Line, an arrow key at the edge, smooth scrolling off), the
 //! caret's fading blink (and how many frames an idle second costs) and the smooth caret
 //! movement setting. Prints one line per check; `=hold` leaves the window open.
-//! BRISK_SMOKE_PALETTE: a selection over three lines, find hits and a bracket match (all
+//! LITEBRISK_IDE_SMOKE_PALETTE: a selection over three lines, find hits and a bracket match (all
 //! rounded) and the caret block's indent guide; `=hold` leaves them on screen, `=caret` holds
 //! with a plain caret at a bracket (bracket match and identifier occurrences).
 
@@ -36,7 +36,7 @@ impl Workspace {
         let file = self.root.join("motion.py");
         let _ = std::fs::write(&file, long_python());
         self.open_file(&file, window, cx);
-        let hold = std::env::var("BRISK_SMOKE_MOTION").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_MOTION").as_deref() == Ok("hold");
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(Duration::from_millis(ms));
@@ -198,7 +198,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// BRISK_SMOKE_STICKY=1 on an empty folder: sticky lines inside a method (class and def),
+    /// LITEBRISK_IDE_SMOKE_STICKY=1 on an empty folder: sticky lines inside a method (class and def),
     /// on the def line itself (class only), pushed up at the end of the method, a click on the
     /// class line (it lands where it was shown) and the setting off. `=hold` stays with two
     /// sticky lines and the mouse over the second (for a screenshot).
@@ -211,7 +211,7 @@ impl Workspace {
         let class3 = lines.iter().position(|l| l.starts_with("class Service3")).unwrap_or(0);
         let def2 = class3 + lines[class3..].iter().position(|l| l.starts_with("    def method_2")).unwrap_or(0);
         let ret2 = def2 + lines[def2..].iter().position(|l| l.trim_start().starts_with("return")).unwrap_or(0);
-        let hold = std::env::var("BRISK_SMOKE_STICKY").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_STICKY").as_deref() == Ok("hold");
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(Duration::from_millis(ms));
@@ -268,7 +268,7 @@ impl Workspace {
         self.open_file(&file, window, cx);
         let anchor = text.find("value, *args").unwrap_or(0);
         let head = text.find("range(value)").map_or(0, |i| i + 5);
-        let mode = std::env::var("BRISK_SMOKE_PALETTE").unwrap_or_default();
+        let mode = std::env::var("LITEBRISK_IDE_SMOKE_PALETTE").unwrap_or_default();
         // `=caret`: a plain caret at the bracket instead (bracket match and occurrences show).
         let anchor = if mode == "caret" { head } else { anchor };
         let hold = mode == "hold" || mode == "caret";

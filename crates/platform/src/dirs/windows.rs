@@ -1,9 +1,23 @@
 use super::Env;
 use std::path::PathBuf;
 
-/// `%APPDATA%\Brisk`.
+/// `%USERPROFILE%\Litebrisk IDE`, or the folder named in `%LOCALAPPDATA%\Litebrisk IDE\location`
+/// when the user moved it.
 pub fn config_dir(env: Env) -> Option<PathBuf> {
+    if let Some(moved) = super::non_empty(env, "LOCALAPPDATA").and_then(|l| super::pointed(&l.join(super::NAME).join("location"))) {
+        return Some(moved);
+    }
+    home(env).map(|h| h.join(super::NAME))
+}
+
+/// Where Brisk, the old name, kept its settings: `%APPDATA%\Brisk`.
+pub fn old_config_dir(env: Env) -> Option<PathBuf> {
     roaming_app_data(env).map(|a| a.join("Brisk"))
+}
+
+/// The per-user cache folder: `%LOCALAPPDATA%\Litebrisk IDE`.
+pub fn cache_dir(env: Env) -> Option<PathBuf> {
+    super::non_empty(env, "LOCALAPPDATA").map(|l| l.join(super::NAME))
 }
 
 pub fn roaming_app_data(env: Env) -> Option<PathBuf> {

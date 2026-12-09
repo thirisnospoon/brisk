@@ -25,13 +25,13 @@ pub(super) fn build(
     if all.is_empty() {
         return Ok(base.to_string());
     }
-    let tag = format!("brisk-dev-{name}-features:latest");
+    let tag = format!("litebrisk-dev-{name}-features:latest");
     let (base_id_, old_user) = place.image_id_user(base)?;
     let stamp = format!(
         "{:016x}",
         super::fnv(format!("{base_id_}\n{}\n{}", spec["features"], spec.get("overrideFeatureInstallOrder").unwrap_or(&Value::Null)).as_bytes())
     );
-    if !force && place.image_label(&tag, "brisk.features").is_some_and(|l| l == stamp) {
+    if !force && place.image_label(&tag, "litebrisk.features").is_some_and(|l| l == stamp) {
         return Ok(tag);
     }
 
@@ -39,7 +39,7 @@ pub(super) fn build(
     let mut wanted: Vec<(String, Value)> = all.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     wanted.sort_by_key(|(id, _)| text.find(&format!("\"{id}\"")).unwrap_or(usize::MAX));
 
-    let dir = place.scratch(&format!("brisk-features-{name}"))?;
+    let dir = place.scratch(&format!("litebrisk-features-{name}"))?;
     let user = spec.get("remoteUser").or_else(|| spec.get("containerUser")).and_then(Value::as_str).unwrap_or("root");
     let home = if user == "root" { "/root".to_string() } else { format!("/home/{user}") };
     // Fetched in turn; a Feature's dependsOn adds the ones not asked for.
@@ -74,7 +74,7 @@ pub(super) fn build(
     for i in order {
         let meta = &metas[i];
         dockerfile.push_str(&format!(
-            "COPY {i} /tmp/brisk-features/{i}\nRUN cd /tmp/brisk-features/{i} && chmod +x install.sh && set -a && . ./devcontainer-features.env && set +a && ./install.sh\n"
+            "COPY {i} /tmp/litebrisk-features/{i}\nRUN cd /tmp/litebrisk-features/{i} && chmod +x install.sh && set -a && . ./devcontainer-features.env && set +a && ./install.sh\n"
         ));
         if let Some(Value::Object(env)) = meta.get("containerEnv") {
             for (k, v) in env {
@@ -85,7 +85,7 @@ pub(super) fn build(
     if !old_user.is_empty() && old_user != "root" {
         dockerfile.push_str(&format!("USER {old_user}\n"));
     }
-    dockerfile.push_str(&format!("LABEL brisk.features={stamp}\n"));
+    dockerfile.push_str(&format!("LABEL litebrisk.features={stamp}\n"));
     place.write(&place.join(&dir, "Dockerfile"), dockerfile.as_bytes())?;
     progress("Installing Features (docker build)…");
     place.docker(&["build".into(), "-t".into(), tag.clone(), "-f".into(), place.join(&dir, "Dockerfile"), dir.clone()])?;
@@ -495,8 +495,8 @@ mod tests {
     #[test]
     #[ignore]
     fn private_registry_fetch() {
-        let Ok(via) = std::env::var("BRISK_DOCKER_TEST_HOST") else { return };
-        let image = std::env::var("BRISK_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
+        let Ok(via) = std::env::var("LITEBRISK_IDE_DOCKER_TEST_HOST") else { return };
+        let image = std::env::var("LITEBRISK_IDE_DOCKER_TEST_IMAGE").unwrap_or("python:3.12-slim".into());
         const REGISTRY: &str = r##"
 import base64, hashlib, http.server, io, json, tarfile
 def feature():
@@ -510,7 +510,7 @@ def feature():
 BLOB = feature()
 DIGEST = 'sha256:' + hashlib.sha256(BLOB).hexdigest()
 MANIFEST = json.dumps({'schemaVersion': 2, 'layers': [{'digest': DIGEST, 'size': len(BLOB)}]}).encode()
-BASIC = 'Basic ' + base64.b64encode(b'brisk:s3cret').decode()
+BASIC = 'Basic ' + base64.b64encode(b'litebrisk:s3cret').decode()
 class H(http.server.BaseHTTPRequestHandler):
     def reply(s, code, body=b'', headers={}):
         s.send_response(code)
@@ -529,10 +529,10 @@ http.server.HTTPServer(('', 5000), H).serve_forever()
 "##;
         let id = std::process::id();
         let port = 15000 + id % 1000;
-        let name = format!("brisk-test-registry-{id}");
-        let dir = format!("/tmp/brisk-features-regtest-{id}");
+        let name = format!("litebrisk-test-registry-{id}");
+        let dir = format!("/tmp/litebrisk-features-regtest-{id}");
         let setup = format!(
-            "mkdir -p {dir}/docker && printf '%s' '{{\"auths\": {{\"localhost:{port}\": {{\"auth\": \"YnJpc2s6czNjcmV0\"}}}}}}' > {dir}/docker/config.json && docker run -d --rm --label brisk.test=1 --name {name} -p 127.0.0.1:{port}:5000 {image} python -c {} >/dev/null && sleep 2",
+            "mkdir -p {dir}/docker && printf '%s' '{{\"auths\": {{\"localhost:{port}\": {{\"auth\": \"YnJpc2s6czNjcmV0\"}}}}}}' > {dir}/docker/config.json && docker run -d --rm --label litebrisk.test=1 --name {name} -p 127.0.0.1:{port}:5000 {image} python -c {} >/dev/null && sleep 2",
             quote(REGISTRY)
         );
         ssh::run_script(&via, &setup, None).unwrap();

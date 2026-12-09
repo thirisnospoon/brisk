@@ -1,5 +1,5 @@
 //! Where TypeScript 7's native `tsc` comes from: the project's own `node_modules` (its
-//! platform package), else the copy Brisk downloaded into its settings folder. Downloading
+//! platform package), else the copy Litebrisk IDE downloaded into its settings folder. Downloading
 //! fetches only the one platform package from the npm registry (about 10 MB) through the
 //! system's `curl` and unpacks it with its `tar`.
 
@@ -30,7 +30,7 @@ fn exe() -> &'static str {
     }
 }
 
-/// Brisk's own copies: `<settings>/tools/typescript/<version>/lib/tsc`.
+/// Litebrisk IDE's own copies: `<settings>/tools/typescript/<version>/lib/tsc`.
 pub fn tools_dir() -> PathBuf {
     platform::dirs::config_dir().join("tools").join("typescript")
 }
@@ -44,7 +44,7 @@ pub fn in_project(root: &Path) -> Option<PathBuf> {
     root.ancestors().map(|d| d.join("node_modules").join(&pkg).join("lib").join(exe())).find(|p| p.is_file())
 }
 
-/// The newest copy Brisk downloaded.
+/// The newest copy Litebrisk IDE downloaded.
 pub fn downloaded() -> Option<PathBuf> {
     let mut versions: Vec<(Vec<u32>, PathBuf)> = std::fs::read_dir(tools_dir())
         .ok()?
@@ -59,9 +59,9 @@ pub fn downloaded() -> Option<PathBuf> {
     versions.pop().map(|(_, p)| p)
 }
 
-/// `BRISK_TSC` (smokes and tests), the project's, else Brisk's download.
+/// `LITEBRISK_IDE_TSC` (smokes and tests), the project's, else Litebrisk IDE's download.
 pub fn find(root: &Path) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("BRISK_TSC") {
+    if let Some(p) = std::env::var_os("LITEBRISK_IDE_TSC") {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
     }
     in_project(root).or_else(downloaded)
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn integrity_is_checked() {
-        let d = std::env::temp_dir().join(format!("brisk-tsc-integrity-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-tsc-integrity-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("package.tgz");
         std::fs::write(&f, b"abc").unwrap();
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn finds_the_project_copy() {
-        let root = std::env::temp_dir().join(format!("brisk-tsc-find-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-tsc-find-{}", std::process::id()));
         let Some(pkg) = platform_package() else { return };
         let lib = root.join("node_modules").join(&pkg).join("lib");
         std::fs::create_dir_all(&lib).unwrap();

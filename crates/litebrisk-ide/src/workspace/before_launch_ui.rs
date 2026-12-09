@@ -132,7 +132,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_BEFORE=1 on an empty folder: `app` runs `prep` and a command first (both
+    /// LITEBRISK_IDE_SMOKE_BEFORE=1 on an empty folder: `app` runs `prep` and a command first (both
     /// pass, then app starts and sees what they wrote); `bad` has a failing command and
     /// must not start; a Compound or missing name before launch is refused.
     #[cfg(feature = "smoke")]

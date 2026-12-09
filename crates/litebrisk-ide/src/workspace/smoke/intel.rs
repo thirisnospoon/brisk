@@ -1,9 +1,9 @@
-//! `BRISK_SMOKE_INTEL=1`: code intelligence end to end with ty and ruff. Writes `intel.py` in
+//! `LITEBRISK_IDE_SMOKE_INTEL=1`: code intelligence end to end with ty and ruff. Writes `intel.py` in
 //! the project, then checks Alt+Enter auto-import (and that one Undo takes it back),
 //! Optimize Imports, auto-import completion and the documentation preview beside the list.
-//! With `BRISK_SMOKE_INTEL_HOLD=1` it stops with Quick Documentation (Ctrl+Q) open on
-//! `defaultdict`; with `BRISK_SMOKE_INTEL_HOLD=list`, with the completion list and its preview;
-//! with `BRISK_SMOKE_INTEL_HOLD=dumps`, with Quick Documentation on `json.dumps` (prose
+//! With `LITEBRISK_IDE_SMOKE_INTEL_HOLD=1` it stops with Quick Documentation (Ctrl+Q) open on
+//! `defaultdict`; with `LITEBRISK_IDE_SMOKE_INTEL_HOLD=list`, with the completion list and its preview;
+//! with `LITEBRISK_IDE_SMOKE_INTEL_HOLD=dumps`, with Quick Documentation on `json.dumps` (prose
 //! with inline code); with `=usages`, `=inlay` or `=preview`, with the Find Usages tree, inlay
 //! hints or the rename's Refactoring Preview.
 //! At the end: Rename (Shift+F6) of a local, of a function (comments and strings, Preview, Do
@@ -143,7 +143,7 @@ impl Workspace {
                 }
                 cx.notify();
             });
-            let hold = std::env::var("BRISK_SMOKE_INTEL_HOLD").ok();
+            let hold = std::env::var("LITEBRISK_IDE_SMOKE_INTEL_HOLD").ok();
             if hold.as_deref() == Some("list") {
                 eprintln!("smoke-intel: holding");
                 return;

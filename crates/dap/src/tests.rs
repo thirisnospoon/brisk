@@ -5,7 +5,7 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 fn python() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("BRISK_TEST_PYTHON") {
+    if let Some(p) = std::env::var_os("LITEBRISK_IDE_TEST_PYTHON") {
         return Some(PathBuf::from(p));
     }
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
@@ -32,17 +32,17 @@ fn breakpoints_json_is_one_based() {
 
 #[test]
 fn paths_map_both_ways() {
-    let m = PathMap { local: PathBuf::from(r"C:\work\app"), remote: "/home/dev/brisk-projects/app".into() };
+    let m = PathMap { local: PathBuf::from(r"C:\work\app"), remote: "/home/dev/litebrisk-projects/app".into() };
     let mut v = json!({"source": {"path": r"c:\WORK\app\pkg\a.py"}, "other": {"path": r"C:\work\application\x.py"}});
     m.rewrite(&mut v, true);
-    assert_eq!(v["source"]["path"], "/home/dev/brisk-projects/app/pkg/a.py");
+    assert_eq!(v["source"]["path"], "/home/dev/litebrisk-projects/app/pkg/a.py");
     assert_eq!(v["other"]["path"], r"C:\work\application\x.py");
     let mut back =
-        json!({"stackFrames": [{"source": {"path": "/home/dev/brisk-projects/app/pkg/a.py"}}, {"source": {"path": "/usr/lib/python3.12/runpy.py"}}]});
+        json!({"stackFrames": [{"source": {"path": "/home/dev/litebrisk-projects/app/pkg/a.py"}}, {"source": {"path": "/usr/lib/python3.12/runpy.py"}}]});
     m.rewrite(&mut back, false);
     assert_eq!(back["stackFrames"][0]["source"]["path"], PathBuf::from(r"C:\work\app").join("pkg").join("a.py").to_string_lossy().as_ref());
     assert_eq!(back["stackFrames"][1]["source"]["path"], "/usr/lib/python3.12/runpy.py");
-    assert_eq!(m.to_local("/home/dev/brisk-projects/application/x.py"), None);
+    assert_eq!(m.to_local("/home/dev/litebrisk-projects/application/x.py"), None);
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn debug_a_script() {
         platform::skip_test("debugpy", "debug_a_script");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("brisk-dap-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-dap-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("prog.py");
     std::fs::write(&script, "def double(n):\n    return n * 2\n\nx = 21\ny = double(x)\nprint('result', y)\n").unwrap();
@@ -165,7 +165,7 @@ fn logpoint_and_hit_count() {
         platform::skip_test("debugpy", "logpoint_and_hit_count");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("brisk-dap-log-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-dap-log-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("loop.py");
     std::fs::write(&script, "total = 0\nfor i in range(5):\n    total += i\n    marker = i\nimport sys\nsys.stdout.write('done %d\\n' % total)\n").unwrap();
@@ -231,18 +231,18 @@ fn logpoint_and_hit_count() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Against a real host: `BRISK_SSH_TEST_HOST=dev-server cargo test -p dap remote -- --ignored`.
+/// Against a real host: `LITEBRISK_IDE_SSH_TEST_HOST=dev-server cargo test -p dap remote -- --ignored`.
 /// The bundled debugpy goes to the host, its adapter runs there over ssh's stdio, a breakpoint
 /// set on the local path stops on the host and the frame comes back as the local file.
 #[test]
 #[ignore]
 fn remote_debug_over_ssh() {
     use run::ssh;
-    let Ok(host) = std::env::var("BRISK_SSH_TEST_HOST") else { return };
+    let Ok(host) = std::env::var("LITEBRISK_IDE_SSH_TEST_HOST") else { return };
     let lib = bundled_debugpy().expect("bundled debugpy");
     let info = ssh::probe(&host).unwrap();
     let (python, version) = info.pythons.first().cloned().expect("a Python on the host");
-    let root = std::env::temp_dir().join(format!("brisk-dap-remote-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-dap-remote-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let script = root.join("prog.py");
     std::fs::write(&script, "x = 20\ny = x + 1\nprint('y is', y)\n").unwrap();

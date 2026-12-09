@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_JSTEST=1` on a project with Vitest installed (`node_modules/vitest`) and
+//! `LITEBRISK_IDE_SMOKE_JSTEST=1` on a project with Vitest installed (`node_modules/vitest`) and
 //! `src/math.ts` / `src/math.test.ts` as in docs/testing.md: the gutter marks of the test
 //! file, a run of the file into the test tree (statuses, the jump to a test's line, the
 //! gutter icons' results), Rerun Failed Tests, then a test debugged through the Node.js

@@ -322,13 +322,13 @@ impl Theme {
     }
 }
 
-/// A design variant of the dark theme, picked with `BRISK_DESIGN` (graphite, midnight, mocha)
+/// A design variant of the dark theme, picked with `LITEBRISK_IDE_DESIGN` (graphite, midnight, mocha)
 /// to compare looks; 0 is the default PyCharm-like palette.
 fn design() -> u8 {
     static D: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     // "islands" is a layout, not a palette: it combines with one ("islands,graphite").
     *D.get_or_init(|| {
-        let v = std::env::var("BRISK_DESIGN").unwrap_or_default();
+        let v = std::env::var("LITEBRISK_IDE_DESIGN").unwrap_or_default();
         v.split(',')
             .map(|p| match p.trim() {
                 "graphite" => 1,
@@ -353,16 +353,16 @@ pub fn ui_px(x: f32) -> gpui::Pixels {
 
 /// The "Islands" layout: tool windows and the editor are rounded panels with gaps between
 /// them on a darker frame, and editor tabs are pills. The UI style setting picks it (live);
-/// `BRISK_DESIGN=islands` or `=classic` overrides the setting.
+/// `LITEBRISK_IDE_DESIGN=islands` or `=classic` overrides the setting.
 pub fn islands() -> bool {
     islands_override().unwrap_or_else(settings::islands)
 }
 
-/// The UI style forced by `BRISK_DESIGN` ("islands" / "classic"), if any.
+/// The UI style forced by `LITEBRISK_IDE_DESIGN` ("islands" / "classic"), if any.
 pub fn islands_override() -> Option<bool> {
     static I: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     *I.get_or_init(|| {
-        let v = std::env::var("BRISK_DESIGN").unwrap_or_default();
+        let v = std::env::var("LITEBRISK_IDE_DESIGN").unwrap_or_default();
         let parts: Vec<&str> = v.split(',').map(str::trim).collect();
         if parts.contains(&"islands") {
             Some(true)
@@ -522,12 +522,12 @@ fn design_syntax(d: u8, h: Highlight) -> Option<u32> {
     })
 }
 
-/// The UI font: `BRISK_UI_FONT` overrides the platform default (for comparing fonts).
+/// The UI font: `LITEBRISK_IDE_UI_FONT` overrides the platform default (for comparing fonts).
 pub fn ui_font() -> &'static str {
     platform::fonts::ui()
 }
 
-/// The default editor and console font: `BRISK_MONO_FONT` overrides the platform default.
+/// The default editor and console font: `LITEBRISK_IDE_MONO_FONT` overrides the platform default.
 pub fn mono_font() -> &'static str {
     platform::fonts::mono()
 }

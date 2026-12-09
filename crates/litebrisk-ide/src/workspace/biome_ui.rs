@@ -76,7 +76,7 @@ impl Workspace {
         }
         let Some(exe) = biome::find(&self.root) else {
             self.lsp.biome.state = TyState::Missing;
-            if !self.lsp.biome.declined && std::env::var_os("BRISK_BIOME").is_none() {
+            if !self.lsp.biome.declined && std::env::var_os("LITEBRISK_IDE_BIOME").is_none() {
                 self.lsp.biome.offer = true;
                 cx.notify();
             }

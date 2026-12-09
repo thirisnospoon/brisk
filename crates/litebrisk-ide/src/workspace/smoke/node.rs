@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_NODE=1` (on an empty scratch folder, with Node.js and npm on PATH): npm and
+//! `LITEBRISK_IDE_SMOKE_NODE=1` (on an empty scratch folder, with Node.js and npm on PATH): npm and
 //! Node.js runs. Writes a `package.json` with two scripts, `hello.js` and `greet.ts`, then
 //! checks: the ▶ marks on the script lines, a script's ▶ runs it through npm (with the
 //! configuration's variable), a `.ts` file runs with node, the configurations are saved, and

@@ -1,7 +1,7 @@
 //! Git's commit-graph file (`objects/info/commit-graph`, or a chain of layers under
 //! `objects/info/commit-graphs/`): every commit's parents, generation and commit time in a
 //! binary table, so a walk needs no commit object. Git reads it on its own when it is there;
-//! Brisk reads it to tell whether it is (and covers the branch tips), and writes it when it is
+//! Litebrisk IDE reads it to tell whether it is (and covers the branch tips), and writes it when it is
 //! missing or stale (`Repo::write_commit_graph`). The format is `gitformat-commit-graph(5)`.
 //!
 //! Only the parts asked for are read, with seeks: a lookup costs a few small reads, not the

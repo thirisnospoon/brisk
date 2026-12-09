@@ -1,4 +1,4 @@
-//! Brisk's own folder browser for Open… and New Project…, like PyCharm's file chooser: places
+//! Litebrisk IDE's own folder browser for Open… and New Project…, like PyCharm's file chooser: places
 //! on the left (home, Desktop, Documents, Downloads, the drives, recent projects), the current
 //! folder's subfolders on the right, an editable path above them and, for a new project, the
 //! new folder's name below. Folders are listed in the background, so a slow drive never holds
@@ -235,7 +235,7 @@ impl Workspace {
                     } else {
                         match std::fs::create_dir(&path) {
                             Ok(()) => {
-                                // A folder Brisk just made holds nothing to distrust.
+                                // A folder Litebrisk IDE just made holds nothing to distrust.
                                 let _ = platform::trust::trust(&path);
                                 self.picker_close(window, cx);
                                 self.ask_open_where(path, cx);
@@ -647,7 +647,7 @@ fn tip(t: impl Into<SharedString>) -> impl Fn(&mut Window, &mut gpui::App) -> gp
     move |_, cx| cx.new(|_| super::Tip(t.clone())).into()
 }
 
-/// The end of a long path, which says the most: `…/work/brisk`.
+/// The end of a long path, which says the most: `…/work/litebrisk`.
 fn tail(s: &str, max: usize) -> String {
     let n = s.chars().count();
     if n <= max {

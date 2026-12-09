@@ -1327,7 +1327,7 @@ mod tests {
 
     #[test]
     fn detection() {
-        let dir = std::env::temp_dir().join(format!("brisk-tw-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-tw-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/index.css"), "@import \"tailwindcss\";\n@theme { --color-x: red; }\n").unwrap();
         let s = detect(&dir, &["src/index.css".into(), "src/App.jsx".into()]).unwrap();

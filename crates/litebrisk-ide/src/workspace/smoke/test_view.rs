@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_TESTVIEW=1 on an empty folder: the test tree's Show Passed / Show Ignored /
+//! LITEBRISK_IDE_SMOKE_TESTVIEW=1 on an empty folder: the test tree's Show Passed / Show Ignored /
 //! Sort by Duration, parameter sets under their function, Export Test Results (HTML), the
 //! Test History, and Rerun Failed Tests First.
 
@@ -96,7 +96,7 @@ impl Workspace {
                 let _ = std::fs::remove_file(this.root.join("order.txt"));
                 p.update(cx, |p, _| p.failed_first = true);
             });
-            if std::env::var("BRISK_SMOKE_TESTVIEW").as_deref() == Ok("shot") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_TESTVIEW").as_deref() == Ok("shot") {
                 // Left open for a screenshot: the history list over the tree.
                 let _ = this.update(cx, |this, cx| {
                     if let Some(p) = this.runs.panel.clone() {

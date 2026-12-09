@@ -17,7 +17,7 @@ pub const POLL: Duration = Duration::from_millis(1500);
 /// The poll period while the window is inactive.
 const POLL_INACTIVE: Duration = Duration::from_secs(10);
 
-/// Last seen modification time of each expanded folder, and when Brisk last saved files.
+/// Last seen modification time of each expanded folder, and when Litebrisk IDE last saved files.
 #[derive(Default)]
 pub struct DirStamps(HashMap<PathBuf, Option<SystemTime>>, Option<Instant>);
 
@@ -209,7 +209,7 @@ impl Workspace {
             } else {
                 // Another program may have saved a file the same way.
                 self.symbols.stale = true;
-                // Brisk's own save refreshed Git already.
+                // Litebrisk IDE's own save refreshed Git already.
                 if !self.dir_stamps.saved_recently() {
                     self.refresh_git(cx);
                 }
@@ -222,7 +222,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// Smoke check (BRISK_SMOKE_DISK=1, run on a scratch project): external edits, conflicts,
+    /// Smoke check (LITEBRISK_IDE_SMOKE_DISK=1, run on a scratch project): external edits, conflicts,
     /// files appearing in the tree, legacy encodings, binary files.
     #[cfg(feature = "smoke")]
     pub(super) fn disk_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -14,13 +14,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Brisk"
-      VALUE "FileDescription", "Brisk Setup"
+      VALUE "CompanyName", "Litebrisk"
+      VALUE "FileDescription", "Litebrisk IDE Setup"
       VALUE "FileVersion", "@VERSION@"
-      VALUE "InternalName", "brisk-setup"
+      VALUE "InternalName", "litebrisk-ide-setup"
       VALUE "LegalCopyright", "MIT or Apache-2.0"
-      VALUE "OriginalFilename", "brisk-setup.exe"
-      VALUE "ProductName", "Brisk"
+      VALUE "OriginalFilename", "litebrisk-ide-setup.exe"
+      VALUE "ProductName", "Litebrisk IDE"
       VALUE "ProductVersion", "@VERSION@"
     END
   END

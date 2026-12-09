@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 /// Files and folders whose presence marks a folder as a project.
-const PROJECT_MARKERS: &[&str] = &[".git", "pyproject.toml", "setup.py", "requirements.txt", ".idea", ".brisk"];
+const PROJECT_MARKERS: &[&str] = &[".git", "pyproject.toml", "setup.py", "requirements.txt", ".idea", ".litebrisk-ide", ".brisk"];
 
 /// System folders nobody opens as a project; shown only when typed.
 const SYSTEM: &[&str] = &["$recycle.bin", "system volume information", "$windows.~ws", "$winreagent", "config.msi", "recovery"];
@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn lists_subfolders_and_marks_projects() {
-        let d = std::env::temp_dir().join(format!("brisk-folders-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("b-app/.git")).unwrap();
         std::fs::create_dir_all(d.join("A-docs")).unwrap();

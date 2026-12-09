@@ -29,7 +29,7 @@ pub fn install() {
             let anchor = install as *const () as usize;
             let _ = writeln!(
                 f,
-                "=== Brisk {} panic at unix {when}, thread '{thread}'\n{info}\nanchor crash::install = {anchor:#x}\n{bt}\n",
+                "=== Litebrisk IDE {} panic at unix {when}, thread '{thread}'\n{info}\nanchor crash::install = {anchor:#x}\n{bt}\n",
                 env!("CARGO_PKG_VERSION")
             );
         }

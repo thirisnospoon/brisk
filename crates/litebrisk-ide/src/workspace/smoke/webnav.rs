@@ -24,7 +24,7 @@ const FILES: &[(&str, &str)] = &[
 ];
 
 impl Workspace {
-    /// BRISK_SMOKE_WEBNAV=1|hold on an empty folder.
+    /// LITEBRISK_IDE_SMOKE_WEBNAV=1|hold on an empty folder.
     pub(in crate::workspace) fn webnav_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (rel, text) in FILES {
             let p = self.root.join(rel);
@@ -111,7 +111,7 @@ impl Workspace {
                 window.focus(&this.endpoints.focus);
                 this.smoke_press("enter", window, cx);
                 eprintln!("smoke-web: Enter on the second endpoint -> {:?}", here(this, cx));
-                if std::env::var("BRISK_SMOKE_WEBNAV").as_deref() != Ok("hold") {
+                if std::env::var("LITEBRISK_IDE_SMOKE_WEBNAV").as_deref() != Ok("hold") {
                     cx.quit();
                 }
             });

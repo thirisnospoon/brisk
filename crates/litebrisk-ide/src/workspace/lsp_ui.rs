@@ -23,7 +23,7 @@ pub(super) enum TyState {
     Failed(String),
 }
 
-/// Keys of Brisk's servers in [`Lsp::servers`].
+/// Keys of Litebrisk IDE's servers in [`Lsp::servers`].
 pub(super) const TY: &str = "ty";
 pub(super) const TS: &str = "typescript";
 pub(super) const BIOME: &str = "biome";
@@ -73,7 +73,7 @@ impl Lsp {
 impl Workspace {
     /// ty next to the project interpreter, else next to any other Python found, else on PATH.
     pub(super) fn ty_tool(&self, cx: &gpui::App) -> Option<PathBuf> {
-        if let Some(p) = std::env::var_os("BRISK_TY") {
+        if let Some(p) = std::env::var_os("LITEBRISK_IDE_TY") {
             // Smokes point it at a missing file to run without ty.
             return Some(PathBuf::from(p)).filter(|p| p.is_file());
         }
@@ -440,7 +440,7 @@ impl Workspace {
         let ts = self.lsp.ts.last;
         if ts {
             self.status = match &self.lsp.ts.state {
-                TyState::Missing => format!("{what} needs TypeScript 7: add it to the project or download it when Brisk offers"),
+                TyState::Missing => format!("{what} needs TypeScript 7: add it to the project or download it when Litebrisk IDE offers"),
                 TyState::Failed(e) => format!("{what}: {e}"),
                 _ => format!("{what}: TypeScript is starting…"),
             };
@@ -1493,7 +1493,7 @@ impl Workspace {
         list.files.iter().filter(|f| f.ends_with(".py") || f.ends_with(".pyi")).map(|f| list.root.join(f)).filter(|p| p.starts_with(dir)).collect()
     }
 
-    /// Import updates for moving `src` to `target`, found by Brisk in the project's Python
+    /// Import updates for moving `src` to `target`, found by Litebrisk IDE in the project's Python
     /// files (open ones with their unsaved text): `from`/`import` lines and `old.attr` uses.
     fn module_rename_edits(&self, src: &Path, target: &Path, cx: &gpui::App) -> Vec<lsp::FileEdits> {
         let (Some(old), Some(new)) = (lsp::module_name(&self.root, src), lsp::module_name(&self.root, target)) else { return Vec::new() };
@@ -1545,7 +1545,7 @@ pub(super) fn python_files_under(dir: &Path) -> Vec<PathBuf> {
 // --- Smoke test ----------------------------------------------------------------------
 
 impl Workspace {
-    /// `BRISK_SMOKE_LSP=<main.py>`: with ty, check diagnostics, Ctrl+B and back, Ctrl+Q,
+    /// `LITEBRISK_IDE_SMOKE_LSP=<main.py>`: with ty, check diagnostics, Ctrl+B and back, Ctrl+Q,
     /// completion, parameter info, find usages and rename. `main.py` must call `add` from
     /// `pkg/util.py` on line 4 (see the README).
     #[cfg(feature = "smoke")]

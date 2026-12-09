@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_RUNTPL=1|dialog on an empty folder: Edit Configuration Templates — the Python
+//! LITEBRISK_IDE_SMOKE_RUNTPL=1|dialog on an empty folder: Edit Configuration Templates — the Python
 //! template gets a working directory and a variable by typing, is saved to run.json, and both a
 //! new configuration from "+" and the temporary one of Ctrl+Shift+F10 start from it; pytest's
 //! template stays empty.
@@ -22,7 +22,7 @@ impl Workspace {
         self.rc_type("sub", window, cx);
         self.smoke_press("tab", window, cx); // Environment
         self.rc_type("TPL=1", window, cx);
-        if std::env::var("BRISK_SMOKE_RUNTPL").as_deref() == Ok("dialog") {
+        if std::env::var("LITEBRISK_IDE_SMOKE_RUNTPL").as_deref() == Ok("dialog") {
             return;
         }
         self.smoke_press("enter", window, cx);

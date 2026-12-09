@@ -155,7 +155,7 @@ fn exe(name: &str) -> String {
     Layout::host().exe(name)
 }
 
-/// A tool shipped with Brisk: `lib/<name>.exe` next to the executable (the portable
+/// A tool shipped with Litebrisk IDE: `lib/<name>.exe` next to the executable (the portable
 /// package), or `vendor/tools/<name>.exe` above it (development builds; see
 /// scripts/fetch-tools.ps1).
 pub fn bundled_tool(name: &str) -> Option<PathBuf> {

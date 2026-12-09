@@ -1,4 +1,4 @@
-# Brisk Python Console backend. Requests come as JSON lines on stdin:
+# Litebrisk IDE Python Console backend. Requests come as JSON lines on stdin:
 #   {"op": "run", "code": "..."}    run a statement block (the last expression is echoed)
 #   {"op": "check", "code": "..."}  is the code a complete statement?
 #   {"op": "input", "text": "..."}  a line for a pending input() call

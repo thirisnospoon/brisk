@@ -15,7 +15,7 @@ regex-syntax = "0.8"
 
 [dev-dependencies]
 regex = "1"
-# usages_bench: ty through Brisk's own client.
+# usages_bench: ty through Litebrisk IDE's own client.
 lsp.workspace = true
 lint.workspace = true
 futures = "0.3"

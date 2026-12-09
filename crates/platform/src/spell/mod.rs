@@ -1,4 +1,4 @@
-//! Spell checking with the system's own checker, so Brisk ships no dictionary: Windows'
+//! Spell checking with the system's own checker, so Litebrisk IDE ships no dictionary: Windows'
 //! spell checking API (in English and the user's language). Elsewhere nothing is checked yet.
 //! The checker lives on one thread of its own, started with the first question.
 
@@ -20,7 +20,7 @@ pub fn suggestions(word: &str, max: usize) -> Vec<String> {
     sys::suggestions(word, max)
 }
 
-/// Whether this system has a spell checker Brisk can use.
+/// Whether this system has a spell checker Litebrisk IDE can use.
 pub fn available() -> bool {
     sys::available()
 }

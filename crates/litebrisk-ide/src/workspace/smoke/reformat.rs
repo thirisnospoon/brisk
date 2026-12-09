@@ -1,7 +1,7 @@
-//! `BRISK_SMOKE_REFORMAT=1` (on an empty scratch folder): Reformat Code (`Ctrl+Alt+L`) on
+//! `LITEBRISK_IDE_SMOKE_REFORMAT=1` (on an empty scratch folder): Reformat Code (`Ctrl+Alt+L`) on
 //! files that are not Python. Writes minified JSON, CSS, HTML, SQL and TOML, reformats each
 //! in its editor and checks the text, that formatting again changes nothing, and that a
-//! broken file stays as it is. With `BRISK_TSC` set, also a TypeScript file through
+//! broken file stays as it is. With `LITEBRISK_IDE_TSC` set, also a TypeScript file through
 //! TypeScript's server. Exits with code 1 on a failure.
 
 use crate::workspace::Workspace;
@@ -35,7 +35,7 @@ impl Workspace {
     pub(in crate::workspace) fn reformat_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
         let mut cases: Vec<(String, String, String)> = CASES.iter().map(|(f, t, w)| (f.to_string(), t.to_string(), w.to_string())).collect();
-        if std::env::var_os("BRISK_TSC").is_some() {
+        if std::env::var_os("LITEBRISK_IDE_TSC").is_some() {
             cases.push(("m.ts".into(), "const  x={a:1,b:[1,2]}\n".into(), "const x = { a: 1, b: [1, 2] }\n".into()));
         }
         for (f, t, _) in &cases {

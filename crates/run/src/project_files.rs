@@ -1,7 +1,7 @@
 //! PyCharm's "Store as project file": a configuration is also kept in `.run/<name>.run.xml`
-//! (PyCharm's own format), so it goes to VCS and a teammate's PyCharm or Brisk picks it up.
+//! (PyCharm's own format), so it goes to VCS and a teammate's PyCharm or Litebrisk IDE picks it up.
 //! Saving writes the files of such configurations and deletes the ones that are no longer
-//! shared; loading takes every `.run/*.run.xml` Brisk understands as the source of truth
+//! shared; loading takes every `.run/*.run.xml` Litebrisk IDE understands as the source of truth
 //! (a `git pull` that changes or removes one shows up in the run configurations).
 
 use crate::config::{configurations_in, OnStart, RunConfig, RunFile, RunKind};
@@ -201,7 +201,7 @@ fn wrap(attrs: &str, body: &[String]) -> String {
     s
 }
 
-/// The configurations in `.run/*.run.xml` that Brisk understands, with their files.
+/// The configurations in `.run/*.run.xml` that Litebrisk IDE understands, with their files.
 pub fn read_all(root: &Path) -> Vec<(PathBuf, RunConfig)> {
     let mut files: Vec<PathBuf> =
         std::fs::read_dir(root.join(DIR)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(".xml")).collect();
@@ -232,7 +232,7 @@ pub fn merge(root: &Path, f: &mut RunFile) {
     for (_, c) in shared {
         match f.configurations.iter_mut().find(|o| o.name == c.name) {
             Some(o) => {
-                // Brisk-only settings without a place in PyCharm's file stay as they were.
+                // Settings of our own without a place in PyCharm's file stay as they were.
                 let before_command = std::mem::take(&mut o.before_command);
                 let on_start = if o.on_start == OnStart::Services && c.on_start == OnStart::Show { OnStart::Services } else { c.on_start };
                 *o = RunConfig { before_command, on_start, ..c };
@@ -244,7 +244,7 @@ pub fn merge(root: &Path, f: &mut RunFile) {
 
 /// Write the files of the shared configurations of `f` (only when their text changed) and
 /// delete the `.run` files of configurations that are no longer shared, renamed or removed.
-/// Files Brisk does not understand (other run configuration types) are left alone.
+/// Files Litebrisk IDE does not understand (other run configuration types) are left alone.
 pub fn sync(root: &Path, f: &RunFile) -> std::io::Result<()> {
     let dir = root.join(DIR);
     let kind_of = |n: &str| f.get(n).map(|c| c.kind);
@@ -273,7 +273,7 @@ pub fn sync(root: &Path, f: &RunFile) -> std::io::Result<()> {
     Ok(())
 }
 
-/// How many configurations Brisk understands in one file (a file holding several, or ones
+/// How many configurations Litebrisk IDE understands in one file (a file holding several, or ones
 /// of other types, is never deleted).
 fn read_all_in(p: &Path) -> usize {
     let Ok(xml) = std::fs::read_to_string(p) else { return 0 };

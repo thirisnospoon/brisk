@@ -289,12 +289,12 @@ impl TerminalPanel {
     }
 
     /// "Export Test Results": the active tab's tree as an HTML page in
-    /// `.brisk/test-results`; returns its path.
+    /// `.litebrisk-ide/test-results`; returns its path.
     pub fn export_tests(&self) -> Result<PathBuf, String> {
         let t = self.tests().ok_or("No test results in this tab")?;
         let name = self.tabs.get(self.active).and_then(|t| t.run.as_ref()).map(|r| r.name.clone()).unwrap_or_default();
         let html = t.tree().tree.to_html(&format!("Test Results: {name}"));
-        let dir = self.root.join(".brisk").join("test-results");
+        let dir = self.root.join(".litebrisk-ide").join("test-results");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " _-.".contains(c) { c } else { '_' }).collect();
         let p = dir.join(format!("{}.html", if safe.is_empty() { "tests".into() } else { safe }));

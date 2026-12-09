@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_W7=1` (on an empty folder, with a scratch APPDATA: writes `a.py`, `sub/b.py`):
+//! `LITEBRISK_IDE_SMOKE_W7=1` (on an empty folder, with a scratch APPDATA: writes `a.py`, `sub/b.py`):
 //! Local History (revisions on save, Put Label between them, a deleted file in the folder's
 //! history and restored by Ctrl+Enter), multi-caret copy/paste spread over the carets, column
 //! selection mode (Shift+Alt+Insert + Shift+arrows), and Replace with "In Selection" (on by

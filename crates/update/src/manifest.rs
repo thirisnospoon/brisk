@@ -1,5 +1,5 @@
 //! The signed update manifest: what a release's zip and every file in it must be, signed
-//! with an ed25519 key whose public half is compiled into Brisk.
+//! with an ed25519 key whose public half is compiled into Litebrisk IDE.
 //!
 //! A release publishes `<zip name>.sig.json` ([`SUFFIX`]) next to its zip. The file is JSON:
 //!
@@ -14,8 +14,8 @@
 //!
 //! ```json
 //! { "format": 1, "product": "brisk", "version": "0.7.3", "platform": "windows-x64",
-//!   "zip": { "name": "Brisk-0.7.3-windows-x64.zip", "size": 39224176, "sha256": "<hex>" },
-//!   "files": [ { "path": "Brisk-0.7.3-windows-x64/brisk.exe", "size": 25000000, "sha256": "<hex>" } ] }
+//!   "zip": { "name": "litebrisk-ide-0.7.3-windows-x64.zip", "size": 39224176, "sha256": "<hex>" },
+//!   "files": [ { "path": "litebrisk-ide-0.7.3-windows-x64/litebrisk-ide.exe", "size": 25000000, "sha256": "<hex>" } ] }
 //! ```
 //!
 //! `files` lists every file of the zip as `tar` unpacks it, with `/` between folders; the
@@ -27,7 +27,7 @@
 use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use std::path::{Path, PathBuf};
 
-/// The name ending of the manifest asset: `Brisk-0.7.3-windows-x64.zip.sig.json`.
+/// The name ending of the manifest asset: `litebrisk-ide-0.7.3-windows-x64.zip.sig.json`.
 pub const SUFFIX: &str = ".sig.json";
 /// What the signed bytes start with, so that a signature made with the key for something
 /// else can never pass as a manifest's.
@@ -162,7 +162,7 @@ impl Manifest {
     /// body is read before that.
     pub fn verify(file: &[u8], keys: &[[u8; 32]]) -> Result<Manifest, String> {
         if keys.is_empty() {
-            return Err("this Brisk has no key to verify updates with".into());
+            return Err("this Litebrisk IDE has no key to verify updates with".into());
         }
         let v: serde_json::Value = serde_json::from_slice(file).map_err(|_| "the signed manifest is not valid JSON".to_string())?;
         let (Some(body), Some(sig)) = (v.get("signed").and_then(|x| x.as_str()), v.get("signature").and_then(|x| x.as_str()).and_then(unhex)) else {
@@ -171,7 +171,7 @@ impl Manifest {
         let mut msg = CONTEXT.to_vec();
         msg.extend_from_slice(body.as_bytes());
         if !keys.iter().any(|k| UnparsedPublicKey::new(&ED25519, k).verify(&msg, &sig).is_ok()) {
-            return Err("the manifest's signature does not verify with this Brisk's update key".into());
+            return Err("the manifest's signature does not verify with this Litebrisk IDE's update key".into());
         }
         Self::parse_body(body)
     }
@@ -180,10 +180,10 @@ impl Manifest {
         let bad = |what: &str| format!("the signed manifest has a bad {what}");
         let v: serde_json::Value = serde_json::from_str(body).map_err(|_| bad("body"))?;
         if v.get("format").and_then(|x| x.as_u64()) != Some(FORMAT) {
-            return Err("the signed manifest is of a format this Brisk does not know".into());
+            return Err("the signed manifest is of a format this Litebrisk IDE does not know".into());
         }
         if v.get("product").and_then(|x| x.as_str()) != Some(PRODUCT) {
-            return Err("the signed manifest is not for Brisk".into());
+            return Err("the signed manifest is not for Litebrisk IDE".into());
         }
         let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
         let version = s(&v, "version").filter(|x| !x.is_empty()).ok_or_else(|| bad("version"))?;
@@ -254,19 +254,19 @@ pub fn check_tree(root: &Path, files: &[FileEntry]) -> Result<(), String> {
     Ok(())
 }
 
-/// The manifest of `zip` (`Brisk-<version>-<platform>.zip`), its file list read by
+/// The manifest of `zip` (`litebrisk-ide-<version>-<platform>.zip`), its file list read by
 /// unpacking it the way the update does. Windows (where `tar` reads zips).
 pub fn of_zip(zip: &Path, version: &str) -> Result<Manifest, String> {
     let version = version.trim().trim_start_matches(['v', 'V']).to_string();
     let zip_name =
         zip.file_name().and_then(|n| n.to_str()).filter(|n| crate::safe_name(n)).ok_or_else(|| format!("{} has no plain file name", zip.display()))?;
     let platform = zip_name
-        .strip_prefix(&format!("Brisk-{version}-"))
+        .strip_prefix(&format!("litebrisk-ide-{version}-"))
         .and_then(|r| r.strip_suffix(".zip"))
         .filter(|p| !p.is_empty())
-        .ok_or_else(|| format!("{zip_name} is not named Brisk-{version}-<platform>.zip"))?
+        .ok_or_else(|| format!("{zip_name} is not named litebrisk-ide-{version}-<platform>.zip"))?
         .to_string();
-    let tmp = std::env::temp_dir().join(format!("brisk-update-sign-{}-{}", std::process::id(), hex(&random::<8>()?)));
+    let tmp = std::env::temp_dir().join(format!("litebrisk-update-sign-{}-{}", std::process::id(), hex(&random::<8>()?)));
     std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
     let res = (|| {
         crate::unpack(zip, &tmp)?;
@@ -315,7 +315,7 @@ pub fn verify_zip(zip: &Path, keys: &[[u8; 32]]) -> Result<Manifest, String> {
     if size != m.zip_size || sha256_file(zip)? != m.zip_sha256 {
         return Err(format!("{name} does not match the signed manifest"));
     }
-    let tmp = std::env::temp_dir().join(format!("brisk-update-verify-{}-{}", std::process::id(), hex(&random::<8>()?)));
+    let tmp = std::env::temp_dir().join(format!("litebrisk-update-verify-{}-{}", std::process::id(), hex(&random::<8>()?)));
     std::fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
     let res = crate::unpack(zip, &tmp).and_then(|_| check_tree(&tmp, &m.files));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -337,10 +337,10 @@ pub(crate) mod tests {
         Manifest {
             version: "9.9.9".into(),
             platform: "windows-x64".into(),
-            zip_name: "Brisk-9.9.9-windows-x64.zip".into(),
+            zip_name: "litebrisk-ide-9.9.9-windows-x64.zip".into(),
             zip_size: 10,
             zip_sha256: "ab".repeat(32),
-            files: vec![FileEntry { path: "Brisk-9.9.9-windows-x64/brisk.exe".into(), size: 7, sha256: "cd".repeat(32) }],
+            files: vec![FileEntry { path: "litebrisk-ide-9.9.9-windows-x64/litebrisk-ide.exe".into(), size: 7, sha256: "cd".repeat(32) }],
         }
     }
 
@@ -402,7 +402,7 @@ pub(crate) mod tests {
         assert_eq!(public_key("placeholder"), None);
         assert_eq!(public_key(&"0".repeat(63)), None);
         assert_eq!(unhex("0aFf"), Some(vec![10, 255]));
-        let d = std::env::temp_dir().join(format!("brisk-update-keyfile-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-update-keyfile-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let seed = new_seed().unwrap();
         assert_ne!(seed, new_seed().unwrap());
@@ -415,36 +415,36 @@ pub(crate) mod tests {
 
     #[test]
     fn the_unpacked_files_must_be_exactly_the_manifest() {
-        let d = std::env::temp_dir().join(format!("brisk-update-tree-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-update-tree-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("Brisk/lib")).unwrap();
-        std::fs::write(d.join("Brisk/brisk.exe"), "exe").unwrap();
-        std::fs::write(d.join("Brisk/lib/ty.exe"), "ty").unwrap();
+        std::fs::create_dir_all(d.join("Litebrisk IDE/lib")).unwrap();
+        std::fs::write(d.join("Litebrisk IDE/litebrisk-ide.exe"), "exe").unwrap();
+        std::fs::write(d.join("Litebrisk IDE/lib/ty.exe"), "ty").unwrap();
         let entry = |p: &str| {
             let full = d.join(p);
             FileEntry { path: p.into(), size: std::fs::metadata(&full).unwrap().len(), sha256: sha256_file(&full).unwrap() }
         };
-        let files = vec![entry("Brisk/brisk.exe"), entry("Brisk/lib/ty.exe")];
+        let files = vec![entry("Litebrisk IDE/litebrisk-ide.exe"), entry("Litebrisk IDE/lib/ty.exe")];
         check_tree(&d, &files).unwrap();
         // An inner file changed, with the same size.
-        std::fs::write(d.join("Brisk/lib/ty.exe"), "tY").unwrap();
+        std::fs::write(d.join("Litebrisk IDE/lib/ty.exe"), "tY").unwrap();
         assert!(check_tree(&d, &files).unwrap_err().contains("lib/ty.exe does not match"));
-        std::fs::write(d.join("Brisk/lib/ty.exe"), "ty").unwrap();
+        std::fs::write(d.join("Litebrisk IDE/lib/ty.exe"), "ty").unwrap();
         // A file that is not in the manifest.
-        std::fs::write(d.join("Brisk/lib/extra.dll"), "x").unwrap();
+        std::fs::write(d.join("Litebrisk IDE/lib/extra.dll"), "x").unwrap();
         assert!(check_tree(&d, &files).unwrap_err().contains("extra.dll is not in the signed manifest"));
-        std::fs::remove_file(d.join("Brisk/lib/extra.dll")).unwrap();
+        std::fs::remove_file(d.join("Litebrisk IDE/lib/extra.dll")).unwrap();
         // A file of the manifest that is not there.
-        std::fs::remove_file(d.join("Brisk/lib/ty.exe")).unwrap();
+        std::fs::remove_file(d.join("Litebrisk IDE/lib/ty.exe")).unwrap();
         assert!(check_tree(&d, &files).unwrap_err().contains("missing"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A zip made with `tar`, as the release's: `<d>/Brisk-<version>-windows-x64.zip` holding
+    /// A zip made with `tar`, as the release's: `<d>/litebrisk-ide-<version>-windows-x64.zip` holding
     /// `files` under its top folder.
     #[cfg(windows)]
     pub(crate) fn make_zip(d: &Path, version: &str, files: &[(&str, &str)]) -> PathBuf {
-        let top = format!("Brisk-{version}-windows-x64");
+        let top = format!("litebrisk-ide-{version}-windows-x64");
         let src = d.join("src");
         let _ = std::fs::remove_dir_all(&src);
         for (p, text) in files {
@@ -462,20 +462,20 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn sign_and_verify_a_zip() {
-        let d = std::env::temp_dir().join(format!("brisk-update-signzip-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-update-signzip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let zip = make_zip(&d, "9.9.9", &[("brisk.exe", "new exe"), ("lib/ty.exe", "new ty")]);
+        let zip = make_zip(&d, "9.9.9", &[("litebrisk-ide.exe", "new exe"), ("lib/ty.exe", "new ty")]);
         assert!(sign_zip(&SEED, &zip, "8.0.0").unwrap_err().contains("is not named"));
         let sig = sign_zip(&SEED, &zip, "v9.9.9").unwrap();
-        assert_eq!(sig.file_name().unwrap(), "Brisk-9.9.9-windows-x64.zip.sig.json");
+        assert_eq!(sig.file_name().unwrap(), "litebrisk-ide-9.9.9-windows-x64.zip.sig.json");
         let m = verify_zip(&zip, &[key(&SEED)]).unwrap();
         assert_eq!((m.version.as_str(), m.platform.as_str()), ("9.9.9", "windows-x64"));
         let paths: Vec<&str> = m.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["Brisk-9.9.9-windows-x64/brisk.exe", "Brisk-9.9.9-windows-x64/lib/ty.exe"]);
+        assert_eq!(paths, ["litebrisk-ide-9.9.9-windows-x64/lib/ty.exe", "litebrisk-ide-9.9.9-windows-x64/litebrisk-ide.exe"]);
         assert!(verify_zip(&zip, &[key(&OTHER)]).is_err());
         // Another zip under the same name.
-        make_zip(&d, "9.9.9", &[("brisk.exe", "evil exe"), ("lib/ty.exe", "new ty")]);
+        make_zip(&d, "9.9.9", &[("litebrisk-ide.exe", "evil exe"), ("lib/ty.exe", "new ty")]);
         assert!(verify_zip(&zip, &[key(&SEED)]).unwrap_err().contains("does not match"));
         let _ = std::fs::remove_dir_all(&d);
     }

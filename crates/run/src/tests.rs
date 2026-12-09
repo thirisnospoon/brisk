@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("brisk-run-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("litebrisk-run-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -634,7 +634,7 @@ fn pytest_real_run() {
     std::fs::write(&first, "test_calc.py::test_param[2]\ntest_calc.py::TestBad::test_wrong\n").unwrap();
     let mut cmd3 = build(&root, &RunConfig { working_directory: String::new(), ..cfg.clone() }, &py.path);
     let events3 = pytest::attach(&mut cmd3).unwrap();
-    cmd3.env.insert("BRISK_TESTS_FIRST".into(), first.display().to_string());
+    cmd3.env.insert("LITEBRISK_IDE_TESTS_FIRST".into(), first.display().to_string());
     let out = cmd3.to_std().output().unwrap();
     let order: Vec<String> = std::fs::read_to_string(&events3)
         .unwrap()
@@ -650,7 +650,7 @@ fn pytest_real_run() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// unittest and doctest through Brisk's runner: the commands stay `-m unittest` /
+/// unittest and doctest through Litebrisk IDE's runner: the commands stay `-m unittest` /
 /// `-m doctest`, the tree is the pytest one, Rerun Failed narrows to dotted names.
 #[test]
 fn unittest_and_doctest_real_runs() {
@@ -682,7 +682,7 @@ fn unittest_and_doctest_real_runs() {
     let cfg = RunConfig { name: "u".into(), kind: RunKind::Unittest, target: "tests".into(), ..Default::default() };
     let (feed, cmd, spawn, text) = run(&cfg);
     assert_eq!(cmd.args, ["-m", "unittest", "discover"], "{text}");
-    assert_eq!(spawn.args[..2], ["-m", "brisk_unittest"]);
+    assert_eq!(spawn.args[..2], ["-m", "litebrisk_unittest"]);
     assert_eq!(cmd.cwd, root.join("tests"));
     let t = &feed.tree;
     let names: Vec<String> = t.rows(&Default::default()).iter().map(|&i| format!("{}{}", " ".repeat(t.nodes[i].depth), t.nodes[i].name)).collect();
@@ -715,7 +715,7 @@ fn unittest_and_doctest_real_runs() {
     let d = RunConfig { name: "d".into(), kind: RunKind::Doctest, target: "mathx.py".into(), ..Default::default() };
     let (feed3, cmd3, spawn3, text3) = run(&d);
     assert_eq!(cmd3.args, ["-m", "doctest", "mathx.py"]);
-    assert_eq!(spawn3.args[..3], ["-m", "brisk_unittest", "--doctest"]);
+    assert_eq!(spawn3.args[..3], ["-m", "litebrisk_unittest", "--doctest"]);
     let t3 = &feed3.tree;
     let c3 = t3.counts();
     assert_eq!((c3.total, c3.passed, c3.failed), (2, 1, 1), "{text3}");
@@ -938,7 +938,7 @@ fn python_console_and_emulate_terminal() {
     assert_eq!(cmd.args[..3], ["-X".to_string(), "dev".into(), "-i".into()]);
 }
 
-/// PyCharm's templates (`default="true"` configurations of `workspace.xml`) become Brisk's
+/// PyCharm's templates (`default="true"` configurations of `workspace.xml`) become Litebrisk IDE's
 /// Python / pytest templates, and new temporary configurations start from them.
 #[test]
 fn imports_templates_and_applies_them() {
@@ -1050,7 +1050,7 @@ fn project_files_round_trip_and_sync() {
         "{main_xml}"
     );
 
-    // As after a clone (no .brisk): the shared configurations come back unchanged.
+    // As after a clone (no .litebrisk-ide): the shared configurations come back unchanged.
     std::fs::remove_file(root.join(CONFIG_FILE)).unwrap();
     let (g, _) = load(&root);
     for c in cfgs.iter().filter(|c| c.project_file) {
@@ -1094,11 +1094,11 @@ fn link_after_a_no_break_space() {
 #[test]
 fn broken_run_json_is_kept() {
     let d = tmp("broken-run-json");
-    std::fs::create_dir_all(d.join(".brisk")).unwrap();
+    std::fs::create_dir_all(d.join(".litebrisk-ide")).unwrap();
     let broken = "{\"configurations\": [{\"name\": \"MyKeep\"},]}";
-    std::fs::write(d.join(".brisk/run.json"), broken).unwrap();
+    std::fs::write(d.join(".litebrisk-ide/run.json"), broken).unwrap();
     let _ = crate::config::load(&d);
-    assert_eq!(std::fs::read_to_string(d.join(".brisk/run.json.bak")).unwrap(), broken);
+    assert_eq!(std::fs::read_to_string(d.join(".litebrisk-ide/run.json.bak")).unwrap(), broken);
 }
 
 /// Runs saved within the same millisecond get `-1`, `-2`, ... `-10` suffixes; the newest is
@@ -1106,7 +1106,7 @@ fn broken_run_json_is_kept() {
 #[test]
 fn test_history_orders_same_millisecond_runs() {
     let root = tmp("test-history-order");
-    let d = root.join(".brisk").join("test-history");
+    let d = root.join(".litebrisk-ide").join("test-history");
     std::fs::create_dir_all(&d).unwrap();
     for (file, name) in [("5 r.jsonl", "first"), ("5-9 r.jsonl", "ninth"), ("5-10 r.jsonl", "tenth"), ("4-11 r.jsonl", "older")] {
         std::fs::write(d.join(file), format!("{{\"event\":\"meta\",\"name\":\"{name}\",\"time\":0}}\n")).unwrap();

@@ -1,14 +1,14 @@
-//! `BRISK_SMOKE_DATAVIEW=1`: self-contained. Makes a venv with pandas and numpy in
-//! `%TEMP%\brisk-smoke-dataview` (or `BRISK_SMOKE_DATAVIEW_DIR`; reused while it imports them),
+//! `LITEBRISK_IDE_SMOKE_DATAVIEW=1`: self-contained. Makes a venv with pandas and numpy in
+//! `%TEMP%\litebrisk-smoke-dataview` (or `LITEBRISK_IDE_SMOKE_DATAVIEW_DIR`; reused while it imports them),
 //! writes `frames.py` there and debugs it with that interpreter. No interpreter, no network
-//! or no wheels: prints `SKIP` and exits with 0. `BRISK_SMOKE_DATAVIEW=<file.py>` debugs that
+//! or no wheels: prints `SKIP` and exits with 0. `LITEBRISK_IDE_SMOKE_DATAVIEW=<file.py>` debugs that
 //! file with the project's interpreter instead (it needs pandas and numpy).
 //!
 //! The run stops at the line marked `# BREAK`, opens View as DataFrame for `df`, sorts and
 //! filters it, formats floats, opens a 1M-row frame and pages to its middle, opens View as
 //! Array for `arr`, checks Copy Value (whole long string), Copy as Expression, Add to Watches
 //! and View Value, then steps and checks that the open tables evaluate again. Exits with 1 if
-//! any check fails. `BRISK_SMOKE_DATAVIEW_HOLD=1` keeps the window open on the `df` table.
+//! any check fails. `LITEBRISK_IDE_SMOKE_DATAVIEW_HOLD=1` keeps the window open on the `df` table.
 
 use crate::workspace::debug::State;
 use crate::workspace::{Tab, Workspace};
@@ -44,7 +44,7 @@ fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
     cmd.stdin(std::process::Stdio::null())
 }
 
-/// The packages the venv needs: debugpy too when Brisk has no bundled copy (a build without
+/// The packages the venv needs: debugpy too when Litebrisk IDE has no bundled copy (a build without
 /// `vendor/debugpy-lib`).
 fn packages() -> Vec<&'static str> {
     let mut v = vec!["pandas", "numpy"];
@@ -102,7 +102,9 @@ impl Workspace {
                 wait(100).await;
             }
             let file = if own {
-                let dir = std::env::var_os("BRISK_SMOKE_DATAVIEW_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("brisk-smoke-dataview"));
+                let dir = std::env::var_os("LITEBRISK_IDE_SMOKE_DATAVIEW_DIR")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("litebrisk-smoke-dataview"));
                 // A machine interpreter to make the venv with (not a venv itself).
                 let base = this
                     .update(cx, |t, cx| {
@@ -268,7 +270,7 @@ impl Workspace {
             let _ = df_view.update(cx, |v, cx| v.set_query("", "", cx));
             let _ = table!();
 
-            if std::env::var_os("BRISK_SMOKE_DATAVIEW_HOLD").is_some() {
+            if std::env::var_os("LITEBRISK_IDE_SMOKE_DATAVIEW_HOLD").is_some() {
                 eprintln!("smoke-dataview: holding");
                 return;
             }

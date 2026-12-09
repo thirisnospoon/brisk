@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn env_files_on_disk() {
-        let dir = std::env::temp_dir().join(format!("brisk-http-env-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-http-env-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(ENV_FILE), r#"{"local": {"host": "127.0.0.1"}}"#).unwrap();
         std::fs::write(dir.join(PRIVATE_ENV_FILE), "{ not json").unwrap();

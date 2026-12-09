@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_ACTIONS=1 on an empty folder: keys and menu entries that used to end in "not
+//! LITEBRISK_IDE_SMOKE_ACTIONS=1 on an empty folder: keys and menu entries that used to end in "not
 //! implemented yet". Enter and F4 in the Project view, Alt+Insert there with no selection and
 //! File › New…, Copy Path (Ctrl+Shift+C) in the editor, Reload All from Disk (Ctrl+Alt+Y), and
 //! the Python tool windows in Tools. Keys go through `on_key_down`. Exits with 1 on a failure.

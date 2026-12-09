@@ -1,9 +1,9 @@
-//! The DEBUG smoke (`BRISK_SMOKE_DEBUG`, docs/testing.md).
+//! The DEBUG smoke (`LITEBRISK_IDE_SMOKE_DEBUG`, docs/testing.md).
 
 use super::*;
 
 impl Workspace {
-    /// BRISK_SMOKE_DEBUG=<file.py>: breakpoint, debug, frames, variables, evaluate, steps,
+    /// LITEBRISK_IDE_SMOKE_DEBUG=<file.py>: breakpoint, debug, frames, variables, evaluate, steps,
     /// run to cursor, conditional breakpoint, finish.
     #[cfg(feature = "smoke")]
     pub(in crate::workspace) fn debug_smoke(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -60,7 +60,7 @@ impl Workspace {
                 let inl: Vec<String> = t.active_editor().map(|e| (0..12).filter_map(|l| e.read(cx).inline_value(l).map(|v| format!("{}: {v}", l + 1))).collect()).unwrap_or_default();
                 eprintln!("smoke-debug: inline values {inl:?}");
             });
-            if std::env::var_os("BRISK_SMOKE_DEBUG_HOLD").is_some() {
+            if std::env::var_os("LITEBRISK_IDE_SMOKE_DEBUG_HOLD").is_some() {
                 // Screenshots: stay paused at the first breakpoint.
                 let _ = this.update_in(cx, |t, _, cx| {
                     if let Some(i) = t.debug.read(cx).vars.iter().position(|r| r.var.name == "items") {

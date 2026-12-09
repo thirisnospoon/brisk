@@ -1,8 +1,8 @@
 param([string]$Exe, [string]$Project, [string]$File, [string]$AppData, [string]$OutDir, [string]$Steps)
-# $Exe has to be a build with the smoke feature, target/smoke/brisk.exe (docs/testing.md).
-# Starts brisk paused at the first breakpoint (BRISK_SMOKE_DEBUG_HOLD), then runs $Steps against
+# $Exe has to be a build with the smoke feature, target/smoke/litebrisk-ide.exe (docs/testing.md).
+# Starts litebrisk paused at the first breakpoint (LITEBRISK_IDE_SMOKE_DEBUG_HOLD), then runs $Steps against
 # its own window with posted mouse messages: "shot:name; click:x,y; dbl:x,y; rclick:x,y; key:vk; skey:vk (with Shift); mkey:SCA,vk (modifiers); char:text; move:x,y; drag:x1,y1,x2,y2; wait:ms".
-# Coordinates are client pixels of brisk's window. stderr goes to $OutDir\log.txt.
+# Coordinates are client pixels of litebrisk's window. stderr goes to $OutDir\log.txt.
 # Example (1750x1125 client, 100% scale; find positions on a "shot:" first): add a breakpoint on
 # line 10 by its number, right click the one on line 7, Esc, Step Over, Stop:
 #   -Steps "shot:0; click:463,332; rclick:463,257; key:27; click:601,737; wait:2000; click:553,737; shot:1"
@@ -28,8 +28,8 @@ public class W {
 "@
 [void][W]::SetProcessDPIAware()
 $env:APPDATA = $AppData
-$env:BRISK_SMOKE_DEBUG = $File
-$env:BRISK_SMOKE_DEBUG_HOLD = "1"
+$env:LITEBRISK_IDE_SMOKE_DEBUG = $File
+$env:LITEBRISK_IDE_SMOKE_DEBUG_HOLD = "1"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $log = Join-Path $OutDir "log.txt"
 $p = Start-Process -FilePath $Exe -ArgumentList "`"$Project`"" -PassThru -RedirectStandardError $log
@@ -85,7 +85,7 @@ foreach ($s in ($Steps -split ';')) {
     'move' { $x, $y = $v -split ','; MMove ([int]$x) ([int]$y) }
     'char' { foreach ($ch in $v.ToCharArray()) { [void][W]::PostMessage($h, 0x102, [IntPtr][int]$ch, [IntPtr]1); Start-Sleep -Milliseconds 40 } }
     { $_ -in 'skey', 'mkey' } {
-      # A key with modifiers held: they are set in the key state shared with brisk's thread
+      # A key with modifiers held: they are set in the key state shared with litebrisk's thread
       # while the key is posted. skey:vk = Shift; mkey:SCA,vk = any of Shift, Ctrl, Alt.
       if ($k -eq 'skey') { $mods = 'S'; $vk = $v } else { $mods, $vk = $v -split ',' }
       $vks = @(); if ($mods -match 'S') { $vks += 0x10, 0xA0 }; if ($mods -match 'C') { $vks += 0x11, 0xA2 }; if ($mods -match 'A') { $vks += 0x12, 0xA4 }

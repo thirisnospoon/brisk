@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_WEB=1 on an empty folder (the project interpreter needs fastapi, uvicorn
+//! LITEBRISK_IDE_SMOKE_WEB=1 on an empty folder (the project interpreter needs fastapi, uvicorn
 //! and flask): FastAPI and Flask apps are found from their files, run as servers, answer
 //! HTTP on the address their output prints, and that address is a link that opens. Django
 //! runs against a stub `django` package written next to `site/manage.py` (it answers
@@ -35,7 +35,7 @@ impl Workspace {
             root.join("webapp.py"),
             "from flask import Flask\n\nweb = Flask(__name__)\n\n\n@web.route(\"/\")\ndef index():\n    return \"hello flask\"\n",
         );
-        // A stub of Django's command line: enough to check what Brisk starts.
+        // A stub of Django's command line: enough to check what Litebrisk IDE starts.
         let _ = std::fs::create_dir_all(root.join("site/django/core/management"));
         let _ = std::fs::write(root.join("site/manage.py"), "import os\nimport sys\n\n\ndef main():\n    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'mysite.settings')\n    from django.core.management import execute_from_command_line\n    execute_from_command_line(sys.argv)\n\n\nif __name__ == '__main__':\n    main()\n");
         let _ = std::fs::write(root.join("site/django/__init__.py"), "");
@@ -53,7 +53,7 @@ impl Workspace {
                     break;
                 }
             }
-            let keep = std::env::var("BRISK_SMOKE_WEB").is_ok_and(|v| v.starts_with("dialog"));
+            let keep = std::env::var("LITEBRISK_IDE_SMOKE_WEB").is_ok_and(|v| v.starts_with("dialog"));
             let _ = this
                 .update(cx, |this, cx| eprintln!("smoke-web: dialog + FastAPI / + Flask / + Django / + Django tests -> {:?}", this.web_dialog_probe(keep, cx)));
             if keep {

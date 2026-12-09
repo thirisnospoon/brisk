@@ -1,4 +1,4 @@
-//! Smoke check of editor features (BRISK_SMOKE_EDIT=<file>): keys go through the same
+//! Smoke check of editor features (LITEBRISK_IDE_SMOKE_EDIT=<file>): keys go through the same
 //! `on_key_down` path as real key presses, typed text through the platform input handler.
 //! Use a scratch copy of a file: the check edits it.
 

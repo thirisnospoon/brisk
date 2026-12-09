@@ -18,7 +18,7 @@ fn command(tool: &Path, root: &Path) -> Command {
     c.current_dir(root)
         .env("PYTHONIOENCODING", "utf-8")
         .env("NO_COLOR", "1")
-        // An environment activated in the shell Brisk was started from is not the project's.
+        // An environment activated in the shell Litebrisk IDE was started from is not the project's.
         .env_remove("VIRTUAL_ENV")
         .env_remove("CONDA_PREFIX");
     platform::process::no_window(&mut c);

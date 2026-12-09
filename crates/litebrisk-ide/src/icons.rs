@@ -1,4 +1,4 @@
-//! SVG icons built into the binary: Lucide (ISC) plus Brisk's own tool window, file type and
+//! SVG icons built into the binary: Lucide (ISC) plus Litebrisk IDE's own tool window, file type and
 //! panel icons. `assets/icons/LICENSE-lucide.txt` says which is which. GPUI renders them as alpha masks, so one file
 //! serves every color.
 
@@ -184,7 +184,7 @@ pub fn ui_icon(name: &str, size: f32, color: impl Into<Hsla>) -> Svg {
     icon(name, size * crate::theme::ui_scale(), color)
 }
 
-/// A tool window stripe or Run / Debug toolbar icon ("tw-<name>": Brisk's own, 24x24, stroke
+/// A tool window stripe or Run / Debug toolbar icon ("tw-<name>": Litebrisk IDE's own, 24x24, stroke
 /// 1.6, the file-type icons' line), at the UI scale like the rest of the chrome.
 pub fn tool_icon(name: &str, size: f32, color: impl Into<Hsla>) -> Svg {
     ui_icon(&format!("tw-{name}"), size, color)

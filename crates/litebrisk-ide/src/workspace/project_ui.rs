@@ -29,9 +29,9 @@ fn same_path(a: &Path, b: &Path) -> bool {
     platform::fs::same_path(a, b)
 }
 
-/// The project to open when Brisk starts with no argument and no recent project: the current
+/// The project to open when Litebrisk IDE starts with no argument and no recent project: the current
 /// folder when it may be one, else the default projects folder (`~/PycharmProjects` if it
-/// exists, else `~/BriskProjects`). Not a project: the home folder (indexing it walks
+/// exists, else `~/LitebriskProjects`). Not a project: the home folder (indexing it walks
 /// AppData, OneDrive and Downloads), a drive root, the install folder (the Start menu
 /// shortcut starts there) and the Windows folder.
 pub(crate) fn startup_root(cwd: Option<PathBuf>, home: Option<&Path>, exe_dir: Option<&Path>, windows_dir: Option<&Path>) -> PathBuf {
@@ -90,7 +90,7 @@ pub(super) struct SymRef<'a> {
     pub col: usize,
 }
 
-/// The symbol index ([`index::SymbolIndex`]): read back from Brisk's cache when the
+/// The symbol index ([`index::SymbolIndex`]): read back from Litebrisk IDE's cache when the
 /// project opens, then built again over the project's files (parsing only what changed) and
 /// saved. Its files are those of `Symbols::files`, in the same order.
 pub(super) struct SymIndex(index::SymbolIndex);
@@ -131,7 +131,7 @@ pub(super) struct Symbols {
     pub building: bool,
     /// Files may have changed on disk since the index was built (which ones is not known).
     pub stale: bool,
-    /// Files Brisk saved since the index was built (relative paths): an update reads these.
+    /// Files Litebrisk IDE saved since the index was built (relative paths): an update reads these.
     pub saved_paths: std::collections::HashSet<String>,
     /// The saved index was looked for (it is read once, when the project opens).
     read_saved: bool,
@@ -143,7 +143,7 @@ pub(super) struct Symbols {
 }
 
 /// The symbols of the project interpreter's site-packages ([`index::env`]): built once
-/// per environment in Brisk's cache and shared by the projects that use it.
+/// per environment in Litebrisk IDE's cache and shared by the projects that use it.
 #[derive(Default)]
 pub(super) struct LibSymbols {
     list: Option<Arc<SymIndex>>,
@@ -155,11 +155,11 @@ pub(super) struct LibSymbols {
     last: std::cell::RefCell<Option<LastHits>>,
 }
 
-/// `BRISK_BUDGET_QUERY=<text>` with `BRISK_BUDGET`: Search Everywhere's All query for the text
+/// `LITEBRISK_IDE_BUDGET_QUERY=<text>` with `LITEBRISK_IDE_BUDGET`: Search Everywhere's All query for the text
 /// is run as soon as symbols are there, and the moment it has answered is reported
 /// (`search_answered`).
 fn budget_query() -> Option<String> {
-    std::env::var_os("BRISK_BUDGET").and(std::env::var("BRISK_BUDGET_QUERY").ok())
+    std::env::var_os("LITEBRISK_IDE_BUDGET").and(std::env::var("LITEBRISK_IDE_BUDGET_QUERY").ok())
 }
 
 fn saved_index(root: &Path) -> PathBuf {
@@ -169,7 +169,7 @@ fn saved_index(root: &Path) -> PathBuf {
 type Prefetch = (PathBuf, std::thread::JoinHandle<Option<index::SymbolIndex>>);
 static PREFETCH: std::sync::Mutex<Option<Prefetch>> = std::sync::Mutex::new(None);
 
-/// Starts reading the saved symbol index of `root` on a thread of its own, as Brisk starts;
+/// Starts reading the saved symbol index of `root` on a thread of its own, as Litebrisk IDE starts;
 /// the window that opens the project takes it instead of reading it again.
 pub(crate) fn prefetch_symbols(root: &Path) {
     let file = saved_index(root);
@@ -327,7 +327,7 @@ fn top(hits: &mut Vec<Hit>, k: usize) {
 }
 
 impl Workspace {
-    /// `BRISK_BUDGET_QUERY`: marks `search_answered` once the query finds symbols.
+    /// `LITEBRISK_IDE_BUDGET_QUERY`: marks `search_answered` once the query finds symbols.
     fn budget_query_probe(&self) {
         if let Some(q) = budget_query() {
             let (classes, others) = self.symbol_items_all(&q, 5, 20);
@@ -391,7 +391,7 @@ impl Workspace {
         if s.saved && s.files.as_ref().is_some_and(|f| Arc::ptr_eq(f, &files)) {
             return;
         }
-        // Only Brisk's own saves since the last build, over the same files: read just those.
+        // Only Litebrisk IDE's own saves since the last build, over the same files: read just those.
         let only = (!s.stale && !s.saved && s.files.as_ref().is_some_and(|f| Arc::ptr_eq(f, &files))).then(|| s.saved_paths.clone());
         s.building = true;
         s.stale = false;
@@ -625,7 +625,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Starts Brisk on `p`. "This Window" saves everything and closes this one.
+    /// Starts Litebrisk IDE on `p`. "This Window" saves everything and closes this one.
     fn open_project(&mut self, p: &Path, new_window: bool, cx: &mut Context<Self>) {
         if new_window {
             self.save_all(cx);
@@ -662,7 +662,7 @@ impl Workspace {
     }
 }
 
-// --- Smoke check (BRISK_SMOKE_UI=1) ----------------------------------------------------
+// --- Smoke check (LITEBRISK_IDE_SMOKE_UI=1) ----------------------------------------------------
 //
 // Sends real mouse events to the window: clicks along the Search Everywhere tab row, a click
 // outside the popup, then lists the Classes/Symbols results and the project widget's menu.
@@ -784,12 +784,12 @@ mod tests {
     #[test]
     fn first_start_does_not_open_the_home_or_install_folder() {
         use std::path::Path;
-        let tmp = std::env::temp_dir().join(format!("brisk-startup-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("litebrisk-startup-{}", std::process::id()));
         let home = tmp.join("home");
-        let exe = tmp.join("Programs").join("Brisk");
+        let exe = tmp.join("Programs").join("Litebrisk IDE");
         let win = tmp.join("Windows");
         let root = |cwd: &Path| super::startup_root(Some(cwd.to_path_buf()), Some(&home), Some(&exe), Some(&win));
-        let default = home.join("BriskProjects");
+        let default = home.join("LitebriskProjects");
         assert_eq!(root(&home), default);
         assert_eq!(root(&exe), default);
         assert_eq!(root(&exe.join("assets")), default);
@@ -797,7 +797,7 @@ mod tests {
         let top = tmp.ancestors().last().unwrap().to_path_buf();
         assert_eq!(root(&top), default);
         assert_eq!(super::startup_root(None, Some(&home), None, None), default);
-        // A folder a terminal started `brisk` in is opened as before.
+        // A folder a terminal started `litebrisk-ide` in is opened as before.
         let proj = home.join("code").join("app");
         assert_eq!(root(&proj), proj);
     }

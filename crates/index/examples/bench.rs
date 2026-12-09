@@ -25,7 +25,7 @@ fn main() {
             q
         }
     };
-    let cache = std::env::temp_dir().join(format!("brisk-index-bench-{}", std::process::id()));
+    let cache = std::env::temp_dir().join(format!("litebrisk-index-bench-{}", std::process::id()));
     let base = index::cache_file(&cache, &root, "symbols");
 
     let t = Instant::now();
@@ -70,7 +70,7 @@ fn main() {
         let hits = (0..back.len() as u32).filter(|&i| back.name(i).as_bytes().windows(qb.len()).any(|w| w.eq_ignore_ascii_case(qb))).count();
         println!("query {q:<12} {} ({hits} names contain it)", ms(t));
     }
-    if std::env::var_os("BRISK_BENCH_SLOW").is_some() {
+    if std::env::var_os("LITEBRISK_IDE_BENCH_SLOW").is_some() {
         // The files that take longest to index on their own.
         let mut times: Vec<(f64, String)> = list
             .files

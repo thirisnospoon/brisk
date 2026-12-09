@@ -1,5 +1,5 @@
-//! `BRISK_SMOKE_COMPLETE=1`: completion while typing and middle click, with whatever ty there
-//! is: none (`BRISK_TY` set to a missing file and no ty anywhere) gives words of the file,
+//! `LITEBRISK_IDE_SMOKE_COMPLETE=1`: completion while typing and middle click, with whatever ty there
+//! is: none (`LITEBRISK_IDE_TY` set to a missing file and no ty anywhere) gives words of the file,
 //! keywords and builtins; the bundled `lib\ty.exe` (or one in the interpreter) gives ty's list.
 //! The middle click is a real mouse message on `compute_total` in the last line.
 
@@ -168,7 +168,7 @@ impl Workspace {
                     let doc = ed.read(cx).doc_shown_text().0.unwrap_or_default();
                     eprintln!("smoke-complete: Ctrl+Shift+I -> {:?}, status {:?}", doc.lines().take(4).collect::<Vec<_>>(), this.status);
                 });
-                if std::env::var("BRISK_SMOKE_COMPLETE_HOLD").as_deref() == Ok("quickdef") {
+                if std::env::var("LITEBRISK_IDE_SMOKE_COMPLETE_HOLD").as_deref() == Ok("quickdef") {
                     eprintln!("smoke-complete: holding");
                     return;
                 }
@@ -268,7 +268,7 @@ impl Workspace {
                 let caret = this.active_editor().map(|e| e.read(cx).caret_line_col());
                 eprintln!("smoke-complete: middle click on compute_total -> caret {caret:?}, status {:?}", this.status);
                 eprintln!("smoke-complete: done in {:.1?}", t0.elapsed());
-                if std::env::var_os("BRISK_SMOKE_COMPLETE_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_COMPLETE_HOLD").is_none() {
                     cx.quit();
                 }
             });

@@ -813,7 +813,7 @@ impl Workspace {
             self.status = "No context actions available here".into();
             return;
         }
-        // ty's quick fixes answer ty's own diagnostics. Brisk hides ty's unresolved-reference
+        // ty's quick fixes answer ty's own diagnostics. Litebrisk IDE hides ty's unresolved-reference
         // when ruff reports the same name as F821, so ask ty about that one under ty's code.
         let mut ty_diags: Vec<Diagnostic> = probs
             .iter()
@@ -998,7 +998,7 @@ impl Workspace {
         let mut items = Vec::new();
         let item =
             |label: String, detail: String, intent: Intent| PopupItem { label, detail, hint: String::new(), target: Target::Intention(Box::new(intent)) };
-        // Brisk adds its own "Suppress for line"; ty's "Ignore ... for this line" is the same.
+        // Litebrisk IDE adds its own "Suppress for line"; ty's "Ignore ... for this line" is the same.
         actions.retain(|a| !a.title.starts_with("Ignore '"));
         // ty also finds the stub copies other tools vendor (`mypy.typeshed.stdlib.collections`):
         // not importable at run time.
@@ -1107,7 +1107,7 @@ impl Workspace {
             Intent::RenamePreview(q) => self.rename_with(q, true, window, cx),
             Intent::RenameText(q) => self.toggle_rename_text(q),
             Intent::Lsp(title, mut edits) => {
-                // ty puts a new import right after the docstring; Brisk puts it in its section.
+                // ty puts a new import right after the docstring; Litebrisk IDE puts it in its section.
                 if let Some(line) = self.import_insertion(&ed, &mut edits, cx) {
                     let text = ed.read(cx).text_string();
                     let edit = index::imports::place(&text, &line, &|top| self.first_party(top));
@@ -1150,7 +1150,7 @@ impl Workspace {
         self.status = ed.update(cx, |e, cx| e.goto_problem(forward, cx)).unwrap_or_else(|| "No problems in this file".into());
     }
 
-    /// `BRISK_SMOKE_LINT=<file.py>`: open, wait for ruff, print the problems, apply the first
+    /// `LITEBRISK_IDE_SMOKE_LINT=<file.py>`: open, wait for ruff, print the problems, apply the first
     /// quick fix, wait for the re-check, open the Problems window on the project.
     #[cfg(feature = "smoke")]
     pub(super) fn lint_smoke(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -1276,7 +1276,7 @@ impl Workspace {
             };
             let root = self.root.clone();
             let (imports, reformat) = (s.optimize_imports_on_save, s.reformat_on_save);
-            // Python goes to ruff; other files to Prettier or Brisk's formatter.
+            // Python goes to ruff; other files to Prettier or Litebrisk IDE's formatter.
             let how = if python { None } else { reformatter(&path, &root) };
             let ruff = match (python, &ruff) {
                 (true, Some(r)) => Some(r.clone()),
@@ -1497,7 +1497,7 @@ impl Workspace {
 
 /// How a file other than Python is reformatted, in PyCharm's order: Biome when the project
 /// uses it, Prettier when the project has it, Biome when Settings turns it on everywhere,
-/// then TypeScript's server for JS / TS, then Brisk's own formatter for the type.
+/// then TypeScript's server for JS / TS, then Litebrisk IDE's own formatter for the type.
 enum Reformatter {
     Biome(PathBuf),
     Prettier(PathBuf, PathBuf),

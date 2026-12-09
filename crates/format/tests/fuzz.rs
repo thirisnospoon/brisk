@@ -118,8 +118,8 @@ fn random_text(rng: &mut Rng) -> String {
 
 fn no_panics(kind: Kind, seed: u64) {
     let mut rng = Rng(seed);
-    // `BRISK_FUZZ_CASES=200000` for a longer local run.
-    let cases = std::env::var("BRISK_FUZZ_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
+    // `LITEBRISK_IDE_FUZZ_CASES=200000` for a longer local run.
+    let cases = std::env::var("LITEBRISK_IDE_FUZZ_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
     for case in 0..cases {
         let text = random_text(&mut rng);
         for indent in ["    ", "\t"] {

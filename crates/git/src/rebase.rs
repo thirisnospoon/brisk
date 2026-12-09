@@ -107,7 +107,7 @@ pub struct RebaseState {
 }
 
 /// The folder inside the git directory with the prepared todo and the message files.
-const WORK_DIR: &str = "brisk-rebase";
+const WORK_DIR: &str = "litebrisk-rebase";
 /// More commits than this make the list unusable; pick a newer commit.
 pub const MAX_COMMITS: usize = 500;
 
@@ -306,8 +306,8 @@ impl Repo {
             .arg("-C")
             .arg(self.root())
             .args(&args)
-            .env("BRISK_REBASE_TODO", sh_path(&todo_path))
-            .env("GIT_SEQUENCE_EDITOR", "cp \"$BRISK_REBASE_TODO\"")
+            .env("LITEBRISK_IDE_REBASE_TODO", sh_path(&todo_path))
+            .env("GIT_SEQUENCE_EDITOR", "cp \"$LITEBRISK_IDE_REBASE_TODO\"")
             .env("GIT_EDITOR", ":")
             .output()?;
         // A commit came in between the check above and git reading HEAD: nothing has been
@@ -401,7 +401,7 @@ mod tests {
     /// A repository in a folder with a space in its name, with commits `c1`..`cN`, each
     /// adding the file `f<i>.txt`. Returns the hashes, oldest first.
     fn repo_with(name: &str, n: usize) -> (PathBuf, Repo, Vec<String>) {
-        let d = std::env::temp_dir().join(format!("brisk rebase {name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk rebase {name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         sh(&d, &["init", "-q", "-b", "main"]);
@@ -486,7 +486,7 @@ mod tests {
         let (todo, files) = rebase_todo(&steps).unwrap();
         let words: Vec<String> = todo.lines().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
         assert_eq!(words, ["pick aaa1", "pick bbb2", "drop ccc3", "exec git", "edit ddd4", "squash eee5", "fixup fff6", "exec git", "pick aaa7"]);
-        assert!(todo.contains("--git-path brisk-rebase/msg-1.txt"), "{todo}");
+        assert!(todo.contains("--git-path litebrisk-rebase/msg-1.txt"), "{todo}");
         assert_eq!(files, vec![("msg-1.txt".to_string(), "new b\n".to_string()), ("msg-2.txt".to_string(), "d and e\n".to_string())]);
 
         // Nothing kept above a squash: there is nothing to meld into.

@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_MDPREVIEW=1` (on an empty scratch folder): the Markdown preview. Writes a
+//! `LITEBRISK_IDE_SMOKE_MDPREVIEW=1` (on an empty scratch folder): the Markdown preview. Writes a
 //! `README.md` with every kind of block, opens it and checks: the preview is on (Editor and
 //! Preview), the blocks are parsed and painted, a heading anchor scrolls, typing at the end
 //! updates the preview, the mode toggle is remembered, and the frames while typing stay
@@ -167,14 +167,14 @@ impl Workspace {
             check(preview_max < 5.0, "the preview takes under 5 ms of a frame", preview_max);
             check(!frames.is_empty() && p95 < 60.0, "frames while typing stay short (p95 < 60 ms)", p95);
 
-            // The mode toggle: Preview is kept in .brisk/markdown-preview.json.
+            // The mode toggle: Preview is kept in .litebrisk-ide/markdown-preview.json.
             let _ = this.update_in(cx, |t, window, cx| {
                 if let Some(v) = t.active_editor().cloned().and_then(|e| t.markdown_view(&e)) {
                     v.update(cx, |v, cx| v.set_mode(Mode::Preview, window, cx));
                 }
             });
             wait(cx, 200).await;
-            let saved = std::fs::read_to_string(root.join(".brisk").join("markdown-preview.json")).unwrap_or_default();
+            let saved = std::fs::read_to_string(root.join(".litebrisk-ide").join("markdown-preview.json")).unwrap_or_default();
             check(saved.contains("\"README.md\": \"preview\""), "the mode is remembered", &saved);
 
             // One 15,000-character line, soft-wrapped (the default for *.md) and spell-checked:

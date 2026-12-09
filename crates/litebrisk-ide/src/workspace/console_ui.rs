@@ -736,7 +736,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_PYCONSOLE=1: opens the console, types statements (a block over several
+    /// LITEBRISK_IDE_SMOKE_PYCONSOLE=1: opens the console, types statements (a block over several
     /// lines, an error, `input()`), walks the history and restarts.
     #[cfg(feature = "smoke")]
     pub(super) fn python_console_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -812,7 +812,7 @@ impl Workspace {
                 let t = this.pyc.as_ref().unwrap().input.read(cx).text_string();
                 eprintln!("smoke-pyconsole: down down -> {t:?}");
             });
-            if std::env::var("BRISK_SMOKE_PYCONSOLE").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_PYCONSOLE").as_deref() == Ok("hold") {
                 let _ = this.update_in(cx, |this, window, cx| this.smoke_type("[n for n in nums if n > 2]", window, cx));
                 return;
             }

@@ -1,7 +1,8 @@
-//! The portable Windows package: `dist/Brisk-<version>-windows-x64.zip`, holding brisk.exe,
-//! the README and licenses, debugpy, ty and ruff in `lib/`, the third-party notices and the
+//! The portable Windows package: `dist/litebrisk-ide-<version>-windows-x64.zip`, holding
+//! litebrisk-ide.exe, brisk.exe (the launcher under the old name, for copies installed before
+//! the rename and their updater), the README and licenses, debugpy, ty and ruff in `lib/`, the third-party notices and the
 //! `portable` marker. Entry names use `/`, so unzip and other non-Windows tools read them.
-//! With `BRISK_UPDATE_KEY_FILE` set, `<zip>.sig.json`, the signed update manifest, goes next
+//! With `LITEBRISK_IDE_UPDATE_KEY_FILE` set, `<zip>.sig.json`, the signed update manifest, goes next
 //! to the zip (`sign_update` in main.rs).
 
 use std::io::Write;
@@ -14,7 +15,7 @@ pub fn run(args: &[String]) -> ExitCode {
         match a.as_str() {
             "--no-build" => no_build = true,
             "-h" | "--help" => {
-                println!("usage: cargo xtask package-portable [--no-build]\n\n  --no-build   package the brisk.exe already in target/release");
+                println!("usage: cargo xtask package-portable [--no-build]\n\n  --no-build   package the litebrisk-ide.exe already in target/release");
                 return ExitCode::SUCCESS;
             }
             other => {
@@ -50,9 +51,9 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let version = version(&toml).ok_or("no version in Cargo.toml")?;
     if !no_build {
-        crate::cargo(&["build", "--release", "-p", "litebrisk-ide"])?;
+        crate::cargo(&["build", "--release", "-p", "litebrisk-ide", "-p", "old-name-launcher"])?;
     }
-    let name = format!("Brisk-{version}-windows-x64");
+    let name = format!("litebrisk-ide-{version}-windows-x64");
     let dist = root.join("dist");
     let dir = dist.join(&name);
     if dir.exists() {
@@ -60,13 +61,15 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
 
-    let exe = root.join("target").join("release").join("brisk.exe");
+    let exe = root.join("target").join("release").join("litebrisk-ide.exe");
     copy(&exe, &dir)?;
+    crate::sign(&dir.join("litebrisk-ide.exe"))?;
+    copy(&root.join("target").join("release").join("brisk.exe"), &dir)?;
     crate::sign(&dir.join("brisk.exe"))?;
     for f in ["README.md", "LICENSE-MIT", "LICENSE-APACHE"] {
         copy(&root.join(f), &dir)?;
     }
-    // The debugger: debugpy next to brisk.exe (lib/debugpy), used when the project's Python
+    // The debugger: debugpy next to litebrisk-ide.exe (lib/debugpy), used when the project's Python
     // has none.
     fetch(root, "fetch-debugpy.ps1", &[root.join("vendor").join("debugpy-lib").join("debugpy").join("__init__.py")])?;
     let lib = dir.join("lib");
@@ -79,13 +82,13 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     for f in &tool_files {
         copy(f, &lib)?;
     }
-    // Licenses of the Rust crates and icons compiled into brisk.exe (scripts/third-party-notices.ps1).
+    // Licenses of the Rust crates and icons compiled into litebrisk-ide.exe (scripts/third-party-notices.ps1).
     copy(&root.join("THIRD-PARTY-NOTICES.txt"), &dir)?;
     std::fs::write(
         dir.join("portable"),
-        "This file switches Brisk to portable mode: settings, database consoles and saved passwords\r\n\
-         are kept in the 'data' folder next to brisk.exe instead of %APPDATA%\\Brisk.\r\n\
-         Delete this file to use %APPDATA%\\Brisk.\r\n",
+        "This file switches Litebrisk IDE to portable mode: settings, database consoles and saved\r\n\
+         passwords are kept in the 'data' folder next to litebrisk-ide.exe instead of\r\n\
+         %USERPROFILE%\\Litebrisk IDE. Delete this file to use %USERPROFILE%\\Litebrisk IDE.\r\n",
     )
     .map_err(|e| format!("cannot write the portable marker: {e}"))?;
 
@@ -213,7 +216,7 @@ mod tests {
 
     #[test]
     fn zip_holds_every_file_under_the_top_folder() {
-        let tmp = std::env::temp_dir().join(format!("brisk-xtask-zip-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("litebrisk-xtask-zip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let dir = tmp.join("pkg");
         std::fs::create_dir_all(dir.join("lib").join("sub")).unwrap();

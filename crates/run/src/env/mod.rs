@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static OFFLINE: AtomicBool = AtomicBool::new(false);
 
 /// Keep pip and the PyPI name list off the network: pip gets no index unless `PIP_INDEX_URL`
-/// names one, and only a `file://` `BRISK_PYPI_INDEX` is read. The smokes turn it on.
+/// names one, and only a `file://` `LITEBRISK_IDE_PYPI_INDEX` is read. The smokes turn it on.
 pub fn set_offline(offline: bool) {
     OFFLINE.store(offline, Ordering::Relaxed);
 }

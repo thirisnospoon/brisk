@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_HANG=1` (on a scratch folder; no `.git` in it, or `=keepgit`): measures the
+//! `LITEBRISK_IDE_SMOKE_HANG=1` (on a scratch folder; no `.git` in it, or `=keepgit`): measures the
 //! longest main-thread stall of each phase with the [`crate::stall`] watchdog and exits with
 //! code 1 when one is over [`LIMIT_MS`]. With fewer than 20k files in the folder it first
 //! generates a 51k-file tree (`app/`, `lib/`, `node_modules/`), a 100 MB one-line `big.json`
@@ -71,7 +71,7 @@ fn generate(root: &Path) {
 
 impl Workspace {
     pub(in crate::workspace) fn hang_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let arg = std::env::var("BRISK_SMOKE_HANG").unwrap_or_default();
+        let arg = std::env::var("LITEBRISK_IDE_SMOKE_HANG").unwrap_or_default();
         let hold = arg == "hold";
         let root = self.root.clone();
         let bg = cx.background_executor().clone();

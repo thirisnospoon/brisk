@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_RUNTERM=1 on an empty folder: the Run toolbar's "Copy command line" puts the
+//! LITEBRISK_IDE_SMOKE_RUNTERM=1 on an empty folder: the Run toolbar's "Copy command line" puts the
 //! run's command on the clipboard, and "Open in Terminal" runs the same command (its working
 //! directory, variables and arguments) in a project terminal tab.
 

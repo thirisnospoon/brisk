@@ -27,6 +27,7 @@ members = [
     "crates/update",
     "crates/litebrisk-ide",
     "crates/setup",
+    "crates/old-name-launcher",
     "xtask",
 ]
 exclude = ["third_party"]
@@ -101,7 +102,7 @@ opt-level = 2
 
 # Code that is not on a hot path (database drivers, TLS, HTTP, URL parsing, compression,
 # image codecs, grammars of languages other than Python) is optimized for size: it keeps
-# brisk.exe inside its budget.
+# litebrisk-ide.exe inside its budget.
 [profile.release.package.libsqlite3-sys]
 opt-level = "s"
 [profile.release.package.zstd-sys]
@@ -140,7 +141,7 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.tokio]
 opt-level = "s"
-[profile.release.package.brisk-db]
+[profile.release.package.db]
 opt-level = "s"
 [profile.release.package.image]
 opt-level = "s"
@@ -180,5 +181,5 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.pulldown-cmark]
 opt-level = "s"
-[profile.release.package.brisk-http]
+[profile.release.package.http-client]
 opt-level = "s"

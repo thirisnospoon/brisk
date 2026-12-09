@@ -1,7 +1,7 @@
-//! BRISK_SMOKE_MARKS=1 on an empty folder (needs ty): `backend/app` is imported as `app`,
+//! LITEBRISK_IDE_SMOKE_MARKS=1 on an empty folder (needs ty): `backend/app` is imported as `app`,
 //! which only resolves once `backend` is a sources root. Checks ty's diagnostics before and
 //! after marking it, a run that imports it, then marks `data` excluded and checks the tree,
-//! the file index and the saved `.brisk/structure.json`.
+//! the file index and the saved `.litebrisk-ide/structure.json`.
 
 use crate::workspace::Workspace;
 use gpui::{Context, Window};
@@ -83,7 +83,7 @@ impl Workspace {
                     "smoke-marks: data excluded in tree {:?}, mark {:?}, indexed {:?}",
                     data.map(|d| this.tree.nodes[d].excluded),
                     data.and_then(|d| this.tree.mark(d)),
-                    files.iter().filter(|p| !p.starts_with(".brisk")).collect::<Vec<_>>()
+                    files.iter().filter(|p| !p.starts_with(".litebrisk-ide")).collect::<Vec<_>>()
                 );
                 eprintln!("smoke-marks: saved {:?}", std::fs::read_to_string(project::Structure::file(&this.root)).unwrap_or_default());
                 cx.quit();

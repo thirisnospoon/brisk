@@ -88,7 +88,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-secrets-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-secrets-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

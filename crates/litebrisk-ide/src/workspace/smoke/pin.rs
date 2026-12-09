@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_PIN=1|hold on an empty folder: Pin Tab keeps a run's tab when the
+//! LITEBRISK_IDE_SMOKE_PIN=1|hold on an empty folder: Pin Tab keeps a run's tab when the
 //! configuration runs again, Rerun from a pinned tab reruns in it, and a run printing more
 //! than [`terminal::RUN_HISTORY_LINES`] lines keeps only the newest ones.
 
@@ -62,7 +62,7 @@ impl Workspace {
                     info.first().is_some_and(|r| r.active)
                 );
             });
-            if std::env::var("BRISK_SMOKE_PIN").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_PIN").as_deref() == Ok("hold") {
                 return;
             }
             let _ = this.update_in(cx, run(n));

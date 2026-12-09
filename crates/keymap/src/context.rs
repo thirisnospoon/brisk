@@ -59,7 +59,7 @@ impl KeyContext {
         }
     }
 
-    /// The context named `s`; `None` for a name Brisk does not know, which a keymap file
+    /// The context named `s`; `None` for a name Litebrisk IDE does not know, which a keymap file
     /// skips instead of failing.
     pub fn parse(s: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.as_str() == s.trim())

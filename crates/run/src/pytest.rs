@@ -8,11 +8,11 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const PLUGIN_MODULE: &str = "brisk_pytest";
-const PLUGIN_SRC: &str = include_str!("brisk_pytest.py");
+pub const PLUGIN_MODULE: &str = "litebrisk_pytest";
+const PLUGIN_SRC: &str = include_str!("litebrisk_pytest.py");
 /// The unittest / doctest runner that reports the same events.
-const UNITTEST_MODULE: &str = "brisk_unittest";
-const UNITTEST_SRC: &str = include_str!("brisk_unittest.py");
+const UNITTEST_MODULE: &str = "litebrisk_unittest";
+const UNITTEST_SRC: &str = include_str!("litebrisk_unittest.py");
 
 /// pytest's default discovery pattern: `test_*.py` or `*_test.py`.
 pub fn is_test_file(p: &Path) -> bool {
@@ -39,7 +39,7 @@ fn plugin_dir() -> std::io::Result<PathBuf> {
     if let Some(d) = READY.get().filter(|d| d.join(format!("{PLUGIN_MODULE}.py")).is_file()) {
         return Ok(d.clone());
     }
-    let dir = std::env::temp_dir().join("brisk-pytest");
+    let dir = std::env::temp_dir().join("litebrisk-pytest");
     std::fs::create_dir_all(&dir)?;
     for (module, src) in [(PLUGIN_MODULE, PLUGIN_SRC), (UNITTEST_MODULE, UNITTEST_SRC)] {
         let f = dir.join(format!("{module}.py"));
@@ -52,8 +52,8 @@ fn plugin_dir() -> std::io::Result<PathBuf> {
 }
 
 /// [`attach`] for any test runner: unittest and doctest commands (`-m unittest`,
-/// `-m doctest`) run Brisk's runner module instead, which reports the same events; Vitest and
-/// Jest get Brisk's reporter ([`crate::jstest::attach`]).
+/// `-m doctest`) run Litebrisk IDE's runner module instead, which reports the same events; Vitest and
+/// Jest get Litebrisk IDE's reporter ([`crate::jstest::attach`]).
 pub fn attach_runner(cmd: &mut Command, kind: crate::RunKind) -> std::io::Result<PathBuf> {
     if let Some(r) = crate::jstest::Runner::of(kind) {
         return crate::jstest::attach(cmd, r);
@@ -63,7 +63,7 @@ pub fn attach_runner(cmd: &mut Command, kind: crate::RunKind) -> std::io::Result
     Ok(events)
 }
 
-/// unittest and doctest commands run Brisk's runner module instead (pytest gets the plugin).
+/// unittest and doctest commands run Litebrisk IDE's runner module instead (pytest gets the plugin).
 pub fn swap_runner(cmd: &mut Command, kind: crate::RunKind) {
     let swap = match kind {
         crate::RunKind::Unittest => Some(("unittest", vec![UNITTEST_MODULE.to_string()])),
@@ -77,7 +77,7 @@ pub fn swap_runner(cmd: &mut Command, kind: crate::RunKind) {
     }
 }
 
-/// The runner's modules as files (`brisk_pytest.py`, `brisk_unittest.py`), for a host.
+/// The runner's modules as files (`litebrisk_pytest.py`, `litebrisk_unittest.py`), for a host.
 pub fn runner_files() -> [(String, &'static str); 2] {
     [(format!("{PLUGIN_MODULE}.py"), PLUGIN_SRC), (format!("{UNITTEST_MODULE}.py"), UNITTEST_SRC)]
 }
@@ -107,7 +107,7 @@ pub fn attach(cmd: &mut Command) -> std::io::Result<PathBuf> {
         _ => PLUGIN_MODULE.to_string(),
     };
     cmd.env.insert("PYTEST_PLUGINS".into(), plugins);
-    cmd.env.insert("BRISK_TEST_EVENTS".into(), events.display().to_string());
+    cmd.env.insert("LITEBRISK_IDE_TEST_EVENTS".into(), events.display().to_string());
     Ok(events)
 }
 
@@ -666,7 +666,7 @@ impl Drop for TestFeed {
 }
 
 /// The Test History: the last [`history::HISTORY_RUNS`] test runs of a project, as the
-/// plugin's event files in `.brisk/test-history` (PyCharm keeps them per project too).
+/// plugin's event files in `.litebrisk-ide/test-history` (PyCharm keeps them per project too).
 pub mod history {
     use super::TestTree;
     use std::path::{Path, PathBuf};
@@ -683,7 +683,7 @@ pub mod history {
     }
 
     pub fn dir(root: &Path) -> PathBuf {
-        root.join(".brisk").join("test-history")
+        root.join(".litebrisk-ide").join("test-history")
     }
 
     /// Keep a finished run; the oldest beyond [`HISTORY_RUNS`] go.

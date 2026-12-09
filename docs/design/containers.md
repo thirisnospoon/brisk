@@ -2,7 +2,7 @@
 
 Status: design, work in progress.
 
-Goal: run Docker containers and Compose projects from Brisk on Windows without installing
+Goal: run Docker containers and Compose projects from Litebrisk IDE on Windows without installing
 Docker Desktop or WSL, and without administrator rights in daily use.
 
 ## Constraints that shape the design
@@ -19,12 +19,12 @@ Docker Desktop or WSL, and without administrator rights in daily use.
 ## Architecture
 
 ```
-Brisk (vm)                                   Linux VM ("Brisk Engine")
+Litebrisk IDE (vm)                                   Linux VM ("Litebrisk IDE Engine")
 -----------------                                  -------------------------
 engine manager ── starts ──> qemu-system-x86_64 -accel whpx (headless)
                               kernel + initramfs (direct boot), read-only base image,
                               sparse data disk for /var/lib/docker
-control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, static)
+control mux  <── named pipe ─ virtio-serial ──>    litebrisk-agent (Rust, static)
   ├─ Docker API stream                               ├─ dockerd + containerd
   ├─ exec / logs streams                             ├─ port watcher (docker events)
   ├─ port-forward streams                            ├─ file sync receiver (inotify back)
@@ -41,10 +41,10 @@ control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, 
 - **One channel between host and guest.** A virtio-serial port backed by a named pipe that
   only the current user can open. Everything is multiplexed over it: RPC, the Docker API,
   exec and log streams, port forwards and file sync. No TCP port is opened for control.
-- **brisk-agent** runs in the guest: starts dockerd, watches Docker events, forwards
+- **litebrisk-agent** runs in the guest: starts dockerd, watches Docker events, forwards
   connections, applies file changes and reports memory use.
-- **Docker API.** Brisk talks the Docker Engine API (HTTP over a mux stream) for its UI;
-  no `docker.exe` is needed. For other tools Brisk also serves `\\.\pipe\docker` and
+- **Docker API.** Litebrisk IDE talks the Docker Engine API (HTTP over a mux stream) for its UI;
+  no `docker.exe` is needed. For other tools Litebrisk IDE also serves `\\.\pipe\docker` and
   sets `DOCKER_HOST=npipe:////./pipe/docker` in its terminal, so an installed
   `docker` / `docker compose` CLI works against the engine.
 
@@ -53,7 +53,7 @@ control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, 
 - **Internet** from containers through QEMU's user-mode network (NAT, DNS); nothing to
   configure, no virtual switch, no administrator rights.
 - **Published ports** (`-p 8000:8000`, `ports:` in Compose) appear on Windows at the same
-  number on `127.0.0.1`: the agent reports them from Docker events, Brisk opens a listener
+  number on `127.0.0.1`: the agent reports them from Docker events, Litebrisk IDE opens a listener
   and forwards each connection through the mux. `localhost:8000` in a browser just works.
   A port that is busy on Windows is reported with the process holding it.
 - **Host from containers**: `host.docker.internal` resolves to the host (QEMU's 10.0.2.2),
@@ -65,11 +65,11 @@ control mux  <── named pipe ─ virtio-serial ──>    brisk-agent (Rust, 
 ## Files
 
 Bind mounts are the hard part: QEMU on Windows has no fast shared file system, and Docker
-Desktop's shared folders are known to be slow. Brisk syncs instead:
+Desktop's shared folders are known to be slow. Litebrisk IDE syncs instead:
 
 - The project folder is mirrored into the VM at a fixed path. A bind mount of a path inside
   the project (`.:/app` in Compose) maps to the mirror.
-- Host to guest: Brisk already watches the project; a change reaches the VM within tens of
+- Host to guest: Litebrisk IDE already watches the project; a change reaches the VM within tens of
   milliseconds, so dev servers with auto-reload work.
 - Guest to host: the agent watches the mirror with inotify, so files a container writes
   (migrations, generated code, coverage) come back.
@@ -86,7 +86,7 @@ Desktop's shared folders are known to be slow. Brisk syncs instead:
      one UAC prompt, then offers Restart now / Later. If virtualization is off in the
      firmware, it shows how to turn it on (this cannot be done from Windows).
   2. Engine download, with its size, progress and SHA-256 check, into
-     `%LOCALAPPDATA%\Brisk\engine` (not in the IDE zip, which stays small).
+     `%LOCALAPPDATA%\Litebrisk IDE\engine` (not in the IDE zip, which stays small).
   3. Start, with boot progress.
 - **Services → Docker**:
   - engine state with CPU and memory use, Start / Stop, settings (CPUs, memory, disk,
@@ -96,7 +96,7 @@ Desktop's shared folders are known to be slow. Brisk syncs instead:
   - Containers, Images, Volumes, Networks with filter and actions (Logs, Terminal, Inspect,
     Restart, Stop, Remove, Open in Browser);
   - a detail pane: Logs (follow, search, colors), Terminal (exec into the container in
-    Brisk's terminal), Inspect, Environment, Ports, Files.
+    Litebrisk IDE's terminal), Inspect, Environment, Ports, Files.
 - **Editor**: run marks in `docker-compose.yml` (per service and for the whole file) and in
   a `Dockerfile` (Build, Run). Run configurations of kind Docker Compose and Dockerfile.
 - **Python**: a Compose service or an image as the project interpreter, with debugging
@@ -109,7 +109,7 @@ Desktop's shared folders are known to be slow. Brisk syncs instead:
 The engine is a separate download, published as a release asset next to the IDE zip:
 QEMU for Windows (GPL-2.0, unmodified, with a link to its source), the guest kernel and
 base image (Alpine Linux packages under their own licenses), Docker Engine and containerd
-(Apache-2.0), and brisk-agent (Brisk's license). It carries its own notices file.
+(Apache-2.0), and litebrisk-agent (Litebrisk IDE's license). It carries its own notices file.
 
 ## Phases
 
@@ -138,13 +138,13 @@ the UI. Phase 1 is paused; what has been checked so far:
 Phase 2 came first, against engines that already exist: `crates/docker` speaks the
 Engine API over a named pipe, a Unix socket or `ssh host docker system dial-stdio`, and
 Services → Docker lists containers and images with start, stop, restart, remove, logs,
-inspect and an exec terminal. When Brisk's own engine exists it becomes one more pipe.
+inspect and an exec terminal. When Litebrisk IDE's own engine exists it becomes one more pipe.
 Parts of phases 4 and 5 followed on those engines too: a Python interpreter inside a
 running container, a project's `devcontainer.json` or Compose service brought up for one
 (`crates/run/src/devcontainer.rs`), and its web server forwarded to localhost.
 
 Next, when phase 1 resumes: boot that kernel under `-accel whpx -m 512 -nographic`, measure
-cold start and host memory, then build the guest image with Docker and brisk-agent (in CI,
+cold start and host memory, then build the guest image with Docker and litebrisk-agent (in CI,
 not on a developer machine).
 
 ## Risks

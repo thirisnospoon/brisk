@@ -7,7 +7,7 @@ fn sh(dir: &Path, args: &[&str]) {
 }
 
 fn temp_repo(name: &str) -> (PathBuf, Repo) {
-    let d = std::env::temp_dir().join(format!("brisk-git-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("litebrisk-git-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     sh(&d, &["init", "-q", "-b", "main"]);
@@ -419,7 +419,7 @@ fn partial_commit_by_hunks() {
     let mut got: Vec<(String, FileStatus)> = st.changes.iter().map(|c| (c.path.clone(), c.status)).collect();
     got.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(got, vec![("p.py".into(), FileStatus::Modified), ("staged.py".into(), FileStatus::Added)]);
-    assert!(!d.join(".git").join("brisk-partial-index").exists());
+    assert!(!d.join(".git").join("litebrisk-partial-index").exists());
 }
 
 #[test]
@@ -479,7 +479,7 @@ fn partial_commit_by_lines_new_deleted_binary_amend() {
     fs::write(d.join("m.py"), "a\nB\nX\nc\nY\n").unwrap();
     let err = repo.commit_partial("third", &[], &[("m.py".to_string(), HashSet::from([mk]))], false).unwrap_err();
     assert!(err.0.contains("changed after"), "{err:?}");
-    assert!(!d.join(".git").join("brisk-partial-index").exists());
+    assert!(!d.join(".git").join("litebrisk-partial-index").exists());
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -576,7 +576,7 @@ fn find_without_git_agrees_with_git() {
     sh(&d, &["branch", "more"]);
     assert_ne!(found.refs_stamp(), Some(before), "a branch made in the main tree");
     // No repository: nothing found (unless the temp folder itself is inside one).
-    let plain = std::env::temp_dir().join(format!("brisk-git-none-{}", std::process::id()));
+    let plain = std::env::temp_dir().join(format!("litebrisk-git-none-{}", std::process::id()));
     fs::create_dir_all(&plain).unwrap();
     assert_eq!(Repo::find(&plain).is_some(), Repo::discover(&plain).is_some());
     let _ = fs::remove_dir_all(&plain);
@@ -775,7 +775,7 @@ fn branch_names_are_never_options() {
     let _ = fs::remove_dir_all(&d);
 }
 
-/// `BRISK_LOG_BENCH=<repo>`: time what the Log tab loads (status, refs, git log, graph
+/// `LITEBRISK_IDE_LOG_BENCH=<repo>`: time what the Log tab loads (status, refs, git log, graph
 /// layout); when the repository's commit-graph is missing or stale, write it
 /// (`Repo::write_commit_graph`, as the Log tab does) and time it all again. It changes the
 /// repository's `.git/objects/info`: point it at a copy. `cargo test --release -p git
@@ -783,7 +783,7 @@ fn branch_names_are_never_options() {
 #[test]
 #[ignore]
 fn log_bench() {
-    let Some(p) = std::env::var_os("BRISK_LOG_BENCH") else { return };
+    let Some(p) = std::env::var_os("LITEBRISK_IDE_LOG_BENCH") else { return };
     let repo = Repo::discover(Path::new(&p)).unwrap();
     let round = |label: &str| {
         for _ in 0..3 {
@@ -814,7 +814,7 @@ fn log_bench() {
 /// would connect to the host on any command.
 #[test]
 fn network_git_dirs_are_not_followed() {
-    let d = std::env::temp_dir().join(format!("brisk-git-unc-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("litebrisk-git-unc-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("sub")).unwrap();
     for target in [r"\\attacker\share\repo.git", "//attacker/share/repo.git", r"\??\UNC\attacker\share\repo.git"] {

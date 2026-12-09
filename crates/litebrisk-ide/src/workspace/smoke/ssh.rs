@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_SSH=<host> on an empty folder: the host's first Python becomes the project
+//! LITEBRISK_IDE_SMOKE_SSH=<host> on an empty folder: the host's first Python becomes the project
 //! interpreter (as Add SSH Interpreter does), a script that imports a project module and
 //! fails is run there, its traceback links open the local files, an edit uploads only the
 //! changed file, and the project folder on the host is removed at the end.
@@ -8,7 +8,7 @@ use gpui::{Context, Window};
 
 impl Workspace {
     pub(in crate::workspace) fn ssh_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let host = std::env::var("BRISK_SMOKE_SSH").unwrap_or_default();
+        let host = std::env::var("LITEBRISK_IDE_SMOKE_SSH").unwrap_or_default();
         let root = self.root.clone();
         let _ = std::fs::create_dir_all(root.join("pkg"));
         let _ = std::fs::write(root.join("pkg/__init__.py"), "");
@@ -130,7 +130,7 @@ impl Workspace {
             }
             eprintln!("smoke-ssh: debug ended={ended}");
             let rr = this.update(cx, |t, cx| t.env.read(cx).ssh().map(|s| s.remote_root)).ok().flatten().unwrap_or_default();
-            if rr.contains("brisk-projects/") {
+            if rr.contains("litebrisk-projects/") {
                 let h = host.clone();
                 let script = format!("rm -rf {}", run::ssh::quote(&rr));
                 let res = bg.spawn(async move { run::ssh::run_script(&h, &script, None) }).await;

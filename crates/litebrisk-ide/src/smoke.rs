@@ -2,7 +2,7 @@
 //! `smoke` feature there are none, and every answer here is no. The smokes themselves are in
 //! `workspace::smoke`.
 
-/// Whether the smoke variable `name` (`BRISK_SMOKE_...`) is set.
+/// Whether the smoke variable `name` (`LITEBRISK_IDE_SMOKE_...`) is set.
 #[cfg(feature = "smoke")]
 pub fn on(name: &str) -> bool {
     std::env::var_os(name).is_some()
@@ -17,7 +17,7 @@ pub fn on(_name: &str) -> bool {
 /// Whether a smoke drives this process: pip stays offline and no browser is opened.
 #[cfg(feature = "smoke")]
 pub fn active() -> bool {
-    std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("BRISK_SMOKE_"))
+    std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("LITEBRISK_IDE_SMOKE_"))
 }
 
 #[cfg(not(feature = "smoke"))]
@@ -26,14 +26,14 @@ pub fn active() -> bool {
     false
 }
 
-/// Smokes and the `BRISK_OPEN_*` helpers run in the background: the window is on screen but nearly transparent, behind every
+/// Smokes and the `LITEBRISK_IDE_OPEN_*` helpers run in the background: the window is on screen but nearly transparent, behind every
 /// other window, click-through, without focus or a taskbar button. Windows still composes it,
 /// so it draws real frames and `PrintWindow` captures it; off-screen or hidden it would not.
-/// `BRISK_SMOKE_VISIBLE=1` opens it normally, to watch a smoke or look at a hold.
+/// `LITEBRISK_IDE_SMOKE_VISIBLE=1` opens it normally, to watch a smoke or look at a hold.
 #[cfg(feature = "smoke")]
 fn background() -> bool {
-    let open_helper = std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("BRISK_OPEN_"));
-    (active() || open_helper) && !on("BRISK_SMOKE_VISIBLE")
+    let open_helper = std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("LITEBRISK_IDE_OPEN_"));
+    (active() || open_helper) && !on("LITEBRISK_IDE_SMOKE_VISIBLE")
 }
 
 /// Opens the window hidden in a background smoke; `window_opened` shows it.
@@ -123,7 +123,7 @@ mod background_window {
         let mut hwnd: isize = 0;
         unsafe { EnumThreadWindows(GetCurrentThreadId(), found, &mut hwnd as *mut isize as isize) };
         if hwnd == 0 {
-            eprintln!("smoke: no Brisk window to show in the background; it stays hidden");
+            eprintln!("smoke: no Litebrisk IDE window to show in the background; it stays hidden");
             return;
         }
         HWND.store(hwnd, Ordering::Relaxed);

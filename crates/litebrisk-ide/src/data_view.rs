@@ -43,7 +43,7 @@ pub struct Page {
     pub rows: Vec<Vec<String>>,
 }
 
-/// Parse an `evaluate` result of `_brisk_page`: a repr of a hex string of JSON.
+/// Parse an `evaluate` result of `_litebrisk_page`: a repr of a hex string of JSON.
 pub fn parse_reply(result: &str) -> Result<(Info, usize, Page), String> {
     let hex = result.trim().trim_matches(|c| c == '\'' || c == '"');
     let bytes = decode_hex(hex).ok_or_else(|| short(result))?;
@@ -94,7 +94,7 @@ pub fn page_expression(expr: &str, a: usize, b: usize, sort: Option<(usize, bool
         None => ("None".to_string(), "True"),
     };
     format!(
-        "(lambda _o, _g={{}}: (exec(bytes.fromhex('{}').decode(), _g), _g['_brisk_page'](_o, {a}, {b}, {sort}, {asc}, {}, {}, {gen}))[1])(({expr}))",
+        "(lambda _o, _g={{}}: (exec(bytes.fromhex('{}').decode(), _g), _g['_litebrisk_page'](_o, {a}, {b}, {sort}, {asc}, {}, {}, {gen}))[1])(({expr}))",
         encode_hex(HELPER.as_bytes()),
         lit(filter),
         lit(format),

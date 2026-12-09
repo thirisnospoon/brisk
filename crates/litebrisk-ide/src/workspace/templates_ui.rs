@@ -14,7 +14,7 @@ impl Workspace {
         let title = if action == Action::SurroundWith { "Surround With" } else { "Insert Live Template" };
         let Some(ed) = self.focused_editor(window, cx).or_else(|| self.active_editor().cloned()) else { return };
         if !ed.read(cx).is_python() {
-            self.status = format!("{title}: Brisk has Python templates only");
+            self.status = format!("{title}: Litebrisk IDE has Python templates only");
             cx.notify();
             return;
         }
@@ -57,7 +57,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `BRISK_SMOKE_TEMPLATES=1`: writes `tpl.py`, `tpl.toml`, `tpl.yaml`, `tpl.json` and
+    /// `LITEBRISK_IDE_SMOKE_TEMPLATES=1`: writes `tpl.py`, `tpl.toml`, `tpl.yaml`, `tpl.json` and
     /// `tpl.css` in the project and presses real keys: abbreviations + Tab, Ctrl+J, Ctrl+Alt+T,
     /// Ctrl+/ and Ctrl+Shift+/. Prints each result.
     #[cfg(feature = "smoke")]
@@ -218,7 +218,7 @@ impl Workspace {
                     eprintln!("smoke-tpl: {name} Ctrl+Shift+/ -> {once:?}, again -> {twice:?}");
                 }
                 eprintln!("smoke-tpl: done");
-                if std::env::var_os("BRISK_SMOKE_TEMPLATES_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_TEMPLATES_HOLD").is_none() {
                     cx.quit();
                 }
             });

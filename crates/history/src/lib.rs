@@ -190,7 +190,7 @@ pub fn record_later(file: PathBuf, text: String, label: Label) {
 /// Calls from several threads (the save worker, the UI thread) take turns: each reads the
 /// newest revision and writes the next one as a whole.
 pub fn record(file: &Path, text: &str, label: Label) {
-    if text.len() > MAX_BYTES || std::env::var_os("BRISK_NO_LOCAL_HISTORY").is_some() {
+    if text.len() > MAX_BYTES || std::env::var_os("LITEBRISK_IDE_NO_LOCAL_HISTORY").is_some() {
         return;
     }
     if record_in(&root(), file, text, label, CHECK_EVERY) {
@@ -294,7 +294,7 @@ pub fn record_path(path: &Path, label: Label) {
             let Ok(rd) = std::fs::read_dir(&p) else { continue };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                if !matches!(name.as_str(), ".git" | ".venv" | "venv" | "node_modules" | "__pycache__" | ".idea" | ".brisk") {
+                if !matches!(name.as_str(), ".git" | ".venv" | "venv" | "node_modules" | "__pycache__" | ".idea" | ".litebrisk-ide" | ".brisk") {
                     stack.push(e.path());
                 }
             }
@@ -364,13 +364,13 @@ pub fn put_label(project: &Path, name: &str) -> std::io::Result<()> {
     let name = name.replace(['\t', '\n', '\r'], " ");
     let line = format!("{}\t{}\t{}\n", now_ms(), key(project), name.trim());
     let _turn = labels_turn();
-    // One write of a whole line in append mode: lines from other Brisk windows do not mix.
+    // One write of a whole line in append mode: lines from other Litebrisk IDE windows do not mix.
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(labels_file())?;
     f.write_all(line.as_bytes())
 }
 
 /// Drop the labels older than `cutoff`. The file is replaced whole (a temporary file renamed
-/// over it), and only while it still holds what was read: a label another Brisk window put
+/// over it), and only while it still holds what was read: a label another Litebrisk IDE window put
 /// meanwhile is read again rather than lost.
 fn prune_labels(path: &Path, cutoff: u64) {
     let _turn = labels_turn();
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn cleanup_keeps_newest_and_fits_budget() {
-        let root = std::env::temp_dir().join(format!("brisk-lh-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-lh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let a = root.join("a");
         let b = root.join("b");
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn gzip_round_trip() {
-        let dir = std::env::temp_dir().join(format!("brisk-lh-gz-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-lh-gz-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = "def f():\n    return 'привет'\n".repeat(50);
         std::fs::write(dir.join("7-saved.txt.gz"), gzip(&text).unwrap()).unwrap();
@@ -542,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_damaged_revision_is_an_error_not_an_empty_text() {
-        let dir = std::env::temp_dir().join(format!("brisk-lh-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-lh-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let gz = gzip("some text").unwrap();
@@ -555,7 +555,7 @@ mod tests {
     /// and the size budget holds as revisions are added, not only at startup.
     #[test]
     fn record_from_many_threads_within_budget() {
-        let root = std::env::temp_dir().join(format!("brisk-lh-threads-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("litebrisk-lh-threads-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let file = Path::new("c:/p/a.py");
         let threads: Vec<_> = (0..8)

@@ -66,7 +66,7 @@ pub fn connect(ds: &DataSource, password: &str, root_cert: Option<&Path>) -> Res
     cfg.host(if ds.host.is_empty() { "localhost" } else { &ds.host })
         .port(if ds.port == 0 { 5432 } else { ds.port })
         .user(&ds.user)
-        .application_name("Brisk")
+        .application_name("Litebrisk IDE")
         .connect_timeout(Duration::from_secs(10));
     if !password.is_empty() {
         cfg.password(password);

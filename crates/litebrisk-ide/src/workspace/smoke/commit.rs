@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_COMMIT=1` on an empty scratch folder: makes it a Git repository and checks
+//! `LITEBRISK_IDE_SMOKE_COMMIT=1` on an empty scratch folder: makes it a Git repository and checks
 //! the Commit window's partial commit and Before Commit checks. Never run it on a real
 //! project: it commits there.
 //!
@@ -39,10 +39,10 @@ async fn wait(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext, secs: u
     false
 }
 
-/// `BRISK_SMOKE_COMMIT_HOLD=diff` stops with the partly chosen diff and the commit options
+/// `LITEBRISK_IDE_SMOKE_COMMIT_HOLD=diff` stops with the partly chosen diff and the commit options
 /// shown; `ask` with the analysis' question in the Commit window.
 fn hold(phase: &str) -> bool {
-    std::env::var("BRISK_SMOKE_COMMIT_HOLD").is_ok_and(|v| v == phase)
+    std::env::var("LITEBRISK_IDE_SMOKE_COMMIT_HOLD").is_ok_and(|v| v == phase)
 }
 
 fn check(ok: bool, what: &str) {

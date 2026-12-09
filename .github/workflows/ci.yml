@@ -62,15 +62,15 @@ jobs:
         with:
           python-version: "3.13"
       # Tests that need a tool skip themselves when it is missing (platform::skip_test);
-      # here the tools are installed, and BRISK_REQUIRE_TOOLS turns such a skip into a failure.
+      # here the tools are installed, and LITEBRISK_IDE_REQUIRE_TOOLS turns such a skip into a failure.
       - name: Tools for the tests
         run: |
           python -m pip install debugpy pytest
           powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1
       - run: cargo test --workspace
         env:
-          BRISK_TEST_PYTHON: ${{ steps.py.outputs.python-path }}
-          BRISK_REQUIRE_TOOLS: python,ty,ruff,debugpy,pytest
+          LITEBRISK_IDE_TEST_PYTHON: ${{ steps.py.outputs.python-path }}
+          LITEBRISK_IDE_REQUIRE_TOOLS: python,ty,ruff,debugpy,pytest
 
   # The smokes that check themselves (docs/testing.md): each starts the app on a project, does
   # its steps in a real window and exits non-zero on a failed check. Not blocking until it has
@@ -93,12 +93,12 @@ jobs:
             New-Item -ItemType Directory -Force $proj, "$app\Roaming", "$app\Local" | Out-Null
             if ($n -eq "FIND") { Copy-Item -Recurse examples\demo_project\* $proj }
             $env:APPDATA = "$app\Roaming"; $env:LOCALAPPDATA = "$app\Local"
-            $env:BRISK_SMOKE_VISIBLE = "1"
-            Set-Item "env:BRISK_SMOKE_$n" $(if ($n -eq "FIND") { "def" } else { "1" })
-            $p = Start-Process target\smoke\brisk.exe -ArgumentList "`"$proj`"" -PassThru -NoNewWindow
+            $env:LITEBRISK_IDE_SMOKE_VISIBLE = "1"
+            Set-Item "env:LITEBRISK_IDE_SMOKE_$n" $(if ($n -eq "FIND") { "def" } else { "1" })
+            $p = Start-Process target\smoke\litebrisk-ide.exe -ArgumentList "`"$proj`"" -PassThru -NoNewWindow
             if (-not $p.WaitForExit(240000)) { $p.Kill(); $failed += "$n (timeout)" }
             elseif ($p.ExitCode -ne 0) { $failed += "$n (exit $($p.ExitCode))" }
-            Remove-Item "env:BRISK_SMOKE_$n"
+            Remove-Item "env:LITEBRISK_IDE_SMOKE_$n"
           }
           if ($failed) { throw "failed: $($failed -join ', ')" }
 

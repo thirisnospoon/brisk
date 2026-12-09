@@ -11,7 +11,7 @@
 //!   its own exe.
 //!
 //! Only a portable install (a `portable` file next to the exe, as in the release zip) or the
-//! installed Brisk is updated in place; [`install_dir`] says where that is.
+//! installed Litebrisk IDE is updated in place; [`install_dir`] says where that is.
 //!
 //! HTTP goes through the system's `curl` and unpacking through its `tar` (both ship with
 //! Windows 10 and 11), so the IDE carries no HTTP or TLS code for this. curl may use HTTPS
@@ -35,8 +35,8 @@
 //! [`RELEASES_PAGE`] for a manual download; [`in_place_refusal`] tells beforehand. One
 //! install runs at a time (a lock file), each process in a staging folder of its own.
 //!
-//! `BRISK_UPDATE_FEED` replaces the GitHub URL, for tests and smokes; curl then also reads
-//! `file://` URLs, and `BRISK_UPDATE_TEST_KEY` adds a public key. Release builds ignore
+//! `LITEBRISK_IDE_UPDATE_FEED` replaces the GitHub URL, for tests and smokes; curl then also reads
+//! `file://` URLs, and `LITEBRISK_IDE_UPDATE_TEST_KEY` adds a public key. Release builds ignore
 //! both (the smoke build turns them on with the `test-feed` feature).
 
 pub mod manifest;
@@ -50,9 +50,9 @@ use std::time::{Duration, Instant};
 /// The running version.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// The latest release, as JSON.
-pub const FEED: &str = "https://api.github.com/repos/thirisnospoon/brisk/releases/latest";
+pub const FEED: &str = "https://api.github.com/repos/litebrisk/litebrisk-ide/releases/latest";
 /// All releases, for people who update by hand.
-pub const RELEASES_PAGE: &str = "https://github.com/thirisnospoon/brisk/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/litebrisk/litebrisk-ide/releases";
 /// What replaced files are renamed to until the next start.
 pub const OLD_SUFFIX: &str = ".brisk-old";
 /// How often the automatic check runs.
@@ -60,7 +60,7 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The ed25519 public keys (64 hex digits each) whose signature on a release's manifest lets
 /// [`update`] install it. More than one allows a key rotation: sign with the new key once
-/// every Brisk in use has it here. `cargo run -p update --example update-sign --
+/// every Litebrisk IDE in use has it here. `cargo run -p update --example update-sign --
 /// keygen <key file>` makes a key and prints the line to put here (docs/building.md).
 ///
 /// While this holds only the placeholder, no update is installed in place: the dialog sends
@@ -105,7 +105,7 @@ fn parse_digest(d: &str) -> Option<String> {
 pub struct Release {
     /// `0.5.0`, without the tag's `v`.
     pub version: String,
-    /// The release title, e.g. `Brisk 0.5.0`.
+    /// The release title, e.g. `Litebrisk IDE 0.5.0`.
     pub title: String,
     /// The release notes, Markdown.
     pub notes: String,
@@ -155,7 +155,7 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
         })
     });
     let title = match s("name") {
-        t if t.is_empty() => format!("Brisk {version}"),
+        t if t.is_empty() => format!("Litebrisk IDE {version}"),
         t => t,
     };
     let date = s("published_at").get(..10).unwrap_or("").to_string();
@@ -213,7 +213,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// Whether this build lets `BRISK_UPDATE_FEED` replace GitHub and lets curl read `file://`
+/// Whether this build lets `LITEBRISK_IDE_UPDATE_FEED` replace GitHub and lets curl read `file://`
 /// URLs: debug builds, tests and the smoke build. A release build always asks GitHub over
 /// HTTPS, whatever the environment says.
 const TEST_FEEDS: bool = cfg!(any(debug_assertions, test, feature = "test-feed"));
@@ -222,10 +222,10 @@ fn feed_override() -> Option<String> {
     if !TEST_FEEDS {
         return None;
     }
-    std::env::var("BRISK_UPDATE_FEED").ok().filter(|s| !s.is_empty())
+    std::env::var("LITEBRISK_IDE_UPDATE_FEED").ok().filter(|s| !s.is_empty())
 }
 
-/// The feed to ask: `BRISK_UPDATE_FEED` if set and this build honours it, else GitHub.
+/// The feed to ask: `LITEBRISK_IDE_UPDATE_FEED` if set and this build honours it, else GitHub.
 pub fn feed_url() -> String {
     feed_override().unwrap_or_else(|| FEED.to_string())
 }
@@ -241,19 +241,19 @@ fn embedded_keys(list: &[&str]) -> Vec<[u8; 32]> {
 }
 
 /// The keys a manifest may be signed with: [`UPDATE_PUBLIC_KEYS`], and in the builds that
-/// read `BRISK_UPDATE_FEED` also `BRISK_UPDATE_TEST_KEY` (hex), for smokes with a feed of
+/// read `LITEBRISK_IDE_UPDATE_FEED` also `LITEBRISK_IDE_UPDATE_TEST_KEY` (hex), for smokes with a feed of
 /// their own. Empty while the embedded key is the placeholder: then nothing is installed.
 pub fn trusted_keys() -> Vec<[u8; 32]> {
     let mut keys = embedded_keys(UPDATE_PUBLIC_KEYS);
     if TEST_FEEDS {
-        keys.extend(std::env::var("BRISK_UPDATE_TEST_KEY").ok().and_then(|k| manifest::public_key(&k)));
+        keys.extend(std::env::var("LITEBRISK_IDE_UPDATE_TEST_KEY").ok().and_then(|k| manifest::public_key(&k)));
     }
     keys
 }
 
 /// `reason`, and what the user can do instead: the message of every refused update.
 fn refused(reason: impl std::fmt::Display) -> String {
-    format!("{reason}. Brisk installs only updates it can verify; download this one from {RELEASES_PAGE}")
+    format!("{reason}. Litebrisk IDE installs only updates it can verify; download this one from {RELEASES_PAGE}")
 }
 
 /// Why [`update`] would refuse `release` before it downloads anything, as the user reads it
@@ -264,7 +264,7 @@ pub fn in_place_refusal(release: &Release) -> Option<String> {
 
 fn refusal_with(release: &Release, keys: &[[u8; 32]]) -> Option<String> {
     if keys.is_empty() {
-        return Some(refused("This build of Brisk has no key to verify updates with"));
+        return Some(refused("This build of Litebrisk IDE has no key to verify updates with"));
     }
     let Some(a) = &release.asset else {
         return Some(refused("The release has no package for this system"));
@@ -296,7 +296,7 @@ fn check_manifest(m: &Manifest, release: &Release, asset: &Asset, current: &str,
         return Err(format!("the signed manifest is for version {}, but the release is {}", m.version, release.version));
     }
     if !is_newer(&m.version, current) {
-        return Err(format!("the signed manifest is for version {}, which is not newer than this Brisk ({current})", m.version));
+        return Err(format!("the signed manifest is for version {}, which is not newer than this Litebrisk IDE ({current})", m.version));
     }
     if (asset.size > 0 && asset.size != m.zip_size) || asset.sha256 != m.zip_sha256 {
         return Err(format!("GitHub's size or checksum of {} does not match the signed manifest", asset.name));
@@ -331,7 +331,7 @@ fn curl(url: &str) -> std::process::Command {
     let mut c = platform::process::command(system_tool("curl"));
     c.args(["--silent", "--show-error", "--fail", "--location", "--connect-timeout", "10"])
         .args(["--proto", protocols(), "--proto-redir", protocols()])
-        .args(["-H", &format!("User-Agent: Brisk/{CURRENT}")])
+        .args(["-H", &format!("User-Agent: Litebrisk-IDE/{CURRENT}")])
         .args(["-H", "Accept: application/vnd.github+json"])
         .arg(url)
         .stdin(Stdio::null());
@@ -439,7 +439,7 @@ fn check_sha256(asset: &Asset, file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The text files the package puts next to brisk.exe that a user might also keep in a
+/// The text files the package puts next to litebrisk-ide.exe that a user might also keep in a
 /// folder of their own.
 pub const DOCS: &[&str] = &["README.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES.txt"];
 
@@ -470,7 +470,7 @@ pub fn doc_is_ours(dir: &Path, name: &str) -> Option<bool> {
 }
 
 /// The folder that can be updated in place: the running exe's folder when it has the
-/// `portable` marker of the release zip, or when it is the installed Brisk (per user, so
+/// `portable` marker of the release zip, or when it is the installed Litebrisk IDE (per user, so
 /// writable without administrator rights).
 pub fn install_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -541,7 +541,7 @@ fn fetch_file(url: &str, dest: &Path, max: u64) -> Result<(), String> {
 }
 
 /// What [`InstallLock::take`] says when another window holds the lock.
-pub const BUSY: &str = "another Brisk window is installing the update";
+pub const BUSY: &str = "another Litebrisk IDE window is installing the update";
 /// The lock file in the install folder.
 const LOCK_FILE: &str = ".brisk-update.lock";
 /// The name start of the per-process folders an update unpacks and downloads into.
@@ -594,7 +594,7 @@ fn install_locked(zip: &Path, dir: &Path, manifest: Option<&Manifest>) -> Result
     if let Some(m) = manifest {
         manifest::check_tree(&staging.0, &m.files).map_err(|e| refused(format!("The update is not what was signed: {e}")))?;
     }
-    // An installed Brisk stays installed: the zip's `portable` marker is not copied in.
+    // An installed Litebrisk IDE stays installed: the zip's `portable` marker is not copied in.
     let installed = !dir.join("portable").exists();
     let root = package_root(&staging.0)?;
     if installed {
@@ -602,7 +602,7 @@ fn install_locked(zip: &Path, dir: &Path, manifest: Option<&Manifest>) -> Result
     }
     let version = match manifest {
         Some(m) => Some(m.version.clone()),
-        None => root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Brisk-")).and_then(|n| n.split('-').next()).map(str::to_string),
+        None => root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("litebrisk-ide-")).and_then(|n| n.split('-').next()).map(str::to_string),
     };
     let n = swap(&root, dir)?;
     // The uninstaller deletes only these texts as written, not a user's own.
@@ -631,10 +631,10 @@ pub(crate) fn unpack(zip: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The folder inside the unpacked zip that holds `brisk.exe` (the zip has one top folder,
-/// `Brisk-<version>-windows-x64`).
+/// The folder inside the unpacked zip that holds `litebrisk-ide.exe` (the zip has one top folder,
+/// `litebrisk-ide-<version>-windows-x64`).
 fn package_root(staging: &Path) -> Result<PathBuf, String> {
-    let exe = if cfg!(windows) { "brisk.exe" } else { "brisk" };
+    let exe = if cfg!(windows) { "litebrisk-ide.exe" } else { "litebrisk-ide" };
     if staging.join(exe).is_file() {
         return Ok(staging.to_path_buf());
     }
@@ -894,7 +894,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-update-test-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-update-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -930,12 +930,12 @@ mod tests {
     #[test]
     fn parses_github_release() {
         let json = r###"{
-            "tag_name": "v0.5.0", "name": "Brisk 0.5.0", "html_url": "https://github.com/x/brisk/releases/tag/v0.5.0",
+            "tag_name": "v0.5.0", "name": "Brisk 0.5.0", "html_url": "https://github.com/x/litebrisk/releases/tag/v0.5.0",
             "published_at": "2026-12-01T10:00:00Z", "body": "## Highlights\r\n\r\n- One",
             "assets": [
-                {"name": "Brisk-0.5.0-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 1},
-                {"name": "Brisk-0.5.0-windows-x64.zip.sig.json", "browser_download_url": "https://x/s", "size": 900},
-                {"name": "Brisk-0.5.0-windows-x64.zip", "browser_download_url": "https://x/w", "size": 39224176,
+                {"name": "litebrisk-ide-0.5.0-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 1},
+                {"name": "litebrisk-ide-0.5.0-windows-x64.zip.sig.json", "browser_download_url": "https://x/s", "size": 900},
+                {"name": "litebrisk-ide-0.5.0-windows-x64.zip", "browser_download_url": "https://x/w", "size": 39224176,
                  "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"}
             ]
         }"###;
@@ -946,7 +946,13 @@ mod tests {
         assert_eq!(r.notes, "## Highlights\n\n- One");
         if cfg!(all(windows, target_arch = "x86_64")) {
             let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_string();
-            let a = Asset { name: "Brisk-0.5.0-windows-x64.zip".into(), url: "https://x/w".into(), size: 39224176, sha256, manifest_url: "https://x/s".into() };
+            let a = Asset {
+                name: "litebrisk-ide-0.5.0-windows-x64.zip".into(),
+                url: "https://x/w".into(),
+                size: 39224176,
+                sha256,
+                manifest_url: "https://x/s".into(),
+            };
             assert_eq!(r.asset, Some(a));
             // Without its manifest the zip is still found, for the manual download.
             let r = parse_release(&json.replace(".zip.sig.json", ".zip.sig.old")).unwrap();
@@ -962,8 +968,9 @@ mod tests {
         for bad in ["../../x-windows-x64.zip", "..\\x-windows-x64.zip", "C:x-windows-x64.zip", "a/b-windows-x64.zip", "..", "", "x-windows-x64.zip."] {
             assert!(!safe_name(bad), "{bad}");
         }
-        assert!(safe_name("Brisk-0.7.2-windows-x64.zip"));
-        let json = r#"{"tag_name": "v1.0.0", "assets": [{"name": "../../../Brisk-windows-x64.zip", "browser_download_url": "https://x/w", "size": 1}]}"#;
+        assert!(safe_name("litebrisk-ide-0.7.2-windows-x64.zip"));
+        let json =
+            r#"{"tag_name": "v1.0.0", "assets": [{"name": "../../../litebrisk-ide-windows-x64.zip", "browser_download_url": "https://x/w", "size": 1}]}"#;
         assert_eq!(parse_release(json).unwrap().asset, None);
         // A digest that is not SHA-256 hex is no digest.
         assert_eq!(parse_digest("sha256:abc"), None);
@@ -975,7 +982,7 @@ mod tests {
         assert_eq!(parse_release(r#"{"message": "Not Found"}"#).unwrap_err(), "GitHub: Not Found");
         assert!(parse_release("<html>").unwrap_err().starts_with("unexpected answer"));
         let r = parse_release(r#"{"tag_name": "0.6.0"}"#).unwrap();
-        assert_eq!((r.title.as_str(), r.date.as_str(), r.asset), ("Brisk 0.6.0", "", None));
+        assert_eq!((r.title.as_str(), r.date.as_str(), r.asset), ("Litebrisk IDE 0.6.0", "", None));
     }
 
     /// Asks the real GitHub: `cargo test -p update -- --ignored`.
@@ -999,7 +1006,7 @@ mod tests {
         let p = d.join("update.json");
         assert_eq!(State::load(&p), State::default());
         let asset = Some(Asset {
-            name: "brisk-0.5.0-windows-x64.zip".into(),
+            name: "litebrisk-0.5.0-windows-x64.zip".into(),
             url: "https://x/y.zip".into(),
             size: 42,
             sha256: "ab".repeat(32),
@@ -1028,14 +1035,14 @@ mod tests {
     fn swap_replaces_adds_and_retires() {
         let d = temp("swap");
         let (new, dir) = (d.join("new"), d.join("install"));
-        write(&dir.join("brisk.exe"), "old exe");
+        write(&dir.join("litebrisk-ide.exe"), "old exe");
         write(&dir.join("README.md"), "old readme");
         write(&dir.join("notes.txt"), "the user's");
         write(&dir.join("data/settings.json"), "{}");
         write(&dir.join("lib/ty.exe"), "old ty");
         write(&dir.join("lib/debugpy-1.0.dist-info/METADATA"), "old meta");
         write(&dir.join("lib/debugpy/gone.py"), "old module");
-        write(&new.join("brisk.exe"), "new exe");
+        write(&new.join("litebrisk-ide.exe"), "new exe");
         write(&new.join("README.md"), "new readme");
         write(&new.join("lib/ty.exe"), "new ty");
         write(&new.join("lib/debugpy-2.0.dist-info/METADATA"), "new meta");
@@ -1043,8 +1050,8 @@ mod tests {
 
         assert_eq!(swap(&new, &dir).unwrap(), 5);
         let read = |p: &str| std::fs::read_to_string(dir.join(p)).ok();
-        assert_eq!(read("brisk.exe").as_deref(), Some("new exe"));
-        assert_eq!(read("brisk.exe.brisk-old").as_deref(), Some("old exe"));
+        assert_eq!(read("litebrisk-ide.exe").as_deref(), Some("new exe"));
+        assert_eq!(read("litebrisk-ide.exe.brisk-old").as_deref(), Some("old exe"));
         assert_eq!(read("lib/ty.exe").as_deref(), Some("new ty"));
         assert_eq!(read("lib/debugpy/__init__.py").as_deref(), Some("new module"));
         assert_eq!(read("lib/debugpy/gone.py"), None);
@@ -1056,7 +1063,15 @@ mod tests {
         let left: Vec<String> = files(&dir).iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(
             left,
-            ["README.md", "brisk.exe", "data/settings.json", "lib/debugpy/__init__.py", "lib/debugpy-2.0.dist-info/METADATA", "lib/ty.exe", "notes.txt"]
+            [
+                "README.md",
+                "data/settings.json",
+                "lib/debugpy/__init__.py",
+                "lib/debugpy-2.0.dist-info/METADATA",
+                "lib/ty.exe",
+                "litebrisk-ide.exe",
+                "notes.txt"
+            ]
         );
         assert!(!dir.join("lib/debugpy-1.0.dist-info").exists(), "an emptied folder goes too");
         let _ = std::fs::remove_dir_all(&d);
@@ -1066,9 +1081,9 @@ mod tests {
     #[test]
     fn clean_old_leaves_a_fresh_staging_folder() {
         let dir = temp("staging");
-        write(&dir.join(".brisk-update/Brisk-0.9.0-windows-x64/brisk.exe"), "unpacking");
+        write(&dir.join(".brisk-update/litebrisk-ide-0.9.0-windows-x64/litebrisk-ide.exe"), "unpacking");
         clean_old(&dir);
-        assert!(dir.join(".brisk-update/Brisk-0.9.0-windows-x64/brisk.exe").is_file());
+        assert!(dir.join(".brisk-update/litebrisk-ide-0.9.0-windows-x64/litebrisk-ide.exe").is_file());
         std::thread::sleep(std::time::Duration::from_millis(50));
         clean_old_with(&dir, std::time::Duration::from_millis(10));
         assert!(!dir.join(".brisk-update").exists());
@@ -1101,7 +1116,7 @@ mod tests {
     #[test]
     fn retire_steps_aside_when_an_old_copy_is_kept() {
         let d = temp("retire");
-        let p = d.join("brisk.exe");
+        let p = d.join("litebrisk-ide.exe");
         write(&p, "v2");
         write(&old_name(&p), "v1");
         let old = retire(&p).unwrap();
@@ -1111,10 +1126,10 @@ mod tests {
     }
 
     fn sample_release(version: &str) -> Release {
-        let name = format!("Brisk-{version}-windows-x64.zip");
+        let name = format!("litebrisk-ide-{version}-windows-x64.zip");
         Release {
             version: version.into(),
-            title: format!("Brisk {version}"),
+            title: format!("Litebrisk IDE {version}"),
             notes: String::new(),
             date: String::new(),
             page: String::new(),
@@ -1137,7 +1152,7 @@ mod tests {
         let why = refusal_with(&r, &embedded_keys(&[KEY_PLACEHOLDER])).unwrap();
         assert!(why.contains("no key") && why.contains(RELEASES_PAGE), "{why}");
         // update() itself refuses before it touches the network or the folder.
-        let dir = std::env::temp_dir().join("brisk-update-test-never-created");
+        let dir = std::env::temp_dir().join("litebrisk-update-test-never-created");
         let err = update_with(&r, &dir, &AtomicU64::new(0), &AtomicBool::new(false), &[], "0.1.0", Some("windows-x64")).unwrap_err();
         assert_eq!(err, why);
         assert!(!dir.exists());
@@ -1199,12 +1214,12 @@ mod tests {
     fn update_installs_only_what_was_signed() {
         use manifest::tests::{key, make_zip, SEED};
         let d = temp("update");
-        let good = [("brisk.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", "")];
+        let good = [("litebrisk-ide.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", "")];
         let zip = make_zip(&d, "9.9.9", &good);
         let sig = manifest::sign_zip(&SEED, &zip, "9.9.9").unwrap();
         let release_of = |zip: &Path, sig: &Path| Release {
             asset: Some(Asset {
-                name: "Brisk-9.9.9-windows-x64.zip".into(),
+                name: "litebrisk-ide-9.9.9-windows-x64.zip".into(),
                 url: file_url(zip),
                 size: std::fs::metadata(zip).unwrap().len(),
                 sha256: manifest::sha256_file(zip).unwrap(),
@@ -1218,7 +1233,7 @@ mod tests {
         let fresh = || {
             n.set(n.get() + 1);
             let dir = d.join(format!("install{}", n.get()));
-            write(&dir.join("brisk.exe"), "old exe");
+            write(&dir.join("litebrisk-ide.exe"), "old exe");
             write(&dir.join("portable"), "");
             // The uninstaller's record of an earlier install: not part of the package, not a problem.
             write(&dir.join(MANIFEST), "");
@@ -1230,8 +1245,8 @@ mod tests {
         // Nothing changed and nothing left behind but the lock file.
         let untouched = |dir: &Path| {
             let left: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-            assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "old exe");
-            assert!(left.iter().all(|n| ["brisk.exe", "portable", MANIFEST, LOCK_FILE].contains(&n.as_str())), "{left:?}");
+            assert_eq!(std::fs::read_to_string(dir.join("litebrisk-ide.exe")).unwrap(), "old exe");
+            assert!(left.iter().all(|n| ["litebrisk-ide.exe", "portable", MANIFEST, LOCK_FILE].contains(&n.as_str())), "{left:?}");
         };
 
         let dir = fresh();
@@ -1253,7 +1268,7 @@ mod tests {
         // the signed manifest does not.
         let evil_dir = d.join("evil");
         std::fs::create_dir_all(&evil_dir).unwrap();
-        let evil = make_zip(&evil_dir, "9.9.9", &[("brisk.exe", "evil exe"), ("lib/ty.exe", "new ty"), ("portable", "")]);
+        let evil = make_zip(&evil_dir, "9.9.9", &[("litebrisk-ide.exe", "evil exe"), ("lib/ty.exe", "new ty"), ("portable", "")]);
         let err = run(&release_of(&evil, &sig), &dir, &k, "0.7.2").unwrap_err();
         assert!(err.contains("does not match the signed manifest") && err.contains(RELEASES_PAGE), "{err}");
         // The same, with GitHub's digest left as the real one: the download fails it.
@@ -1265,8 +1280,8 @@ mod tests {
         // An inner file changed, or one added (a DLL next to the exe), after unpacking.
         let m = manifest::verify_zip(&zip, &k).unwrap();
         let _lock = InstallLock::take(&dir).unwrap();
-        assert!(install_locked(&evil, &dir, Some(&m)).unwrap_err().contains("brisk.exe does not match"));
-        let extra = make_zip(&evil_dir, "9.9.9", &[("brisk.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", ""), ("lib/evil.dll", "x")]);
+        assert!(install_locked(&evil, &dir, Some(&m)).unwrap_err().contains("litebrisk-ide.exe does not match"));
+        let extra = make_zip(&evil_dir, "9.9.9", &[("litebrisk-ide.exe", "new exe"), ("lib/ty.exe", "new ty"), ("portable", ""), ("lib/evil.dll", "x")]);
         assert!(install_locked(&extra, &dir, Some(&m)).unwrap_err().contains("evil.dll is not in the signed manifest"));
         // Another window installing.
         assert_eq!(run(&r, &dir, &k, "0.7.2").unwrap_err(), BUSY);
@@ -1275,10 +1290,10 @@ mod tests {
 
         // The real thing.
         assert_eq!(run(&r, &dir, &k, "0.7.2").unwrap(), 3);
-        assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
+        assert_eq!(std::fs::read_to_string(dir.join("litebrisk-ide.exe")).unwrap(), "new exe");
         assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
         let left: Vec<String> = files(&dir).iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(left, [MANIFEST, LOCK_FILE, "brisk.exe", "brisk.exe.brisk-old", "lib/ty.exe", "portable", "portable.brisk-old"]);
+        assert_eq!(left, [MANIFEST, LOCK_FILE, "lib/ty.exe", "litebrisk-ide.exe", "litebrisk-ide.exe.brisk-old", "portable", "portable.brisk-old"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1286,11 +1301,11 @@ mod tests {
     #[test]
     fn download_from_a_file_url() {
         let d = temp("download");
-        let zip = manifest::tests::make_zip(&d, "9.9.9", &[("brisk.exe", "new exe")]);
+        let zip = manifest::tests::make_zip(&d, "9.9.9", &[("litebrisk-ide.exe", "new exe")]);
         // file:// through curl, as the smoke feed does.
         let size = std::fs::metadata(&zip).unwrap().len();
         let sha256 = manifest::sha256_file(&zip).unwrap();
-        let asset = Asset { name: "Brisk-9.9.9-windows-x64.zip".into(), url: file_url(&zip), size, sha256, manifest_url: String::new() };
+        let asset = Asset { name: "litebrisk-ide-9.9.9-windows-x64.zip".into(), url: file_url(&zip), size, sha256, manifest_url: String::new() };
         let got = AtomicU64::new(0);
         let dl = d.join("dl/update.zip");
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
@@ -1307,9 +1322,9 @@ mod tests {
         download(&asset, &dl, &got, &AtomicBool::new(false)).unwrap();
         // The setup's install takes the zip as it is.
         let dir = d.join("install");
-        write(&dir.join("brisk.exe"), "old exe");
+        write(&dir.join("litebrisk-ide.exe"), "old exe");
         assert_eq!(install(&dl, &dir).unwrap(), 1);
-        assert_eq!(std::fs::read_to_string(dir.join("brisk.exe")).unwrap(), "new exe");
+        assert_eq!(std::fs::read_to_string(dir.join("litebrisk-ide.exe")).unwrap(), "new exe");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

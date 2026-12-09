@@ -5,7 +5,7 @@
 //! checkout, `diff.<x>.textconv`/`command` on diff and blame, `merge.<x>.driver` on merges,
 //! `gpg.program` on signed commits. Git has no switch for all of them, so the repository's
 //! configuration (and its submodules') is read, which runs nothing, and while it names one
-//! of them Brisk runs no git command that could start it. Fetch, pull and push talk to
+//! of them Litebrisk IDE runs no git command that could start it. Fetch, pull and push talk to
 //! servers through programs the configuration names (`core.sshCommand`, `uploadpack`,
 //! credential helpers) and are refused too.
 

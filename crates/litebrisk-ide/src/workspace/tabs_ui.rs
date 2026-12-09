@@ -497,7 +497,7 @@ impl Workspace {
         let mut v: Vec<(bool, String, PathBuf)> = rd
             .flatten()
             .map(|e| (e.file_type().is_ok_and(|t| t.is_dir()), e.file_name().to_string_lossy().into_owned(), e.path()))
-            .filter(|(dir, n, _)| !(*dir && matches!(n.as_str(), ".git" | "__pycache__" | ".idea" | ".brisk" | "node_modules")))
+            .filter(|(dir, n, _)| !(*dir && matches!(n.as_str(), ".git" | "__pycache__" | ".idea" | ".litebrisk-ide" | ".brisk" | "node_modules")))
             .filter(|(_, n, _)| n.to_lowercase().contains(&ql))
             .collect();
         v.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));

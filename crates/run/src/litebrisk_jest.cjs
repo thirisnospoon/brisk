@@ -1,4 +1,4 @@
-// Brisk test runner reporter for Jest: reports progress as JSON lines to $BRISK_TEST_EVENTS,
+// Litebrisk IDE test runner reporter for Jest: reports progress as JSON lines to $LITEBRISK_IDE_TEST_EVENTS,
 // in the same events as the pytest plugin (session, collected, start, finish, done).
 // Jest 29 and later report each test as it starts and ends; older ones only per file, which
 // onTestResult covers.
@@ -6,7 +6,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const OUT = process.env.BRISK_TEST_EVENTS
+const OUT = process.env.LITEBRISK_IDE_TEST_EVENTS
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g
 
 function emit(ev) {
@@ -23,7 +23,7 @@ function outcomeOf(status) {
   return 'skipped'
 }
 
-class BriskJestReporter {
+class LitebriskJestReporter {
   constructor(globalConfig) {
     this.root = (globalConfig && globalConfig.rootDir) || process.cwd()
     const p = globalConfig && globalConfig.testNamePattern
@@ -92,4 +92,4 @@ class BriskJestReporter {
   getLastError() {}
 }
 
-module.exports = BriskJestReporter
+module.exports = LitebriskJestReporter

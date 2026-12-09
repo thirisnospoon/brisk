@@ -9,17 +9,30 @@ use windows_sys::Win32::System::Registry::{
     REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };
 
-const APP_KEY: &str = r"Software\Brisk";
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisk";
-const APP_PATH_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\brisk.exe";
-const PROG_ID: &str = "Brisk.File";
+const APP_KEY: &str = r"Software\Litebrisk IDE";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Litebrisk IDE";
+const APP_PATH_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\litebrisk-ide.exe";
+const PROG_ID: &str = "LitebriskIDE.File";
+const EXE: &str = "litebrisk-ide.exe";
 const CLASSES: &str = r"Software\Classes";
+const REPO: &str = "https://github.com/litebrisk/litebrisk-ide";
 /// The shell verbs: on files, on folders and on a folder's empty background.
 const VERBS: &[(&str, &str, &str)] = &[
-    (r"*\shell\Brisk", "Edit with Brisk", "%1"),
-    (r"Directory\shell\Brisk", "Open Folder in Brisk", "%V"),
-    (r"Directory\Background\shell\Brisk", "Open Folder in Brisk", "%V"),
+    (r"*\shell\LitebriskIDE", "Edit with Litebrisk IDE", "%1"),
+    (r"Directory\shell\LitebriskIDE", "Open Folder in Litebrisk IDE", "%V"),
+    (r"Directory\Background\shell\LitebriskIDE", "Open Folder in Litebrisk IDE", "%V"),
 ];
+
+/// What Brisk, the old name, registered. [`register`] and [`unregister`] remove it, so an
+/// install updated from Brisk ends up with one set of entries.
+mod old {
+    pub const APP_KEY: &str = r"Software\Brisk";
+    pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisk";
+    pub const APP_PATH_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\brisk.exe";
+    pub const PROG_ID: &str = "Brisk.File";
+    pub const EXE: &str = "brisk.exe";
+    pub const VERBS: &[&str] = &[r"*\shell\Brisk", r"Directory\shell\Brisk", r"Directory\Background\shell\Brisk"];
+}
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -136,18 +149,28 @@ fn delete_value(sub: &str, name: &str) {
 }
 
 pub fn default_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Brisk"))
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Litebrisk IDE"))
 }
 
 pub fn installed() -> Option<Installed> {
-    let (dir, _) = get_string(APP_KEY, Some("InstallDir"))?;
+    installed_at(APP_KEY).or_else(|| installed_at(old::APP_KEY))
+}
+
+pub fn installed_under_old_name() -> bool {
+    installed_at(APP_KEY).is_none() && installed_at(old::APP_KEY).is_some()
+}
+
+/// The install described by the key `app` (the current one or Litebrisk IDE's): its folder must
+/// still hold the program, under either name.
+fn installed_at(app: &str) -> Option<Installed> {
+    let (dir, _) = get_string(app, Some("InstallDir"))?;
     let dir = PathBuf::from(dir);
-    if !dir.join("brisk.exe").is_file() {
+    if !dir.join(EXE).is_file() && !dir.join(old::EXE).is_file() {
         return None;
     }
-    let version = get_string(APP_KEY, Some("Version")).map(|v| v.0).unwrap_or_default();
-    let flag = |n: &str, d: bool| get_dword(APP_KEY, n).map_or(d, |v| v != 0);
-    let types = get_string(APP_KEY, Some("FileTypes")).map(|v| v.0);
+    let version = get_string(app, Some("Version")).map(|v| v.0).unwrap_or_default();
+    let flag = |n: &str, d: bool| get_dword(app, n).map_or(d, |v| v != 0);
+    let types = get_string(app, Some("FileTypes")).map(|v| v.0);
     let def = Options::default();
     let options = Options {
         start_menu: flag("StartMenu", def.start_menu),
@@ -167,11 +190,12 @@ fn today() -> String {
 }
 
 pub fn register(dir: &Path, version: &str, o: &Options, size_kb: u64) -> Result<(), String> {
-    let exe = dir.join("brisk.exe");
+    let exe = dir.join(EXE);
     let exe_s = exe.display().to_string();
     let dir_s = dir.display().to_string();
     let uninstaller = dir.join("uninstall.exe").display().to_string();
 
+    remove_old_entries();
     let app = create(APP_KEY)?;
     app.set(Some("InstallDir"), &dir_s)?;
     app.set(Some("Version"), version)?;
@@ -183,21 +207,21 @@ pub fn register(dir: &Path, version: &str, o: &Options, size_kb: u64) -> Result<
 
     // Apps & features.
     let u = create(UNINSTALL_KEY)?;
-    u.set(Some("DisplayName"), "Brisk")?;
+    u.set(Some("DisplayName"), "Litebrisk IDE")?;
     u.set(Some("DisplayVersion"), version)?;
-    u.set(Some("Publisher"), "Brisk")?;
+    u.set(Some("Publisher"), "Litebrisk")?;
     u.set(Some("DisplayIcon"), &format!("{exe_s},0"))?;
     u.set(Some("InstallLocation"), &dir_s)?;
     u.set(Some("UninstallString"), &format!("\"{uninstaller}\""))?;
     u.set(Some("QuietUninstallString"), &format!("\"{uninstaller}\" --silent"))?;
     u.set(Some("ModifyPath"), &format!("\"{uninstaller}\" --modify"))?;
-    u.set(Some("URLInfoAbout"), "https://github.com/thirisnospoon/brisk")?;
-    u.set(Some("HelpLink"), "https://github.com/thirisnospoon/brisk/issues")?;
+    u.set(Some("URLInfoAbout"), REPO)?;
+    u.set(Some("HelpLink"), &format!("{REPO}/issues"))?;
     u.set(Some("InstallDate"), &today())?;
     u.set_dword("EstimatedSize", size_kb.min(u32::MAX as u64) as u32)?;
     u.set_dword("NoRepair", 1)?;
 
-    // `brisk` in Win+R and Start's search.
+    // `litebrisk-ide` in Win+R and Start's search.
     let ap = create(APP_PATH_KEY)?;
     ap.set(None, &exe_s)?;
     ap.set(Some("Path"), &dir_s)?;
@@ -206,11 +230,11 @@ pub fn register(dir: &Path, version: &str, o: &Options, size_kb: u64) -> Result<
     let open = format!("\"{exe_s}\" \"%1\"");
     let icon = format!("{exe_s},0");
     let pid = create(&format!(r"{CLASSES}\{PROG_ID}"))?;
-    pid.set(None, "Brisk file")?;
+    pid.set(None, "Litebrisk IDE file")?;
     create(&format!(r"{CLASSES}\{PROG_ID}\DefaultIcon"))?.set(None, &icon)?;
     create(&format!(r"{CLASSES}\{PROG_ID}\shell\open\command"))?.set(None, &open)?;
-    let apps = format!(r"{CLASSES}\Applications\brisk.exe");
-    create(&apps)?.set(Some("FriendlyAppName"), "Brisk")?;
+    let apps = format!(r"{CLASSES}\Applications\{EXE}");
+    create(&apps)?.set(Some("FriendlyAppName"), "Litebrisk IDE")?;
     create(&format!(r"{apps}\shell\open\command"))?.set(None, &open)?;
     delete_tree(&format!(r"{apps}\SupportedTypes"));
     let supported = create(&format!(r"{apps}\SupportedTypes"))?;
@@ -243,13 +267,34 @@ pub fn register(dir: &Path, version: &str, o: &Options, size_kb: u64) -> Result<
     Ok(())
 }
 
+/// Removes the entries of Brisk, the old name: its keys, menu entries, file-type entries and
+/// shortcuts. Each step is best effort; the new entries are what counts.
+fn remove_old_entries() {
+    for (ext, _) in FILE_TYPES {
+        delete_value(&format!(r"{CLASSES}\.{ext}\OpenWithProgids"), old::PROG_ID);
+    }
+    for key in old::VERBS {
+        delete_tree(&format!(r"{CLASSES}\{key}"));
+    }
+    for key in [
+        format!(r"{CLASSES}\{}", old::PROG_ID),
+        format!(r"{CLASSES}\Applications\{}", old::EXE),
+        old::APP_PATH_KEY.into(),
+        old::UNINSTALL_KEY.into(),
+        old::APP_KEY.into(),
+    ] {
+        delete_tree(&key);
+    }
+    let _ = shortcuts_named(Path::new(""), Path::new(""), false, false, "Brisk.lnk");
+}
+
 pub fn set_version(version: &str) -> Result<(), String> {
     create(APP_KEY)?.set(Some("Version"), version)?;
     create(UNINSTALL_KEY)?.set(Some("DisplayVersion"), version)
 }
 
 /// Every step runs even when one fails, and the Apps & features entry (with the key that
-/// says where Brisk is) goes last: an uninstall that stops halfway can be run again from
+/// says where Litebrisk IDE is) goes last: an uninstall that stops halfway can be run again from
 /// there instead of leaving an install nothing knows about.
 pub fn unregister() -> Result<(), String> {
     let dir = installed().map(|i| i.dir);
@@ -268,7 +313,8 @@ pub fn unregister() -> Result<(), String> {
     for (key, _, _) in VERBS {
         delete_tree(&format!(r"{CLASSES}\{key}"));
     }
-    for key in [format!(r"{CLASSES}\{PROG_ID}"), format!(r"{CLASSES}\Applications\brisk.exe"), APP_PATH_KEY.into(), UNINSTALL_KEY.into(), APP_KEY.into()] {
+    remove_old_entries();
+    for key in [format!(r"{CLASSES}\{PROG_ID}"), format!(r"{CLASSES}\Applications\{EXE}"), APP_PATH_KEY.into(), UNINSTALL_KEY.into(), APP_KEY.into()] {
         delete_tree(&key);
     }
     notify_shell();
@@ -306,17 +352,21 @@ fn set_path(dir: &Path, on: bool) -> Result<(), String> {
 
 /// Creates or removes the Start menu and Desktop shortcuts.
 fn shortcuts(exe: &Path, dir: &Path, start_menu: bool, desktop: bool) -> Result<(), String> {
+    shortcuts_named(exe, dir, start_menu, desktop, "Litebrisk IDE.lnk")
+}
+
+fn shortcuts_named(exe: &Path, dir: &Path, start_menu: bool, desktop: bool, name: &str) -> Result<(), String> {
     // Paths go through the environment, never into the script text.
     let script = r#"
 $sh = New-Object -ComObject WScript.Shell
-foreach ($p in @(@('Programs', $env:BRISK_START), @('Desktop', $env:BRISK_DESKTOP))) {
-  $lnk = Join-Path ([Environment]::GetFolderPath($p[0])) 'Brisk.lnk'
+foreach ($p in @(@('Programs', $env:LITEBRISK_IDE_START), @('Desktop', $env:LITEBRISK_IDE_DESKTOP))) {
+  $lnk = Join-Path ([Environment]::GetFolderPath($p[0])) $env:LITEBRISK_IDE_LNK
   if ($p[1] -eq '1') {
     $s = $sh.CreateShortcut($lnk)
-    $s.TargetPath = $env:BRISK_EXE
-    $s.WorkingDirectory = $env:BRISK_DIR
-    $s.IconLocation = "$($env:BRISK_EXE),0"
-    $s.Description = 'Brisk IDE'
+    $s.TargetPath = $env:LITEBRISK_IDE_EXE
+    $s.WorkingDirectory = $env:LITEBRISK_IDE_DIR
+    $s.IconLocation = "$($env:LITEBRISK_IDE_EXE),0"
+    $s.Description = 'Litebrisk IDE'
     $s.Save()
   } elseif (Test-Path -LiteralPath $lnk) {
     Remove-Item -LiteralPath $lnk -Force
@@ -327,10 +377,11 @@ foreach ($p in @(@('Programs', $env:BRISK_START), @('Desktop', $env:BRISK_DESKTO
         std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe")).unwrap_or_else(|| "powershell".into());
     let out = crate::process::command(ps)
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
-        .env("BRISK_EXE", exe)
-        .env("BRISK_DIR", dir)
-        .env("BRISK_START", if start_menu { "1" } else { "0" })
-        .env("BRISK_DESKTOP", if desktop { "1" } else { "0" })
+        .env("LITEBRISK_IDE_EXE", exe)
+        .env("LITEBRISK_IDE_LNK", name)
+        .env("LITEBRISK_IDE_DIR", dir)
+        .env("LITEBRISK_IDE_START", if start_menu { "1" } else { "0" })
+        .env("LITEBRISK_IDE_DESKTOP", if desktop { "1" } else { "0" })
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("cannot start PowerShell for the shortcuts: {e}"))?;

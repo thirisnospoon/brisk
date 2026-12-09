@@ -187,7 +187,7 @@ fn keystroke(s: &str) -> Option<Keystroke> {
         "CLOSE_BRACKET" => "]",
         k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => return Some(Keystroke { mods, key: k.to_ascii_lowercase() }),
         k if k.starts_with('F') && k[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => return Some(Keystroke { mods, key: k.to_ascii_lowercase() }),
-        // Numpad keys and others Brisk does not see as separate keys.
+        // Numpad keys and others Litebrisk IDE does not see as separate keys.
         _ => return None,
     };
     Some(Keystroke { mods, key: name.into() })
@@ -200,7 +200,7 @@ pub struct Imported {
     pub name: String,
     /// Actions taken over.
     pub actions: usize,
-    /// PyCharm actions Brisk does not have, or shortcuts it cannot use.
+    /// PyCharm actions Litebrisk IDE does not have, or shortcuts it cannot use.
     pub skipped: usize,
     /// The keymap is based on something other than PyCharm's default (Eclipse, VS Code...).
     pub foreign_parent: Option<String>,

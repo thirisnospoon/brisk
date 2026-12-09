@@ -13,11 +13,11 @@ pub type Report<'a> = &'a (dyn Fn(f32, &str) + Sync);
 /// is updated in place) and registers it with `options`.
 pub fn install(dir: &Path, options: &Options, report: Report) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let at = payload::find(&exe).ok_or("this setup has no Brisk inside it (it is the uninstaller)")?;
+    let at = payload::find(&exe).ok_or("this setup has no Litebrisk IDE inside it (it is the uninstaller)")?;
     report(0.04, "Preparing the folder");
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let zip = dir.join(".brisk-setup.zip");
-    report(0.10, "Unpacking Brisk");
+    report(0.10, "Unpacking Litebrisk IDE");
     payload::extract(&exe, at, &zip).map_err(|e| format!("cannot write {}: {e}", zip.display()))?;
     report(0.30, "Copying files");
     let res = update::install(&zip, dir);
@@ -39,7 +39,7 @@ pub fn install(dir: &Path, options: &Options, report: Report) -> Result<(), Stri
     Ok(())
 }
 
-/// Applies new options to the installed Brisk (Apps & features › Modify).
+/// Applies new options to the installed Litebrisk IDE (Apps & features › Modify).
 pub fn modify(dir: &Path, version: &str, options: &Options, report: Report) -> Result<(), String> {
     report(0.3, "Updating the Windows integration");
     install::register(dir, version, options)?;
@@ -61,26 +61,32 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
         report(0.85, "Deleting settings");
         let cfg = settings_dir(dir);
         if cfg.is_dir() {
-            if is_brisk_settings(&cfg) {
+            if is_our_settings(&cfg) {
                 let _ = remove_dir(&cfg);
             } else {
                 settings_kept = Some(cfg);
             }
         }
+        // The copy Brisk, the old name, left behind when the settings moved.
+        if !dir.join("portable").is_file() {
+            if let Some(old) = platform::dirs::old_user_config_dir().filter(|o| o.is_dir() && is_our_settings(o)) {
+                let _ = remove_dir(&old);
+            }
+        }
     }
     if kept > 0 {
-        report(1.0, &format!("Done; {kept} item(s) in {} that Brisk did not install were kept", dir.display()));
+        report(1.0, &format!("Done; {kept} item(s) in {} that Litebrisk IDE did not install were kept", dir.display()));
     } else {
         report(1.0, "Done");
     }
     let mut problems: Vec<String> = integration.into_iter().collect();
     if let Some(cfg) = settings_kept {
-        problems.push(format!("{} was kept: it does not look like Brisk's settings folder", cfg.display()));
+        problems.push(format!("{} was kept: it does not look like Litebrisk IDE's settings folder", cfg.display()));
     }
     if left > 0 && at_restart {
         problems.push(format!("{left} file(s) were in use; Windows removes them at the next restart"));
     } else if left > 0 {
-        problems.push(format!("{left} file(s) were in use and could not be deleted: close Brisk, then delete {}", dir.display()));
+        problems.push(format!("{left} file(s) were in use and could not be deleted: close Litebrisk IDE, then delete {}", dir.display()));
     }
     if problems.is_empty() {
         Ok(())
@@ -89,8 +95,8 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
     }
 }
 
-/// The settings of the Brisk in `dir`: its `data` folder when it is portable, else the
-/// user's (`%APPDATA%\Brisk`). Not this exe's: the uninstaller runs from a copy in the
+/// The settings of the Litebrisk IDE in `dir`: its `data` folder when it is portable, else the
+/// user's (`%USERPROFILE%\Litebrisk IDE`). Not this exe's: the uninstaller runs from a copy in the
 /// temporary folder.
 fn settings_dir(dir: &Path) -> PathBuf {
     if dir.join("portable").is_file() {
@@ -100,12 +106,13 @@ fn settings_dir(dir: &Path) -> PathBuf {
     }
 }
 
-/// Whether `cfg` is Brisk's settings folder: named after Brisk, or marked by Brisk
-/// ([`platform::dirs::SETTINGS_MARKER`]). A `data` folder that is someone else's
-/// stays.
-fn is_brisk_settings(cfg: &Path) -> bool {
-    let named = cfg.file_name().is_some_and(|n| n.eq_ignore_ascii_case("brisk"));
-    let marked = cfg.join(platform::dirs::SETTINGS_MARKER).is_file();
+/// Whether `cfg` is our settings folder: named after the product (or Brisk, its old name),
+/// or marked ([`platform::dirs::SETTINGS_MARKER`], or the old marker). A `data` folder that
+/// is someone else's stays.
+fn is_our_settings(cfg: &Path) -> bool {
+    let names = [platform::dirs::NAME, platform::dirs::DIR_NAME, "brisk"];
+    let named = cfg.file_name().is_some_and(|n| names.iter().any(|x| n.eq_ignore_ascii_case(x)));
+    let marked = [platform::dirs::SETTINGS_MARKER, platform::dirs::OLD_SETTINGS_MARKER].iter().any(|m| cfg.join(m).is_file());
     !is_link(cfg) && (named || marked)
 }
 
@@ -114,8 +121,9 @@ fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// What the Brisk package and this setup put at the top of the install folder.
+/// What the Litebrisk IDE package and this setup put at the top of the install folder.
 const TOP: &[&str] = &[
+    "litebrisk-ide.exe",
     "brisk.exe",
     "uninstall.exe",
     "README.md",
@@ -142,8 +150,8 @@ fn top_entry(name: &str) -> bool {
     TOP.iter().any(|t| t.eq_ignore_ascii_case(name)) || name.to_ascii_lowercase().ends_with(".brisk-old")
 }
 
-/// Deletes what Brisk installed in `dir`, and `dir` itself when nothing else is left. The
-/// folder may have been an existing one (`--dir`), so anything Brisk did not put there
+/// Deletes what Litebrisk IDE installed in `dir`, and `dir` itself when nothing else is left. The
+/// folder may have been an existing one (`--dir`), so anything Litebrisk IDE did not put there
 /// stays; when such things are there, only the known files in `lib` go too. Returns how
 /// many files were left, whether all of them are set to go at the next restart, and how
 /// many foreign items were kept.
@@ -153,7 +161,7 @@ fn remove_install(dir: &Path) -> (usize, bool, usize) {
     let mut kept = entries.iter().filter(|(_, n)| !top_entry(n)).count();
     // README and the licenses go only as the package wrote them: the folder may have held
     // a user's own (`--dir`), or the user changed them. An install from before the record
-    // has none; there they go when the folder is Brisk's alone.
+    // has none; there they go when the folder is Litebrisk IDE's alone.
     let own_folder = kept == 0;
     let ours = |name: &str| update::doc_is_ours(dir, name).unwrap_or(own_folder);
     let docs_kept: Vec<&String> = entries.iter().map(|(_, n)| n).filter(|n| is_doc(n) && !ours(n)).collect();
@@ -267,17 +275,17 @@ pub fn relaunch_copy(dir: &Path) -> Option<PathBuf> {
     if !inside {
         return None;
     }
-    let tmp = std::env::temp_dir().join(format!("brisk-uninstall-{}.exe", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("litebrisk-ide-uninstall-{}.exe", std::process::id()));
     std::fs::copy(&exe, &tmp).ok()?;
     Some(tmp)
 }
 
-/// Starts the installed Brisk.
+/// Starts the installed Litebrisk IDE.
 pub fn launch(dir: &Path) {
-    // From the home folder, not the install folder. With no recent project Brisk opens the
+    // From the home folder, not the install folder. With no recent project Litebrisk IDE opens the
     // default projects folder for either (`project_ui::startup_root`).
     let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_else(|| dir.to_path_buf());
-    let _ = std::process::Command::new(dir.join("brisk.exe")).current_dir(home).spawn();
+    let _ = std::process::Command::new(dir.join("litebrisk-ide.exe")).current_dir(home).spawn();
 }
 
 #[cfg(test)]
@@ -290,14 +298,15 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-setup-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-ide-setup-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
 
     const PACKAGE: &[&str] = &[
+        "litebrisk-ide.exe",
+        "litebrisk-ide.exe.brisk-old",
         "brisk.exe",
-        "brisk.exe.brisk-old",
         "uninstall.exe",
         "README.md",
         "LICENSE-MIT",
@@ -371,14 +380,18 @@ mod tests {
     }
 
     #[test]
-    fn settings_only_when_they_are_brisks() {
+    fn settings_only_when_they_are_ours() {
         let d = scratch("settings");
         let data = d.join("data");
         write(&data.join("x.json"));
-        assert!(!is_brisk_settings(&data), "a data folder of someone else's");
+        assert!(!is_our_settings(&data), "a data folder of someone else's");
         write(&data.join(platform::dirs::SETTINGS_MARKER));
-        assert!(is_brisk_settings(&data));
-        assert!(is_brisk_settings(&d.join("Brisk")));
+        assert!(is_our_settings(&data));
+        let old = d.join("old");
+        write(&old.join(platform::dirs::OLD_SETTINGS_MARKER));
+        assert!(is_our_settings(&old));
+        assert!(is_our_settings(&d.join("Brisk")));
+        assert!(is_our_settings(&d.join("Litebrisk IDE")));
         write(&d.join("portable"));
         assert_eq!(settings_dir(&d), data);
         let _ = std::fs::remove_dir_all(&d);

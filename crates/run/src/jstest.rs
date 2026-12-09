@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const VITEST_REPORTER: &str = include_str!("brisk_vitest.mjs");
-const JEST_REPORTER: &str = include_str!("brisk_jest.cjs");
+const VITEST_REPORTER: &str = include_str!("litebrisk_vitest.mjs");
+const JEST_REPORTER: &str = include_str!("litebrisk_jest.cjs");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Runner {
@@ -614,12 +614,12 @@ pub fn debug_command(root: &Path, cfg: &RunConfig, port: u16) -> Result<Command,
 /// The reporters' folder, written once per IDE session.
 fn reporter_dir() -> std::io::Result<PathBuf> {
     static READY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    if let Some(d) = READY.get().filter(|d| d.join("brisk_vitest.mjs").is_file()) {
+    if let Some(d) = READY.get().filter(|d| d.join("litebrisk_vitest.mjs").is_file()) {
         return Ok(d.clone());
     }
-    let dir = std::env::temp_dir().join("brisk-jstest");
+    let dir = std::env::temp_dir().join("litebrisk-jstest");
     std::fs::create_dir_all(&dir)?;
-    for (name, src) in [("brisk_vitest.mjs", VITEST_REPORTER), ("brisk_jest.cjs", JEST_REPORTER)] {
+    for (name, src) in [("litebrisk_vitest.mjs", VITEST_REPORTER), ("litebrisk_jest.cjs", JEST_REPORTER)] {
         let f = dir.join(name);
         if std::fs::read_to_string(&f).ok().as_deref() != Some(src) {
             std::fs::write(&f, src)?;
@@ -629,21 +629,21 @@ fn reporter_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Add Brisk's reporter (next to the runner's default one) to a Vitest / Jest command.
+/// Add Litebrisk IDE's reporter (next to the runner's default one) to a Vitest / Jest command.
 /// Returns the events file it writes to; read it with [`crate::TestFeed`].
 pub fn attach(cmd: &mut Command, r: Runner) -> std::io::Result<PathBuf> {
     let events = crate::pytest::new_events_file()?;
     let dir = reporter_dir()?;
     let at = |name: &str| dir.join(name).display().to_string().replace('\\', "/");
     let extra = match r {
-        Runner::Vitest => ["--reporter=default".to_string(), format!("--reporter={}", at("brisk_vitest.mjs"))],
-        Runner::Jest => ["--reporters=default".to_string(), format!("--reporters={}", at("brisk_jest.cjs"))],
+        Runner::Vitest => ["--reporter=default".to_string(), format!("--reporter={}", at("litebrisk_vitest.mjs"))],
+        Runner::Jest => ["--reporters=default".to_string(), format!("--reporters={}", at("litebrisk_jest.cjs"))],
     };
     // Before the configuration's own parameters, after the runner's script and filters.
     let script = cmd.args.iter().position(|a| a.ends_with("vitest.mjs") || a.ends_with("jest.js")).map_or(0, |i| i + 1);
     let at = (script..cmd.args.len()).find(|&i| cmd.args[i] == "-t").map_or(cmd.args.len(), |i| i + 2).min(cmd.args.len());
     cmd.args.splice(at..at, extra);
-    cmd.env.insert("BRISK_TEST_EVENTS".into(), events.display().to_string());
+    cmd.env.insert("LITEBRISK_IDE_TEST_EVENTS".into(), events.display().to_string());
     Ok(events)
 }
 

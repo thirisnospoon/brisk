@@ -525,7 +525,7 @@ fn decorator_routes(idx: &Index, infos: &[FileInfo]) -> Vec<Route> {
                     let o = &infos[j].objs[&v];
                     (o.fw, prefix_of(idx, infos, &by_path, j, &v, 0), o.blueprint.clone())
                 }
-                // An object Brisk cannot trace: the file's imports decide.
+                // An object Litebrisk IDE cannot trace: the file's imports decide.
                 None if lower.contains("fastapi") => (Some(Framework::FastApi), String::new(), None),
                 None if lower.contains("flask") => (Some(Framework::Flask), String::new(), None),
                 None => (None, String::new(), None),

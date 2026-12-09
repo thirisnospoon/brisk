@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The browsers Brisk looks for, in order (`BRISK_BROWSER` first).
+/// The browsers Litebrisk IDE looks for, in order (`LITEBRISK_IDE_BROWSER` first).
 pub fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Some(p) = std::env::var_os("BRISK_BROWSER") {
+    if let Some(p) = std::env::var_os("LITEBRISK_IDE_BROWSER") {
         out.push(PathBuf::from(p));
     }
     if cfg!(windows) {
@@ -91,7 +91,7 @@ pub fn launch(exe: &Path) -> Result<Launched, String> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     sweep_profiles(&std::env::temp_dir());
-    let profile = std::env::temp_dir().join(format!("brisk-browser-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let profile = std::env::temp_dir().join(format!("litebrisk-browser-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&profile);
     std::fs::create_dir_all(&profile).map_err(|e| format!("cannot create the browser profile: {e}"))?;
     let mut c = Command::new(exe);
@@ -116,13 +116,13 @@ pub fn launch(exe: &Path) -> Result<Launched, String> {
     Err(format!("{} did not open its debugging port", label(exe)))
 }
 
-/// Profiles left by sessions that ended without cleaning up (Brisk was killed): those whose
+/// Profiles left by sessions that ended without cleaning up (Litebrisk IDE was killed): those whose
 /// browser no longer listens on its port.
 fn sweep_profiles(tmp: &Path) {
     let Ok(dirs) = std::fs::read_dir(tmp) else { return };
     for d in dirs.flatten() {
         let name = d.file_name();
-        if !name.to_string_lossy().starts_with("brisk-browser-") {
+        if !name.to_string_lossy().starts_with("litebrisk-browser-") {
             continue;
         }
         let port = std::fs::read_to_string(d.path().join("DevToolsActivePort")).ok().as_deref().and_then(parse_port);
@@ -281,20 +281,20 @@ mod tests {
 
     #[test]
     fn stale_profiles() {
-        let tmp = std::env::temp_dir().join(format!("brisk-sweep-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("litebrisk-sweep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let dead_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        for (name, port) in [("brisk-browser-1-0", dead_port), ("brisk-browser-2-0", live.local_addr().unwrap().port())] {
+        for (name, port) in [("litebrisk-browser-1-0", dead_port), ("litebrisk-browser-2-0", live.local_addr().unwrap().port())] {
             std::fs::create_dir_all(tmp.join(name)).unwrap();
             std::fs::write(tmp.join(name).join("DevToolsActivePort"), format!("{port}\n/devtools/browser/x\n")).unwrap();
         }
-        std::fs::create_dir_all(tmp.join("brisk-browser-3-0")).unwrap();
+        std::fs::create_dir_all(tmp.join("litebrisk-browser-3-0")).unwrap();
         std::fs::create_dir_all(tmp.join("other")).unwrap();
         sweep_profiles(&tmp);
-        assert!(!tmp.join("brisk-browser-1-0").exists(), "its browser is gone");
-        assert!(tmp.join("brisk-browser-2-0").exists(), "its browser listens");
-        assert!(tmp.join("brisk-browser-3-0").exists(), "may be starting");
+        assert!(!tmp.join("litebrisk-browser-1-0").exists(), "its browser is gone");
+        assert!(tmp.join("litebrisk-browser-2-0").exists(), "its browser listens");
+        assert!(tmp.join("litebrisk-browser-3-0").exists(), "may be starting");
         assert!(tmp.join("other").exists());
         let _ = std::fs::remove_dir_all(&tmp);
     }

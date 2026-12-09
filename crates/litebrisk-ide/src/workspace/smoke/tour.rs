@@ -1,7 +1,7 @@
-//! BRISK_SMOKE_TOUR=1 on a project with `app/main.py` (examples/demo_project under git):
+//! LITEBRISK_IDE_SMOKE_TOUR=1 on a project with `app/main.py` (examples/demo_project under git):
 //! walks through the main windows and popups one by one, printing
 //! "tour: <n> <name>" as each is shown, so a screenshot can be taken of each (see
-//! BRISK_TOUR_SYNC below). For reviewing the UI, not a pass/fail check.
+//! LITEBRISK_IDE_TOUR_SYNC below). For reviewing the UI, not a pass/fail check.
 
 use crate::workspace::{PopupKind, SeTab, Workspace};
 use gpui::{Context, Window};
@@ -116,9 +116,9 @@ impl Workspace {
                     this.tour_step(name, window, cx);
                 });
                 bg.timer(std::time::Duration::from_millis(1800)).await;
-                // With BRISK_TOUR_SYNC=<dir>: "<n>.ready" asks for the screenshot, and the
+                // With LITEBRISK_IDE_TOUR_SYNC=<dir>: "<n>.ready" asks for the screenshot, and the
                 // next step waits for "<n>.done" (or 15 s).
-                if let Some(dir) = std::env::var_os("BRISK_TOUR_SYNC").map(std::path::PathBuf::from) {
+                if let Some(dir) = std::env::var_os("LITEBRISK_IDE_TOUR_SYNC").map(std::path::PathBuf::from) {
                     let _ = std::fs::write(dir.join(format!("{i:02}.ready")), name);
                     for _ in 0..150 {
                         if dir.join(format!("{i:02}.done")).exists() {

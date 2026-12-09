@@ -320,7 +320,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_SERVICES=1|hold on an empty folder: starts `long.py` (runs 60 s), `quick.py`
+    /// LITEBRISK_IDE_SMOKE_SERVICES=1|hold on an empty folder: starts `long.py` (runs 60 s), `quick.py`
     /// (exit 0) and `fail.py` (exit 2), opens Services and checks the statuses, then really
     /// clicks ■ on `long` and ↻ on `fail`.
     #[cfg(feature = "smoke")]
@@ -360,7 +360,7 @@ impl Workspace {
                     this.runs_list(cx).iter().any(|r| r.active && Some(r.name.clone()) == name)
                 );
             });
-            if std::env::var("BRISK_SMOKE_SERVICES").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_SERVICES").as_deref() == Ok("hold") {
                 return;
             }
             let id_of = |this: &Workspace, cx: &gpui::App, n: &str| this.runs_list(cx).into_iter().find(|r| r.name == n).map(|r| r.id);

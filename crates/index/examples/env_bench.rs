@@ -12,7 +12,7 @@ fn ms(t: Instant) -> String {
 
 fn main() {
     let site = std::path::PathBuf::from(std::env::args().nth(1).expect("a site-packages folder"));
-    let cache = std::env::temp_dir().join(format!("brisk-env-bench-{}", std::process::id()));
+    let cache = std::env::temp_dir().join(format!("litebrisk-env-bench-{}", std::process::id()));
     let t = Instant::now();
     let fp = index::env::fingerprint(&site);
     println!("fingerprint:  {} ({} distributions, {fp:016x})", ms(t), index::env::installed(&site).len());

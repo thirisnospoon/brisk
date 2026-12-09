@@ -1,6 +1,6 @@
 //! TypeScript 7's language server for JS and TS files: started on the first such file, from
-//! the project's `node_modules` or Brisk's own download. Without either, a balloon offers
-//! the download (about 10 MB); declining keeps Brisk's own JS / TS support.
+//! the project's `node_modules` or Litebrisk IDE's own download. Without either, a balloon offers
+//! the download (about 10 MB); declining keeps Litebrisk IDE's own JS / TS support.
 
 use super::lsp_ui::{TyState, TS};
 use super::Workspace;
@@ -54,7 +54,7 @@ impl Workspace {
         }
         let Some(tsc) = typescript::find(&self.root) else {
             self.lsp.ts.state = TyState::Missing;
-            if !self.lsp.ts.declined && std::env::var_os("BRISK_TSC").is_none() {
+            if !self.lsp.ts.declined && std::env::var_os("LITEBRISK_IDE_TSC").is_none() {
                 self.lsp.ts.offer = true;
                 cx.notify();
             }

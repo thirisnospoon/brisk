@@ -1,6 +1,6 @@
 # Puts ty and ruff (the Windows x64 wheels from PyPI) into vendor\tools, where development
 # builds look for them and the portable package copies them from (lib\ty.exe, lib\ruff.exe).
-# Brisk prefers the ones in the project interpreter or on PATH; these are the fallback.
+# Litebrisk IDE prefers the ones in the project interpreter or on PATH; these are the fallback.
 # Each tool's license from its wheel is kept next to it as <name>.LICENSE.txt.
 # Usage (from the repository root): powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1 [-Ty 0.0.105] [-Ruff 0.17.5]
 param([string]$Ty = "0.0.105", [string]$Ruff = "0.17.5")
@@ -23,7 +23,7 @@ foreach ($tool in @(@{ Name = 'ty'; Version = $Ty }, @{ Name = 'ruff'; Version =
         "$name $version is already in $target"
         continue
     }
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("brisk-$name-" + [guid]::NewGuid())
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("litebrisk-$name-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Force $tmp | Out-Null
     try {
         & $python @pyArgs -m pip download "$name==$version" --no-deps --only-binary=:all: --platform win_amd64 -d $tmp

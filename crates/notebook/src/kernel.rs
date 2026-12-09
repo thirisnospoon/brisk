@@ -1,6 +1,6 @@
 //! A notebook's kernel: the project interpreter running `kernel_bridge.py`, which starts an
 //! IPython kernel of the same interpreter through `jupyter_client` and relays it as JSON
-//! lines. Brisk itself speaks no ZeroMQ; the interpreter needs `ipykernel` (which brings
+//! lines. Litebrisk IDE itself speaks no ZeroMQ; the interpreter needs `ipykernel` (which brings
 //! `jupyter_client`), and says so when it lacks it.
 
 use std::collections::HashMap;
@@ -55,7 +55,7 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    /// Starts the bridge with `python` in `cwd`; `env` is added to Brisk's environment.
+    /// Starts the bridge with `python` in `cwd`; `env` is added to Litebrisk IDE's environment.
     pub fn start(python: &Path, cwd: &Path, env: &HashMap<String, String>) -> std::io::Result<Kernel> {
         let mut cmd = std::process::Command::new(python);
         cmd.args(["-u", "-X", "utf8", "-c", BRIDGE])

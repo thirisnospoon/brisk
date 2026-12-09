@@ -14,8 +14,9 @@ pub use commit_checks::CommitChecks;
 pub use structure::{rel_path, Mark, Structure};
 
 /// Names hidden from the tree (PyCharm's default "Ignored files and folders", plus the IDE
-/// folders: Brisk's own `.brisk` and PyCharm's `.idea`).
-const HIDDEN: &[&str] = &[".git", ".hg", ".svn", "__pycache__", ".DS_Store", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".brisk", ".idea"];
+/// folders: Litebrisk IDE's own `.litebrisk-ide` and PyCharm's `.idea`).
+const HIDDEN: &[&str] =
+    &[".git", ".hg", ".svn", "__pycache__", ".DS_Store", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".litebrisk-ide", ".brisk", ".idea"];
 const HIDDEN_EXT: &[&str] = &["pyc", "pyo"];
 /// Shown but marked excluded and never indexed, wherever they are: names nothing else uses.
 const EXCLUDED: &[&str] = &[".venv", "node_modules", ".tox", ".next", ".nuxt"];
@@ -27,6 +28,17 @@ const OUTPUT_NAMES: &[&str] = &["build", "dist", "target"];
 /// Files that make a folder a project whose `build`, `dist` or `target` is its output.
 const MANIFESTS: &[&str] =
     &["pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt"];
+
+/// The project's own folder of settings (run configurations, data sources, …).
+pub const FOLDER: &str = ".litebrisk-ide";
+
+/// A project last opened by Brisk, the old name, has its settings in `.brisk`: they are
+/// copied to [`FOLDER`] once, and `.brisk` stays for an older copy that may still open it.
+pub fn migrate_old_folder(root: &Path) {
+    if let Err(e) = platform::dirs::copy_once(&root.join(".brisk"), &root.join(FOLDER)) {
+        eprintln!("cannot copy {}: {e}", root.join(".brisk").display());
+    }
+}
 
 pub fn is_hidden(name: &str) -> bool {
     HIDDEN.contains(&name) || Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| HIDDEN_EXT.contains(&e))
@@ -554,7 +566,7 @@ mod tests {
     /// output; a source folder with such a name is listed and searched.
     #[test]
     fn excluded_only_where_they_are_what_they_look_like() {
-        let d = std::env::temp_dir().join(format!("brisk-excl-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-excl-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let file = |p: &str| {
             let p = d.join(p);
@@ -620,7 +632,7 @@ mod tests {
 
     #[test]
     fn set_entries_reuses_nodes() {
-        let d = std::env::temp_dir().join(format!("brisk-merge-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-merge-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         for i in 0..100 {
@@ -645,7 +657,7 @@ mod tests {
 
     #[test]
     fn set_entries_reports_name_changes() {
-        let d = std::env::temp_dir().join(format!("brisk-names-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-names-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("a.py"), "").unwrap();
@@ -665,7 +677,7 @@ mod tests {
 
     #[test]
     fn rescan_dirs_matches_a_full_scan() {
-        let d = std::env::temp_dir().join(format!("brisk-rescan-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-rescan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         for p in ["a/b", "a.b", "a-c", "z", "a/node_modules"] {
             std::fs::create_dir_all(d.join(p)).unwrap();
@@ -695,7 +707,7 @@ mod tests {
 
     #[test]
     fn reload_keeps_expanded_folders() {
-        let d = std::env::temp_dir().join(format!("brisk-reload-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-reload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("a/b")).unwrap();
         std::fs::create_dir_all(d.join("c")).unwrap();
@@ -718,12 +730,12 @@ mod tests {
 
     /// A fresh sample project; `tag` keeps tests running in parallel apart.
     fn sample(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("brisk-proj-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-proj-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("app/models")).unwrap();
         fs::create_dir_all(d.join(".venv/lib")).unwrap();
         fs::create_dir_all(d.join("__pycache__")).unwrap();
-        fs::create_dir_all(d.join(".brisk")).unwrap();
+        fs::create_dir_all(d.join(".litebrisk-ide")).unwrap();
         fs::create_dir_all(d.join(".idea")).unwrap();
         fs::write(d.join("app/models/user.py"), "class User: ...").unwrap();
         fs::write(d.join("app/main.py"), "").unwrap();

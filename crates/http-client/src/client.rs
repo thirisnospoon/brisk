@@ -384,7 +384,7 @@ fn exchange(url: &Url, req: &Prepared, cancel: &Cancel) -> Result<Response, Stri
     }
     headers.extend(req.headers.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("connection")).cloned());
     if !has(&req.headers, "user-agent") {
-        headers.push(("User-Agent".into(), concat!("Brisk/", env!("CARGO_PKG_VERSION")).into()));
+        headers.push(("User-Agent".into(), concat!("Litebrisk IDE/", env!("CARGO_PKG_VERSION")).into()));
     }
     if !has(&req.headers, "accept") {
         headers.push(("Accept".into(), "*/*".into()));

@@ -1,4 +1,4 @@
-//! A named pipe per window, `\\.\pipe\brisk-<pid>`: inbound only, local clients only, with
+//! A named pipe per window, `\\.\pipe\litebrisk-<pid>`: inbound only, local clients only, with
 //! the default security (only this user and administrators may write to it).
 
 use std::io::Write;
@@ -9,7 +9,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 
 fn name(pid: u32) -> String {
-    format!(r"\\.\pipe\brisk-{pid}")
+    format!(r"\\.\pipe\litebrisk-{pid}")
 }
 
 pub fn serve(pid: u32, on: impl Fn(String) + Send + 'static) {

@@ -76,7 +76,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_RUNANYTHING=1|hold on an empty folder: writes `hello.py`, `test_ra.py` and
+    /// LITEBRISK_IDE_SMOKE_RUNANYTHING=1|hold on an empty folder: writes `hello.py`, `test_ra.py` and
     /// a run configuration, opens Run Anything by double Ctrl and runs a script, pytest,
     /// pip, a shell command and the configuration; checks the history and that Ctrl, Ctrl+↑
     /// (clone caret) does not open it.
@@ -85,7 +85,7 @@ impl Workspace {
         let root = self.root.clone();
         let _ = std::fs::write(root.join("hello.py"), "import sys\nprint('argv:', sys.argv[1:])\n");
         let _ = std::fs::write(root.join("test_ra.py"), "def test_one():\n    assert True\n\ndef test_two():\n    assert 1 == 2\n");
-        let _ = std::fs::create_dir_all(root.join(".brisk"));
+        let _ = std::fs::create_dir_all(root.join(".litebrisk-ide"));
         let _ = std::fs::write(
             root.join(run::CONFIG_FILE),
             "{\n  \"configurations\": [{\"name\": \"Hello cfg\", \"target\": \"hello.py\", \"parameters\": \"cfg\"}]\n}\n",
@@ -107,7 +107,7 @@ impl Workspace {
                 ("python hello.py a \"b c\"", "argv: ['a', 'b c']"),
                 ("pytest -q test_ra.py", "1 failed, 1 passed"),
                 ("pip --version", " from "),
-                ("echo brisk-%OS%", "brisk-Windows_NT"),
+                ("echo litebrisk-%OS%", "litebrisk-Windows_NT"),
                 ("Hello cfg", "argv: ['cfg']"),
             ];
             for (i, (line, expect)) in steps.iter().enumerate() {
@@ -148,7 +148,7 @@ impl Workspace {
                 });
                 pause(300).await;
             }
-            let hold = std::env::var("BRISK_SMOKE_RUNANYTHING").as_deref() == Ok("hold");
+            let hold = std::env::var("LITEBRISK_IDE_SMOKE_RUNANYTHING").as_deref() == Ok("hold");
             let _ = this.update_in(cx, |this, window, cx| {
                 let tabs = this.runs.panel.as_ref().map(|p| p.read(cx).run_tabs().into_iter().map(|t| t.0).collect::<Vec<_>>()).unwrap_or_default();
                 eprintln!("smoke-runanything: run tabs {tabs:?}");

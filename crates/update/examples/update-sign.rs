@@ -74,7 +74,9 @@ fn sign(file: &Path, zip: &Path, version: &str) -> Result<(), String> {
     let m = manifest::verify_zip(zip, &[key])?;
     println!("Wrote {} ({} files, version {}), signed with {public}", out.display(), m.files.len(), m.version);
     if !update::UPDATE_PUBLIC_KEYS.iter().any(|k| manifest::public_key(k) == Some(key)) {
-        eprintln!("warning: this key is not in UPDATE_PUBLIC_KEYS of this source tree, so a Brisk built from it will not install this release in place");
+        eprintln!(
+            "warning: this key is not in UPDATE_PUBLIC_KEYS of this source tree, so a Litebrisk IDE built from it will not install this release in place"
+        );
     }
     Ok(())
 }
@@ -85,6 +87,6 @@ fn verify(zip: &Path, key: Option<&str>) -> Result<(), String> {
         None => update::UPDATE_PUBLIC_KEYS.iter().filter_map(|k| manifest::public_key(k)).collect(),
     };
     let m = manifest::verify_zip(zip, &keys)?;
-    println!("OK: {} is Brisk {} for {}, {} files, as signed", zip.display(), m.version, m.platform, m.files.len());
+    println!("OK: {} is Litebrisk IDE {} for {}, {} files, as signed", zip.display(), m.version, m.platform, m.files.len());
     Ok(())
 }

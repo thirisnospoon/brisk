@@ -1,4 +1,4 @@
-//! BRISK_SMOKE_WHITESPACE=1 on an empty folder (writes `ws.py` and `tabs.mk`): View › Active
+//! LITEBRISK_IDE_SMOKE_WHITESPACE=1 on an empty folder (writes `ws.py` and `tabs.mk`): View › Active
 //! Editor › Show Whitespaces through the action (as Find Action runs it), the per-line cache,
 //! that it applies to this editor only, and the Settings default. `=hold` stays with them shown.
 
@@ -15,7 +15,7 @@ impl Workspace {
         let _ = std::fs::write(&file, "def f(a,  b):\n    x = a + b   \n    return x\n");
         self.open_file(&mk, window, cx);
         self.open_file(&file, window, cx);
-        let hold = std::env::var("BRISK_SMOKE_WHITESPACE").as_deref() == Ok("hold");
+        let hold = std::env::var("LITEBRISK_IDE_SMOKE_WHITESPACE").as_deref() == Ok("hold");
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             bg.timer(Duration::from_millis(600)).await;

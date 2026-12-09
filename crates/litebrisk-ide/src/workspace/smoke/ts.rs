@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_TS=1` with `BRISK_TSC` pointing at TypeScript 7's `tsc` (on an empty scratch
+//! `LITEBRISK_IDE_SMOKE_TS=1` with `LITEBRISK_IDE_TSC` pointing at TypeScript 7's `tsc` (on an empty scratch
 //! folder): the TypeScript language server. Writes `user.ts` and `main.ts`, then checks: the
 //! server starts, a type error shows in the editor, completion after `u.` lists the class's
 //! methods, Ctrl+B goes to the other file, and Quick Documentation shows the type. Exits

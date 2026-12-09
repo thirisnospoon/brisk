@@ -59,7 +59,7 @@ pub fn powershell_args(prompt: &str) -> Vec<String> {
         "-NoLogo".into(),
         "-NoExit".into(),
         "-Command".into(),
-        format!("$global:__brisk_prompt = $function:prompt; function global:prompt {{ '({name}) ' + (& $global:__brisk_prompt) }}"),
+        format!("$global:__litebrisk_prompt = $function:prompt; function global:prompt {{ '({name}) ' + (& $global:__litebrisk_prompt) }}"),
     ]
 }
 
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn venv_and_conda() {
-        let dir = std::env::temp_dir().join(format!("brisk-tenv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-tenv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let venv = dir.join("envs").join("work");
         let bin = Layout::host().scripts_dir(&venv);

@@ -1,7 +1,7 @@
 use super::{Installed, Options};
 use std::path::{Path, PathBuf};
 
-const NONE: &str = "Brisk has no installer on this system yet";
+const NONE: &str = "Litebrisk IDE has no installer on this system yet";
 
 pub fn default_dir() -> Option<PathBuf> {
     None
@@ -9,6 +9,10 @@ pub fn default_dir() -> Option<PathBuf> {
 
 pub fn installed() -> Option<Installed> {
     None
+}
+
+pub fn installed_under_old_name() -> bool {
+    false
 }
 
 pub fn register(_: &Path, _: &str, _: &Options, _: u64) -> Result<(), String> {

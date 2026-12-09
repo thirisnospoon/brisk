@@ -1,4 +1,4 @@
-//! Smoke check of Stage 2 editor features (BRISK_SMOKE_EDIT2=1, on a scratch project):
+//! Smoke check of Stage 2 editor features (LITEBRISK_IDE_SMOKE_EDIT2=1, on a scratch project):
 //! caret marks, folding, and the rest as they land. Actions go through `dispatch`, the
 //! same path as key presses; gutter clicks are real Windows mouse messages.
 

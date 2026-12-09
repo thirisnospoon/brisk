@@ -1,7 +1,7 @@
 //! Unsaved edits that survive a crash. While an editor has edits that are not on disk, a copy
 //! of its text sits in `<data dir>/recovery/`, rewritten a couple of seconds after it changes
 //! and removed once the file is saved or its edits are dropped. Release builds abort on a
-//! panic, so this copy is all that is left of the edits when Brisk dies; the next window that
+//! panic, so this copy is all that is left of the edits when Litebrisk IDE dies; the next window that
 //! opens the file's project puts them back into the editor.
 //!
 //! Every window is its own process and they share the folder, so a copy names the window
@@ -241,7 +241,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let tmp = std::env::temp_dir().join(format!("brisk-recovery-{name}-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("litebrisk-recovery-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let (dir, root) = (tmp.join("recovery"), tmp.join("proj"));
         std::fs::create_dir_all(&root).unwrap();

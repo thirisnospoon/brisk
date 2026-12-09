@@ -47,7 +47,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_TERMVENV=1|hold on a folder with a `.venv` (made with the first base Python
+    /// LITEBRISK_IDE_SMOKE_TERMVENV=1|hold on a folder with a `.venv` (made with the first base Python
     /// if missing): opens the Terminal and checks the prompt, VIRTUAL_ENV and which python
     /// runs; then switches the interpreter to a system one and checks a new tab is plain.
     #[cfg(feature = "smoke")]
@@ -90,7 +90,7 @@ impl Workspace {
             let line = |key: &str| out.lines().find(|l| l.starts_with(key)).unwrap_or("").to_string();
             eprintln!("smoke-termvenv: prompt (.venv) {prompt_ok}, python in venv {exe_ok}");
             eprintln!("smoke-termvenv: {:?} {:?}", line("exe="), line("venv="));
-            if std::env::var("BRISK_SMOKE_TERMVENV").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_TERMVENV").as_deref() == Ok("hold") {
                 return;
             }
             // A system interpreter: a new tab gets no activation.

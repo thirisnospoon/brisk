@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_SCOPE=1` (on an empty folder: writes `scope.py`): the imports folded on
+//! `LITEBRISK_IDE_SMOKE_SCOPE=1` (on an empty folder: writes `scope.py`): the imports folded on
 //! opening, Collapse All / Expand All, usages of the name under the caret highlighted after
 //! the caret rests (not at once), and, without ty, Find Usages (file only) and in-place
 //! Rename of a local; Rename of a module-level name says it needs ty. With ty the same steps
@@ -103,7 +103,7 @@ impl Workspace {
                     eprintln!("smoke-scope: after typing -> {:?}", t.lines().collect::<Vec<_>>());
                 }
                 eprintln!("smoke-scope: done in {:.1?}", t0.elapsed());
-                if std::env::var_os("BRISK_SMOKE_SCOPE_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_SCOPE_HOLD").is_none() {
                     cx.quit();
                 }
             });

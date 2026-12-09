@@ -1,4 +1,4 @@
-//! How Brisk reaches a Docker engine: the local engine's named pipe (Docker Desktop, Podman)
+//! How Litebrisk IDE reaches a Docker engine: the local engine's named pipe (Docker Desktop, Podman)
 //! or Unix socket, or another machine's engine through `ssh host docker system dial-stdio`,
 //! which is what the `docker` CLI does for `ssh://` hosts. Each is a byte stream that carries
 //! the Engine API's HTTP.

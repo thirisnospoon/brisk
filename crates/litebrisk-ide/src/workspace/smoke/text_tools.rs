@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_TEXTTOOLS=1` on an empty folder: the Notepad++-style text tools on a
+//! `LITEBRISK_IDE_SMOKE_TEXTTOOLS=1` on an empty folder: the Notepad++-style text tools on a
 //! 1,000,000-line file. Runs every Edit › Lines operation through its action (as the menu and
 //! Find Action do), times it from the request to the edit, and checks that one Undo restores
 //! the text. Then Replace All with a million matches (time and one-step undo), the regex case
@@ -45,7 +45,7 @@ fn print_of(e: &Editor) -> (usize, usize, String, String) {
 
 impl Workspace {
     pub(in crate::workspace) fn text_tools_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let report_only = std::env::var("BRISK_SMOKE_TEXTTOOLS").as_deref() == Ok("report");
+        let report_only = std::env::var("LITEBRISK_IDE_SMOKE_TEXTTOOLS").as_deref() == Ok("report");
         let big = self.root.join("lines_1m.txt");
         let small = self.root.join("small.txt");
         let t0 = Instant::now();

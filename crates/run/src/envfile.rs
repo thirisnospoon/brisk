@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn files_resolve_and_merge() {
-        let dir = std::env::temp_dir().join(format!("brisk-envfile-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-envfile-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("cfg")).unwrap();
         std::fs::write(dir.join(".env"), "A=1\nB=2\n").unwrap();

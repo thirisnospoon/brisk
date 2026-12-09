@@ -210,7 +210,7 @@ mod tests {
 
     /// A bare repository with one commit, in a folder whose name has a space.
     fn bare(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let base = std::env::temp_dir().join(format!("brisk clone {name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("litebrisk clone {name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let src = base.join("src");
         std::fs::create_dir_all(&src).unwrap();

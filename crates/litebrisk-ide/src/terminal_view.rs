@@ -87,7 +87,7 @@ pub enum RunEvent {
     OpenAt(PathBuf, usize, usize),
     /// An `http(s)://` link was clicked (a server's address).
     OpenUrl(String),
-    /// An HTML report Brisk wrote (exported test results): open it in the browser.
+    /// An HTML report Litebrisk IDE wrote (exported test results): open it in the browser.
     OpenReport(PathBuf),
     Finished {
         name: String,
@@ -416,7 +416,7 @@ impl TerminalPanel {
                 let failed = run::pytest::history::last_failed(&self.root, &cfg.name);
                 let list = events.with_extension("first");
                 if !failed.is_empty() && std::fs::write(&list, failed.join("\n")).is_ok() {
-                    spawn.env.insert("BRISK_TESTS_FIRST".into(), list.display().to_string());
+                    spawn.env.insert("LITEBRISK_IDE_TESTS_FIRST".into(), list.display().to_string());
                 }
             }
             Some(tests_view::TestsView::start(events, id, self.events.clone()))

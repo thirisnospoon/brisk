@@ -1,4 +1,4 @@
-# BriskAPI: a web API from a visual model
+# LitebriskAPI: a web API from a visual model
 
 Status: idea, not started. Work on it begins after the basics listed in the README
 roadmap (source roots, Git hunks).
@@ -24,16 +24,16 @@ other.
 Generators break down when the user edits generated code: regenerating either overwrites
 the edits or produces conflicts. A "locked" mode that forbids edits only postpones this.
 
-BriskAPI uses the generation gap pattern instead:
+LitebriskAPI uses the generation gap pattern instead:
 
 - Generated code lives in its own layer (`app/_generated/`): base classes for models,
   schemas, repositories, services and routers. It carries a header saying it is generated
   and is rewritten on every change of the model.
 - User code lives next to it and subclasses or wraps the generated classes (`app/users/`
-  with `class UserService(UserServiceBase)`). BriskAPI creates these files once, as stubs,
+  with `class UserService(UserServiceBase)`). LitebriskAPI creates these files once, as stubs,
   and never touches them again.
 - So the model can be edited visually at any time and hand-written logic survives. There
-  is no lock to toggle. Leaving BriskAPI means deleting the model file; the code stays
+  is no lock to toggle. Leaving LitebriskAPI means deleting the model file; the code stays
   valid.
 
 ## The model editor is also for existing projects
@@ -54,25 +54,25 @@ Python IDE has it.
   services, JWT authentication with hashed passwords, settings from the environment,
   pytest tests for every router, `docker-compose.yml` with PostgreSQL.
 - The model is stored in the project as `briskapi.toml` (readable, diff-friendly).
-- A local PostgreSQL started by Brisk (below) so the result runs without Docker.
+- A local PostgreSQL started by Litebrisk IDE (below) so the result runs without Docker.
 
 Later: Flask and Django, reading existing models, more relation options, OpenAPI import.
 
 ## Databases with one click
 
-Two pieces, independent of BriskAPI but used by it:
+Two pieces, independent of LitebriskAPI but used by it:
 
 - Services from `docker-compose.yml`: start, stop and see logs of Compose services in the
   Services tool window when Docker is installed. Most real projects describe their
   database this way.
-- Local PostgreSQL without Docker: Brisk downloads the PostgreSQL binaries (a zip, no
+- Local PostgreSQL without Docker: Litebrisk IDE downloads the PostgreSQL binaries (a zip, no
   installer, no Windows service, no administrator rights), runs `initdb` and `pg_ctl` with
-  the data in the project's `.brisk` folder on a free port, adds a data source to the
+  the data in the project's `.litebrisk-ide` folder on a free port, adds a data source to the
   Database tool window and writes `DATABASE_URL` to `.env`. Stopping is `pg_ctl stop`;
   removing is deleting the folder.
 
 Open questions: matching the production PostgreSQL version, extensions such as PostGIS,
-whether the server stops when Brisk closes, the download size. Redis has no maintained
+whether the server stops when Litebrisk IDE closes, the download size. Redis has no maintained
 native Windows build, so a full environment without Docker needs the containers module
 ([containers.md](containers.md)).
 

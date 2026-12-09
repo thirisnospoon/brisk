@@ -1,4 +1,4 @@
-//! Main-thread stall watchdog (debug builds, `BRISK_WATCHDOG=1`, and `BRISK_SMOKE_HANG`).
+//! Main-thread stall watchdog (debug builds, `LITEBRISK_IDE_WATCHDOG=1`, and `LITEBRISK_IDE_SMOKE_HANG`).
 //!
 //! The UI thread bumps a heartbeat every [`TICK`]; a watcher thread notices when the heartbeat
 //! stops for longer than [`REPORT`] and, once it moves again, logs the stall to stderr with
@@ -26,19 +26,21 @@ fn now_ms() -> u64 {
 
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| cfg!(debug_assertions) || std::env::var_os("BRISK_WATCHDOG").is_some() || crate::smoke::on("BRISK_SMOKE_HANG") || frames_enabled())
+    *ON.get_or_init(|| {
+        cfg!(debug_assertions) || std::env::var_os("LITEBRISK_IDE_WATCHDOG").is_some() || crate::smoke::on("LITEBRISK_IDE_SMOKE_HANG") || frames_enabled()
+    })
 }
 
-/// Frame timing for `BRISK_SMOKE_SCROLL`: the CPU time of each window frame, from the start of
+/// Frame timing for `LITEBRISK_IDE_SMOKE_SCROLL`: the CPU time of each window frame, from the start of
 /// the Workspace render (the root view renders on every frame) to the paint of a probe
 /// element placed last in the tree. Nothing is recorded, and no probe is added, otherwise.
 pub fn frames_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        crate::smoke::on("BRISK_SMOKE_SCROLL")
-            || crate::smoke::on("BRISK_SMOKE_OPEN")
-            || crate::smoke::on("BRISK_SMOKE_TYPING")
-            || crate::smoke::on("BRISK_SMOKE_MDPREVIEW")
+        crate::smoke::on("LITEBRISK_IDE_SMOKE_SCROLL")
+            || crate::smoke::on("LITEBRISK_IDE_SMOKE_OPEN")
+            || crate::smoke::on("LITEBRISK_IDE_SMOKE_TYPING")
+            || crate::smoke::on("LITEBRISK_IDE_SMOKE_MDPREVIEW")
     })
 }
 
@@ -73,7 +75,7 @@ pub fn frame_begin() {
     }
 }
 
-/// Key-to-frame timing for `BRISK_SMOKE_TYPING`: when a key was sent and the buffer version
+/// Key-to-frame timing for `LITEBRISK_IDE_SMOKE_TYPING`: when a key was sent and the buffer version
 /// before it; an editor drawing a newer version marks the frame, whose probe paint records
 /// the time since the key.
 static KEY: Mutex<Option<(Instant, u64)>> = Mutex::new(None);

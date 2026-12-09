@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_OPEN=1` (on an empty scratch folder): how long opening a file takes, from the
+//! `LITEBRISK_IDE_SMOKE_OPEN=1` (on an empty scratch folder): how long opening a file takes, from the
 //! moment Enter would open it (Project / Recent Files call `open_file`) to the end of the
 //! first painted frame that shows it. Python files of 5k and 30k lines, three fresh copies
 //! of each (nothing cached for that path), plus the slowest frame in the 2 s after the open

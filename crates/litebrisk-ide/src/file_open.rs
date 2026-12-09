@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn extract_dirs() {
-        let base = std::env::temp_dir().join(format!("brisk-extract-dir-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("litebrisk-extract-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         assert_eq!(extract_dir(&base.join("a.zip")), base.join("a"));
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn extracts_a_zip_and_refuses_escapes() {
         use std::io::Write;
-        let base = std::env::temp_dir().join(format!("brisk-extract-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("litebrisk-extract-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         let zp = base.join("pack.zip");
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn extracts_a_tar_gz_with_the_system_tar() {
-        let base = std::env::temp_dir().join(format!("brisk-extract-tgz-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("litebrisk-extract-tgz-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("in").join("d")).unwrap();
         std::fs::write(base.join("in").join("d").join("a.txt"), "a").unwrap();

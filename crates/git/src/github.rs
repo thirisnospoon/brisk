@@ -1,5 +1,5 @@
 //! GitHub pull requests through the GitHub CLI (`gh`), as the Pull Requests tool window shows
-//! them. Brisk keeps no token of its own: `gh` signs in (`gh auth login`) and picks the
+//! them. Litebrisk IDE keeps no token of its own: `gh` signs in (`gh auth login`) and picks the
 //! repository from the folder's remotes, as it does in a terminal.
 //!
 //! Reading: the list (`gh pr list --json`), one pull request with its description, files,
@@ -931,9 +931,9 @@ pub struct Gh {
 pub const NO_GH: &str = "GitHub CLI (gh) is not installed. Install it from cli.github.com, run gh auth login, then Refresh.";
 
 impl Gh {
-    /// `gh` from `BRISK_GH` or PATH, for the repository at `root`; `None` when not installed.
+    /// `gh` from `LITEBRISK_IDE_GH` or PATH, for the repository at `root`; `None` when not installed.
     pub fn find(root: &Path) -> Option<Gh> {
-        let exe = std::env::var_os("BRISK_GH").map(PathBuf::from).or_else(|| which("gh"))?;
+        let exe = std::env::var_os("LITEBRISK_IDE_GH").map(PathBuf::from).or_else(|| which("gh"))?;
         Some(Gh { root: root.to_path_buf(), exe, repo: None })
     }
 
@@ -1254,11 +1254,11 @@ mod tests {
 
     #[test]
     fn repo_list() {
-        let text = r#"[{"description":"","name":"brisk","owner":{"id":"U1","login":"me"},"url":"https://github.com/me/brisk"},
+        let text = r#"[{"description":"","name":"litebrisk","owner":{"id":"U1","login":"me"},"url":"https://github.com/me/litebrisk"},
                       {"description":"Notes","name":"notes","owner":{"login":"me"},"url":"https://github.com/me/notes"},{"name":"x"}]"#;
         let v = parse_repo_list(text).unwrap();
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0], GhRepo { full_name: "me/brisk".into(), url: "https://github.com/me/brisk".into(), description: String::new() });
+        assert_eq!(v[0], GhRepo { full_name: "me/litebrisk".into(), url: "https://github.com/me/litebrisk".into(), description: String::new() });
         assert_eq!(v[1].description, "Notes");
     }
 
@@ -1346,18 +1346,19 @@ mod tests {
     }
 
     /// Writes to GitHub, so it is ignored by default. It only ever writes to the repository
-    /// `BRISK_PR_TEST_REPO` names (`owner/name`, a scratch one), on its pull request
-    /// `BRISK_PR_TEST_PR` (with at least one added line): a comment, a line comment, a reply,
+    /// `LITEBRISK_IDE_PR_TEST_REPO` names (`owner/name`, a scratch one), on its pull request
+    /// `LITEBRISK_IDE_PR_TEST_PR` (with at least one added line): a comment, a line comment, a reply,
     /// resolve and unresolve, a Comment review with a line comment. It never merges.
     /// `cargo test -p git -- --ignored live_writes`
     #[test]
-    #[ignore = "writes to GitHub: set BRISK_PR_TEST_REPO and BRISK_PR_TEST_PR"]
+    #[ignore = "writes to GitHub: set LITEBRISK_IDE_PR_TEST_REPO and LITEBRISK_IDE_PR_TEST_PR"]
     fn live_writes() {
-        let Ok(repo) = std::env::var("BRISK_PR_TEST_REPO") else {
-            eprintln!("BRISK_PR_TEST_REPO is not set: nothing is sent");
+        let Ok(repo) = std::env::var("LITEBRISK_IDE_PR_TEST_REPO") else {
+            eprintln!("LITEBRISK_IDE_PR_TEST_REPO is not set: nothing is sent");
             return;
         };
-        let number: u64 = std::env::var("BRISK_PR_TEST_PR").expect("BRISK_PR_TEST_PR: a pull request of the scratch repository").parse().expect("a number");
+        let number: u64 =
+            std::env::var("LITEBRISK_IDE_PR_TEST_PR").expect("LITEBRISK_IDE_PR_TEST_PR: a pull request of the scratch repository").parse().expect("a number");
         let gh = Gh::find(Path::new(".")).expect("gh on PATH").on_repo(&repo);
         let d = gh.view(number).unwrap();
         let diff = gh.diff(number).unwrap();
@@ -1368,7 +1369,7 @@ mod tests {
             })
             .expect("an added line");
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        let say = |what: &str| format!("Brisk live test {stamp}: {what}");
+        let say = |what: &str| format!("Litebrisk IDE live test {stamp}: {what}");
         gh.write(&Write::Comment { number, body: say("comment") }).unwrap();
         let note = LineNote { path, line, left: false, body: say("line comment") };
         let out = gh.write(&Write::LineComment { number, commit: d.head_oid.clone(), note: note.clone() }).unwrap();

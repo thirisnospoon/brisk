@@ -1,9 +1,9 @@
-//! `BRISK_SMOKE_PICKER=1` (on an empty scratch folder): the folder browser of Open… and New
+//! `LITEBRISK_IDE_SMOKE_PICKER=1` (on an empty scratch folder): the folder browser of Open… and New
 //! Project…. In `picker/` of the project it makes `alpha` (with `.git`), `beta` and `.hidden`,
 //! then checks: the listing (hidden folder left out, `alpha` marked as a project), the places
 //! (home and the drives), `↓` / `→` step into a folder and `Backspace` back up with it
 //! selected, Ctrl+H shows hidden folders, and New Project creates the typed folder and asks
-//! where to open it. With BRISK_TOUR_SYNC=<dir> it also asks for screenshots the way the tour
+//! where to open it. With LITEBRISK_IDE_TOUR_SYNC=<dir> it also asks for screenshots the way the tour
 //! does. Exits with code 1 on the first failed check.
 
 use crate::workspace::{PopupKind, Workspace};
@@ -51,9 +51,9 @@ async fn rows(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> (Pat
     last
 }
 
-/// With BRISK_TOUR_SYNC: asks the screenshot script for a picture and waits for it.
+/// With LITEBRISK_IDE_TOUR_SYNC: asks the screenshot script for a picture and waits for it.
 async fn shot(name: &str, cx: &AsyncWindowContext) {
-    let Some(dir) = std::env::var_os("BRISK_TOUR_SYNC").map(std::path::PathBuf::from) else { return };
+    let Some(dir) = std::env::var_os("LITEBRISK_IDE_TOUR_SYNC").map(std::path::PathBuf::from) else { return };
     wait(cx, 400).await;
     let _ = std::fs::write(dir.join(format!("{name}.ready")), name);
     for _ in 0..150 {

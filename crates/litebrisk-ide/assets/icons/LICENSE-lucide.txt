@@ -1,11 +1,11 @@
 Where the icons in this folder come from:
 
-- Brisk's own, drawn for this project and covered by Brisk's license (MIT OR Apache-2.0):
+- Litebrisk IDE's own, drawn for this project and covered by Litebrisk IDE's license (MIT OR Apache-2.0):
   tw-* (tool window and Run / Debug toolbar icons), ft-* (file types and folders),
   island-* (panel corners), dot, play-solid, stop-solid.
   ft-py-a / ft-py-b and ft-nb-a / ft-nb-b are simplified drawings of the Python and Jupyter
   logos, used only to mark files of those types. "Python" and the Python logos are trademarks
-  of the Python Software Foundation; "Jupyter" is a trademark of LF Charities. Brisk is not
+  of the Python Software Foundation; "Jupyter" is a trademark of LF Charities. Litebrisk IDE is not
   affiliated with either.
 - Modified Lucide icons: check-bold (check with a heavier stroke) and sort-failed (built from
   Lucide's arrow-up and x).

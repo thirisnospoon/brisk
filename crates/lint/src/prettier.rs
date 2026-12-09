@@ -1,6 +1,6 @@
 //! Prettier from the project's `node_modules`, as PyCharm uses it for Reformat Code when a
 //! project has it: the project's own version and config (`.prettierrc`, `package.json`),
-//! run with Node.js on the text, never installed by Brisk.
+//! run with Node.js on the text, never installed by Litebrisk IDE.
 
 use std::path::{Path, PathBuf};
 
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn finds_the_nearest() {
-        let d = std::env::temp_dir().join(format!("brisk-prettier-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-prettier-{}", std::process::id()));
         let bin = d.join("node_modules/prettier/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("prettier.cjs"), "").unwrap();

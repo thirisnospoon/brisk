@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_GITX=1` on an empty scratch folder: makes it a Git repository with a short
+//! `LITEBRISK_IDE_SMOKE_GITX=1` on an empty scratch folder: makes it a Git repository with a short
 //! history (two authors) and checks Annotate with Git Blame, and the other Git features
 //! added with it. Never run it on a real project: it commits there.
 
@@ -36,9 +36,9 @@ pub(in crate::workspace) fn commit_as(dir: &Path, who: &str, date: &str, msg: &s
     let _ = c.output();
 }
 
-/// `BRISK_SMOKE_GITX_HOLD=<phase>`: stop at that phase and keep the window open.
+/// `LITEBRISK_IDE_SMOKE_GITX_HOLD=<phase>`: stop at that phase and keep the window open.
 fn hold(phase: &str) -> bool {
-    std::env::var("BRISK_SMOKE_GITX_HOLD").is_ok_and(|v| v == phase)
+    std::env::var("LITEBRISK_IDE_SMOKE_GITX_HOLD").is_ok_and(|v| v == phase)
 }
 
 async fn pause(bg: &gpui::BackgroundExecutor, ms: u64) {
@@ -127,7 +127,7 @@ impl Workspace {
             }
             let _ = this.update(cx, |_, cx| {
                 eprintln!("smoke-gitx: done");
-                if std::env::var_os("BRISK_SMOKE_GITX_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_GITX_HOLD").is_none() {
                     cx.quit();
                 }
             });

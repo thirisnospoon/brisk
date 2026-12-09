@@ -256,7 +256,7 @@ impl Workspace {
 
     // --- Smoke --------------------------------------------------------------------------
 
-    /// BRISK_SMOKE_PROFILE=1|hold on an empty folder: writes `prof.py` (a slow loop, a
+    /// LITEBRISK_IDE_SMOKE_PROFILE=1|hold on an empty folder: writes `prof.py` (a slow loop, a
     /// recursive fib, many cheap calls), profiles it, checks the top rows, sorts by real
     /// clicks on the Call Count and Name headers, and opens a function by Enter.
     #[cfg(feature = "smoke")]
@@ -302,7 +302,7 @@ impl Workspace {
                 eprintln!("smoke-profile: window {}, status {:?}", this.bottom == Some(BottomTool::Profiler), this.status);
                 eprintln!("smoke-profile: by own time {:?}", top(this, 3, cx));
             });
-            if std::env::var("BRISK_SMOKE_PROFILE").as_deref() == Ok("hold") {
+            if std::env::var("LITEBRISK_IDE_SMOKE_PROFILE").as_deref() == Ok("hold") {
                 return;
             }
             // Real clicks on the headers.

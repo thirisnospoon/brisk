@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn project_respects_gitignore() {
-        let dir = std::env::temp_dir().join(format!("brisk-todo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-todo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("build")).unwrap();
         std::fs::create_dir_all(dir.join(".git")).unwrap();

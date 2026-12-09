@@ -5,7 +5,7 @@
 # paging through a 1M-row frame sorts it once, not on every page.
 
 
-def _brisk_page(o, a, b, sort, asc, flt, fmt, gen):
+def _litebrisk_page(o, a, b, sort, asc, flt, fmt, gen):
     import json
     import sys
 
@@ -26,7 +26,7 @@ def _brisk_page(o, a, b, sort, asc, flt, fmt, gen):
 
     try:
         kind = type(o).__name__
-        cache = sys.__dict__.setdefault("_brisk_dv_cache", {})
+        cache = sys.__dict__.setdefault("_litebrisk_dv_cache", {})
         if pd is not None and isinstance(o, pd.Series):
             o = o.to_frame()
         if pd is not None and isinstance(o, pd.DataFrame):

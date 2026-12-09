@@ -213,7 +213,7 @@ enum PopupKind {
     Signature,
     /// F6 in the editor: the module to move the function or class to.
     MoveTo,
-    /// Brisk's folder picker (Open…, New Project…): a path and its subfolders.
+    /// Litebrisk IDE's folder picker (Open…, New Project…): a path and its subfolders.
     /// The project widget: New Project…, Open…, recent projects.
     Projects,
     /// "Open Project": This Window / New Window.
@@ -671,7 +671,7 @@ impl Workspace {
             // The symbol index saved last time: Search Everywhere works before the walk ends.
             this.ensure_symbols(cx);
         });
-        if std::env::var_os("BRISK_BUDGET").is_some() {
+        if std::env::var_os("LITEBRISK_IDE_BUDGET").is_some() {
             cx.defer_in(window, |this: &mut Self, window, cx| this.budget_probe(window, cx));
         }
         budget_probe::mark("smoke_hooks");
@@ -3801,7 +3801,7 @@ mod action_score_tests {
 }
 
 /// A folder for display: the home folder as `~`, and the middle of a long path as `…`
-/// (`~\…\Temp\brisk-ux`), so the end of the path, the part that tells folders apart, stays.
+/// (`~\…\Temp\litebrisk-ux`), so the end of the path, the part that tells folders apart, stays.
 pub(crate) fn short_dir(p: &std::path::Path) -> String {
     const SEP: char = '\\';
     let full = p.display().to_string();

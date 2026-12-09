@@ -1,6 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=setup.rc");
-    println!("cargo:rerun-if-changed=../../assets/brisk.ico");
+    println!("cargo:rerun-if-changed=../../assets/litebrisk-ide.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
         let mut nums: Vec<String> = version.split(['.', '-']).take(3).map(|s| s.parse::<u32>().unwrap_or(0).to_string()).collect();
@@ -10,7 +10,7 @@ fn main() {
             .expect("setup.rc")
             .replace("@VERSION_COMMAS@", &nums.join(","))
             .replace("@VERSION@", &version)
-            .replace("@ICON@", &format!("{here}/../../assets/brisk.ico"));
+            .replace("@ICON@", &format!("{here}/../../assets/litebrisk-ide.ico"));
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("setup.rc");
         std::fs::write(&out, rc).expect("write setup.rc");
         embed_resource::compile(&out, embed_resource::NONE).manifest_optional().unwrap();

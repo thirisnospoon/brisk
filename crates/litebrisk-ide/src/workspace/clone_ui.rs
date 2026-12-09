@@ -64,7 +64,7 @@ fn field(text: &str, cx: &mut Context<Workspace>) -> Entity<Editor> {
 }
 
 /// Where clones go by default: the folder that holds the recent projects (the most common
-/// parent), else `~/PycharmProjects` if it exists, else `~/BriskProjects`.
+/// parent), else `~/PycharmProjects` if it exists, else `~/LitebriskProjects`.
 pub(super) fn default_parent(recent: &[PathBuf], home: Option<&Path>) -> PathBuf {
     let mut counts: Vec<(PathBuf, usize)> = Vec::new();
     for p in recent.iter().filter_map(|p| p.parent()) {
@@ -83,7 +83,7 @@ pub(super) fn default_parent(recent: &[PathBuf], home: Option<&Path>) -> PathBuf
     if pycharm.is_dir() {
         pycharm
     } else {
-        home.join("BriskProjects")
+        home.join("LitebriskProjects")
     }
 }
 
@@ -495,7 +495,7 @@ mod tests {
         let recent = vec![PathBuf::from("/w/a"), PathBuf::from("/x/b"), PathBuf::from("/x/c")];
         assert_eq!(default_parent(&recent, None), PathBuf::from("/x"));
         assert_eq!(default_parent(&recent[..1], None), PathBuf::from("/w"));
-        let home = std::env::temp_dir().join(format!("brisk-clone-home-{}", std::process::id()));
-        assert_eq!(default_parent(&[], Some(&home)), home.join("BriskProjects"));
+        let home = std::env::temp_dir().join(format!("litebrisk-clone-home-{}", std::process::id()));
+        assert_eq!(default_parent(&[], Some(&home)), home.join("LitebriskProjects"));
     }
 }

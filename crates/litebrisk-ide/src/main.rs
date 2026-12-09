@@ -1,6 +1,6 @@
-//! Brisk — a lightweight IDE with PyCharm's layout, keymap and behavior.
+//! Litebrisk IDE — a lightweight IDE with PyCharm's layout, keymap and behavior.
 //!
-//! Usage: `brisk [project-dir | file]`: a file opens in the window of its project when one
+//! Usage: `litebrisk-ide [project-dir | file]`: a file opens in the window of its project when one
 //! runs, else in a new window of its project folder; nothing reopens the last project.
 
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
@@ -44,16 +44,29 @@ use workspace::Workspace;
 fn main() {
     platform::process::harden_dll_search();
     #[cfg(feature = "smoke")]
-    if smoke::on("BRISK_SMOKE_SOAK") {
+    if smoke::on("LITEBRISK_IDE_SMOKE_SOAK") {
         alloc_count::start();
     }
     workspace::budget_probe::mark("main");
+    old_name_env();
+    // Smokes keep their settings under `APPDATA`, which a smoke run points at a scratch
+    // folder; the settings folder itself is in the home folder.
+    if smoke::active() && std::env::var_os(platform::dirs::CONFIG_DIR_VAR).is_none() {
+        if let Some(a) = std::env::var_os("APPDATA").filter(|a| !a.is_empty()) {
+            std::env::set_var(platform::dirs::CONFIG_DIR_VAR, PathBuf::from(a).join(platform::dirs::NAME));
+        }
+    }
     crash::install();
+    // Brisk, the old name, kept its settings elsewhere: they move over once, before anything
+    // reads them (the recent projects just below).
+    if let Err(e) = platform::dirs::migrate_old_config() {
+        eprintln!("cannot copy the settings of Litebrisk IDE: {e}");
+    }
     // Absolute, without the Windows verbatim prefix so paths display normally (a share stays
     // `\\server\share`, not the relative `UNC\server\share`).
     let clean = |p: PathBuf| platform::fs::canonicalize(&p);
     let arg = std::env::args().nth(1).map(PathBuf::from).map(clean);
-    // "Edit with Brisk" and `brisk file.py`: a window that already has the project takes it.
+    // "Edit with Litebrisk IDE" and `litebrisk-ide file.py`: a window that already has the project takes it.
     if let Some(a) = arg.as_ref().filter(|_| !smoke::active()) {
         if platform::instance::hand_over(a) {
             return;
@@ -94,6 +107,7 @@ fn main() {
     // on it is not the project's: Windows finds programs started by bare name there.
     platform::process::leave_current_dir();
     // Before the project joins the recent list, which the first trust check trusts.
+    project::migrate_old_folder(&root);
     workspace::decide_trust(&root);
     workspace::project_ui::remember_project(&root);
     // Read while the window is being set up: Search Everywhere works as the project opens.
@@ -111,10 +125,22 @@ fn main() {
             history::cleanup();
         })
         .ok();
+    // A copy installed as Litebrisk IDE and updated in place: its shortcuts and menu entries move
+    // to the new name (PowerShell makes the shortcuts, so not on the UI's way).
+    if !smoke::active() {
+        std::thread::Builder::new()
+            .name("old-install-entries".into())
+            .spawn(|| {
+                if let Some(Err(e)) = platform::install::migrate_old_install(env!("CARGO_PKG_VERSION")) {
+                    eprintln!("cannot move the Windows entries of Litebrisk IDE: {e}");
+                }
+            })
+            .ok();
+    }
 
     Application::new().with_assets(icons::Assets).run(move |cx: &mut App| {
         workspace::budget_probe::mark("app_run");
-        // Fonts shipped next to the exe (or in BRISK_FONT_DIR): .ttf / .otf files are added to
+        // Fonts shipped next to the exe (or in LITEBRISK_IDE_FONT_DIR): .ttf / .otf files are added to
         // the text system, so the UI does not depend on what Windows has installed.
         for dir in platform::fonts::extra_dirs() {
             let fonts: Vec<std::borrow::Cow<'static, [u8]>> = std::fs::read_dir(&dir)
@@ -132,7 +158,7 @@ fn main() {
         }
         workspace::budget_probe::mark("fonts");
         let window_bounds = window_state::initial(cx);
-        let title = format!("{} – Brisk", root.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+        let title = format!("{} – Litebrisk IDE", root.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
             // On Windows the toolbar is the title bar, as in PyCharm's new UI: it drags the window
@@ -173,4 +199,17 @@ fn main() {
         cx.activate(true);
         stall::start(cx);
     });
+}
+
+/// Variables named for Brisk, the old name (`BRISK_PYPI_INDEX`, `BRISK_TSC`, …), still work:
+/// each one counts as its `LITEBRISK_IDE_` twin unless that is set too. Runs first, while the
+/// process has one thread.
+fn old_name_env() {
+    for (k, v) in std::env::vars_os() {
+        let Some(rest) = k.to_str().and_then(|k| k.strip_prefix("BRISK_")) else { continue };
+        let new = format!("LITEBRISK_IDE_{rest}");
+        if std::env::var_os(&new).is_none() {
+            std::env::set_var(new, v);
+        }
+    }
 }

@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn prepares_with_variables_and_files() {
-        let dir = std::env::temp_dir().join(format!("brisk-http-prep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("litebrisk-http-prep-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("data.json"), "{\"from\": \"file\"}").unwrap();
         std::fs::write(dir.join(vars::ENV_FILE), r#"{"dev": {"host": "127.0.0.1:9"}}"#).unwrap();

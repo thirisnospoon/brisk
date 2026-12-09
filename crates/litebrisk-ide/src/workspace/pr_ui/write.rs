@@ -591,7 +591,7 @@ impl PrModel {
         col.child(methods).into_any_element()
     }
 
-    /// `BRISK_SMOKE_PULLS=write`: the bar for each kind, up to the question, never sent.
+    /// `LITEBRISK_IDE_SMOKE_PULLS=write`: the bar for each kind, up to the question, never sent.
     #[cfg(feature = "smoke")]
     pub(super) fn smoke_write_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) -> String {
         match step {

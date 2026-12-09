@@ -89,7 +89,7 @@ fn verifying_ssl_modes_are_kept() {
 
 #[test]
 fn sqlite_end_to_end() {
-    let dir = std::env::temp_dir().join(format!("brisk-db-{}", new_id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-db-{}", new_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut ds = DataSource::new(Driver::Sqlite);
     ds.file = "test.db".into();
@@ -128,7 +128,7 @@ fn sqlite_end_to_end() {
 fn sqlite_cancel() {
     let dir = std::env::temp_dir();
     let mut ds = DataSource::new(Driver::Sqlite);
-    ds.file = dir.join(format!("brisk-cancel-{}.db", new_id())).to_string_lossy().into_owned();
+    ds.file = dir.join(format!("litebrisk-cancel-{}.db", new_id())).to_string_lossy().into_owned();
     let mut c = connect(&ds, "", &dir).unwrap();
     let cancel = c.canceller();
     let t = std::thread::spawn(move || {
@@ -146,7 +146,7 @@ fn sqlite_cancel() {
 
 #[test]
 fn config_and_idea_import() {
-    let root = std::env::temp_dir().join(format!("brisk-cfg-{}", new_id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-cfg-{}", new_id()));
     std::fs::create_dir_all(root.join(".idea")).unwrap();
     std::fs::write(
         root.join(".idea/dataSources.xml"),
@@ -186,8 +186,8 @@ fn config_and_idea_import() {
 /// the settings folder is replaced, the same way on every load.
 #[test]
 fn unsafe_ids_are_replaced() {
-    let root = std::env::temp_dir().join(format!("brisk-db-ids-{}", new_id()));
-    std::fs::create_dir_all(root.join(".brisk")).unwrap();
+    let root = std::env::temp_dir().join(format!("litebrisk-db-ids-{}", new_id()));
+    std::fs::create_dir_all(root.join(".litebrisk-ide")).unwrap();
     let json = r#"{"dataSources": [
         {"id": "..\\..\\..\\Startup", "name": "a", "driver": "postgres"},
         {"id": "../x", "name": "b", "driver": "postgres"},
@@ -249,7 +249,7 @@ fn root_certificate_from_the_url() {
 
 #[test]
 fn root_certificate_files() {
-    let dir = std::env::temp_dir().join(format!("brisk-ca-{}", new_id()));
+    let dir = std::env::temp_dir().join(format!("litebrisk-ca-{}", new_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let missing = root_certs(&dir.join("none.pem")).err().unwrap();
     assert!(missing.contains("none.pem"), "{missing}");
@@ -297,7 +297,7 @@ fn password_saved_under_the_id_is_migrated() {
     assert_eq!(ds.saved_password_in(|_| None, |_, _| Ok(()), |_| {}), None);
 }
 
-/// Live server tests: `BRISK_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres cargo test -p db -- --ignored`
+/// Live server tests: `LITEBRISK_IDE_TEST_PG_URL=postgresql://postgres:pw@127.0.0.1:5432/postgres cargo test -p db -- --ignored`
 fn live(var: &str) -> Option<(DataSource, String)> {
     let url = std::env::var(var).ok()?;
     let mut ds = DataSource::new(Driver::Postgres);
@@ -314,7 +314,7 @@ fn run1(c: &mut dyn Connection, sql: &str) -> QueryOutput {
 #[test]
 #[ignore]
 fn postgres_live() {
-    let Some((mut ds, pw)) = live("BRISK_TEST_PG_URL") else { return eprintln!("BRISK_TEST_PG_URL not set") };
+    let Some((mut ds, pw)) = live("LITEBRISK_IDE_TEST_PG_URL") else { return eprintln!("LITEBRISK_IDE_TEST_PG_URL not set") };
     let root = std::env::temp_dir();
     let v = test_connection(&ds, &pw, &root).unwrap();
     assert!(v.starts_with("PostgreSQL "), "{v}");
@@ -381,7 +381,7 @@ fn postgres_live() {
 #[test]
 #[ignore]
 fn mysql_live() {
-    let Some((ds, pw)) = live("BRISK_TEST_MYSQL_URL") else { return eprintln!("BRISK_TEST_MYSQL_URL not set") };
+    let Some((ds, pw)) = live("LITEBRISK_IDE_TEST_MYSQL_URL") else { return eprintln!("LITEBRISK_IDE_TEST_MYSQL_URL not set") };
     let root = std::env::temp_dir();
     let v = test_connection(&ds, &pw, &root).unwrap();
     assert!(v.starts_with("MySQL ") || v.starts_with("MariaDB "), "{v}");
@@ -515,7 +515,7 @@ fn database_url_from_env() {
     assert_eq!(env_value("DATABASE_URL=sqlite:///app.db # dev\nOTHER=1", "DATABASE_URL").as_deref(), Some("sqlite:///app.db"));
     assert_eq!(env_value("DATABASE_URL='x#y'", "DATABASE_URL").as_deref(), Some("x#y"));
     assert_eq!(env_value("NOT_DATABASE_URL=1", "DATABASE_URL"), None);
-    let root = std::env::temp_dir().join(format!("brisk-db-env-{}", new_id()));
+    let root = std::env::temp_dir().join(format!("litebrisk-db-env-{}", new_id()));
     std::fs::create_dir_all(&root).unwrap();
     assert!(find_env_source(&root).is_none());
     std::fs::write(root.join(".env"), "DEBUG=1\nDATABASE_URL=${PG_URL}\n").unwrap();
@@ -694,7 +694,7 @@ fn trigger_bodies_stay_whole() {
 #[test]
 #[ignore]
 fn postgres_live_tree_and_edits() {
-    let Some((ds, pw)) = live("BRISK_TEST_PG_URL") else { return eprintln!("BRISK_TEST_PG_URL not set") };
+    let Some((ds, pw)) = live("LITEBRISK_IDE_TEST_PG_URL") else { return eprintln!("LITEBRISK_IDE_TEST_PG_URL not set") };
     let mut c = connect(&ds, &pw, &std::env::temp_dir()).unwrap();
     let c = c.as_mut();
     let _ = execute(c, "drop schema if exists brisk_e cascade", 10);

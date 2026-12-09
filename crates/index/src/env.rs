@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn built_once_per_set_of_packages() {
-        let d = std::env::temp_dir().join(format!("brisk-env-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("litebrisk-env-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let site = d.join("venv/Lib/site-packages");
         let cache = d.join("cache");

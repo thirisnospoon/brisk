@@ -1,4 +1,4 @@
-//! `BRISK_SMOKE_SCROLL=1` (on an empty scratch folder; it writes a 20k-file folder, a 2000-commit
+//! `LITEBRISK_IDE_SMOKE_SCROLL=1` (on an empty scratch folder; it writes a 20k-file folder, a 2000-commit
 //! git history, 1000 pytest tests and a 5000-definition file there): fills the long lists with
 //! large data, then scrolls each one for ~2 s with real WM_MOUSEWHEEL messages and prints the
 //! frame times (p50 / p95 / max, from `stall::frame_*`) and the worst main-thread stall. Exits
@@ -176,7 +176,7 @@ async fn best(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext, at: At)
 
 impl Workspace {
     pub(in crate::workspace) fn list_scroll_smoke(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let arg = std::env::var("BRISK_SMOKE_SCROLL").unwrap_or_default();
+        let arg = std::env::var("LITEBRISK_IDE_SMOKE_SCROLL").unwrap_or_default();
         let hold = arg == "hold";
         let only = (!hold && arg != "1" && !arg.is_empty()).then(|| arg.clone());
         let root = self.root.clone();

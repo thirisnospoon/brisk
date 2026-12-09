@@ -682,7 +682,7 @@ impl Workspace {
         }
     }
 
-    /// `BRISK_SMOKE_RUN=<file>`: Ctrl+Shift+F10 on the file, wait for it, print the console
+    /// `LITEBRISK_IDE_SMOKE_RUN=<file>`: Ctrl+Shift+F10 on the file, wait for it, print the console
     /// and follow the first traceback link.
     #[cfg(feature = "smoke")]
     pub(super) fn run_smoke(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -722,7 +722,7 @@ impl Workspace {
                         let at = this.active_editor().map(|e| (e.read(cx).path.clone(), e.read(cx).caret_line_col()));
                         eprintln!("smoke-run: test source -> {at:?}");
                     }
-                    if std::env::var_os("BRISK_SMOKE_RERUN_FAILED").is_some() {
+                    if std::env::var_os("LITEBRISK_IDE_SMOKE_RERUN_FAILED").is_some() {
                         let r = p.update(cx, |p, cx| {
                             cx.notify();
                             p.rerun_failed()
@@ -744,7 +744,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// `BRISK_SMOKE_RUNWIN=1` (on an empty folder): writes `ask.py` (input()), `main.py`,
+    /// `LITEBRISK_IDE_SMOKE_RUNWIN=1` (on an empty folder): writes `ask.py` (input()), `main.py`,
     /// `sleep.py` and `w1.py`…`w5.py` into the project root and checks stdin,
     /// save-before-run, tabs, toggles, Clear All and saving a temporary configuration.
     #[cfg(feature = "smoke")]
@@ -851,7 +851,7 @@ impl Workspace {
                 eprintln!("smoke-runwin: soft wrap {} cols {cols}", p.read(cx).soft_wrap);
                 p.update(cx, |p, _| p.toggle_scroll_to_end());
                 eprintln!("smoke-runwin: scroll to end -> {}", p.read(cx).scroll_to_end);
-                let hold = std::env::var_os("BRISK_SMOKE_RUNWIN_HOLD").is_some();
+                let hold = std::env::var_os("LITEBRISK_IDE_SMOKE_RUNWIN_HOLD").is_some();
                 if !hold {
                     p.update(cx, |p, _| p.clear());
                     eprintln!("smoke-runwin: clear -> {:?}", p.read(cx).active_text());
@@ -879,7 +879,7 @@ impl Workspace {
                 eprintln!("smoke-runwin: after stop -> {:?}", this.runs.panel.as_ref().map(|p| p.read(cx).run_tabs()));
                 eprintln!("smoke-runwin: columns with soft wrap off -> {:?}", this.runs.panel.as_ref().map(|p| p.read(cx).columns()));
                 eprintln!("smoke-runwin: done");
-                if std::env::var_os("BRISK_SMOKE_RUNWIN_HOLD").is_none() {
+                if std::env::var_os("LITEBRISK_IDE_SMOKE_RUNWIN_HOLD").is_none() {
                     cx.quit();
                 }
             });
