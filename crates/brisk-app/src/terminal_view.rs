@@ -116,6 +116,15 @@ const FRAME: std::time::Duration = std::time::Duration::from_millis(8);
 pub(crate) static PUMP_NOTIFIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub(crate) static PANEL_RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// What typing `line` and Enter sends to a shell. The line may come from a project file (a
+/// run configuration's parameters), so control characters other than tab go: a newline
+/// would run a second command, an escape would drive the terminal.
+fn typed_line(line: &str) -> String {
+    let mut s: String = line.chars().filter(|&c| c == '\t' || !c.is_control()).collect();
+    s.push('\r');
+    s
+}
+
 /// A grid row as text plus the cell column of every character.
 fn row_text(cells: &[brisk_terminal::CellView]) -> (String, Vec<usize>) {
     let mut s = String::new();
@@ -627,9 +636,9 @@ sys.exit(r)";
         self.activation = a;
     }
 
-    /// Type a line into the active shell and press Enter (smoke tests).
+    /// Type a line into the active shell and press Enter (Open in Terminal, smoke tests).
     pub fn type_line(&self, line: &str) {
-        self.type_text(&format!("{line}\r"));
+        self.type_text(&typed_line(line));
     }
 
     /// Type text into the active shell (smoke tests).
@@ -1628,6 +1637,12 @@ fn is_python(program: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_lines_carry_no_control_characters() {
+        assert_eq!(typed_line("python a.py\t-x"), "python a.py\t-x\r");
+        assert_eq!(typed_line("a\r\nrm -rf x\u{1b}[2J\u{7}\u{9b}b"), "arm -rf x[2Jb\r");
+    }
 
     #[test]
     fn only_python_is_wrapped() {
