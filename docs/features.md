@@ -157,6 +157,17 @@ This page lists what works today. Brisk follows PyCharm's layout, keymap and beh
 - Nothing of this is loaded until a Markdown file is opened.
 - Limitations: scrolling is synced one way (editor to preview). Table columns share the width equally. No math, Mermaid diagrams or front matter, and no remote images.
 
+### Jupyter notebooks
+
+- A `.ipynb` file opens in a notebook tab: Markdown cells rendered, code cells as editors that grow with their text, each with its `[n]:` count and its outputs under it. Outputs show text, errors (traceback without colors), PNG, JPEG and SVG pictures and Markdown; HTML-only output has Open in Browser. Each text output has a Copy button. Long text is cut at 1,000 lines.
+- Cells run in a Jupyter kernel of the project interpreter, started with the first run, in the notebook's folder, with the project root and source roots on `PYTHONPATH`. The interpreter needs `ipykernel`; without it the notebook says so and offers Install ipykernel. Brisk talks to the kernel through a small Python bridge (`jupyter_client`), so the download carries no ZeroMQ library.
+- `Shift+Enter` runs the cell and moves to the next one (adding a code cell after the last), `Ctrl+Enter` runs it in place. `Up` on a cell's first line and `Down` on its last move between cells. `Esc` in a Markdown cell shows it rendered; a double click edits it again.
+- Toolbar: Run All, Interrupt, Restart, Clear All Outputs, add a code or Markdown cell below the selected one, and the kernel's state. The selected cell has Code / Markdown, Move Up, Move Down and Delete.
+- A failing cell stops the cells queued after it, as in Jupyter. `input()` is not supported.
+- Saved with the other files, in Jupyter's own format (sorted keys, one-space indent, text as lists of lines): a notebook Jupyter wrote and Brisk did not change is written back byte for byte. Metadata, attachments and fields Brisk does not know are kept. A file that is not a notebook shows why and is never written.
+- Restricted mode: cells do not run until the project is trusted. A remote (SSH) interpreter is not used for notebooks.
+- Limitations: no widgets, interactive plots, completion inside cells, debugging of cells, or reloading a notebook changed on disk while it is open.
+
 ### Compare files
 
 - Select two files in the Project view (`Ctrl+click` or `Shift+click`) and press `Ctrl+D`, or use Compare Files in the right-click menu: the side-by-side diff opens, the first file on the left (read-only) and the second on the right, editable and saved like any open file.

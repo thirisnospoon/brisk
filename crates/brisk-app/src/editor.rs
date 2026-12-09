@@ -209,6 +209,9 @@ pub struct Editor {
     lines: lines::LinesState,
     /// A one-line input (search fields): no find bar of its own, Enter is handled by the owner.
     pub is_field: bool,
+    /// The editor is exactly as tall as its text (a notebook cell): it never scrolls
+    /// vertically, and the wheel scrolls what is around it.
+    pub fit_height: bool,
     /// The tab title of a pathless editor ("df (value)"), instead of "untitled".
     pub title_override: Option<String>,
     /// Collapsed regions.
@@ -506,6 +509,7 @@ impl Editor {
             last_replace: String::new(),
             lines: Default::default(),
             is_field: false,
+            fit_height: false,
             title_override: None,
             folds: Default::default(),
             bookmarks: Default::default(),
@@ -614,6 +618,7 @@ impl Editor {
             last_replace: String::new(),
             lines: Default::default(),
             is_field: false,
+            fit_height: false,
             title_override: None,
             folds: Default::default(),
             bookmarks: Default::default(),
@@ -1112,8 +1117,7 @@ impl Editor {
     }
 
     fn clamp_scroll(&mut self) {
-        let max = (self.display_rows().saturating_sub(1)) as f32 * line_height();
-        self.scroll_y = self.scroll_y.clamp(0.0, max.max(0.0));
+        self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll_y().max(0.0));
         self.clamp_scroll_x();
     }
 
@@ -1648,6 +1652,10 @@ impl Editor {
             }
             self.clamp_scroll();
             window.refresh();
+            return;
+        }
+        if self.fit_height && !e.modifiers.shift && d.x == px(0.) {
+            // Up and down belong to the list around (the notebook).
             return;
         }
         // A mouse wheel moves in steps of lines: glide there instead of jumping. Touchpads send
@@ -2562,7 +2570,9 @@ impl Element for EditorElement {
         let mut under: Vec<gpui::PaintQuad> = Vec::new();
         let mut carets: Vec<gpui::PaintQuad> = Vec::new();
         // Current line (not in a one-line field).
-        if !ed.is_field && b.selections.iter().all(|s| s.is_empty()) {
+        // A notebook cell without the keyboard has no caret line.
+        let idle_cell = ed.fit_height && !focused;
+        if !ed.is_field && !idle_cell && b.selections.iter().all(|s| s.is_empty()) {
             for s in &b.selections {
                 let (l, _) = b.pos_to_line_col(s.head);
                 if idx_of(l).is_some() {
@@ -2714,7 +2724,7 @@ impl Element for EditorElement {
                 rounded::push(&parts, rounded::MARK, scale, color, under);
             }
         };
-        for r in &pp.marks.occurrences {
+        for r in pp.marks.occurrences.iter().filter(|_| !idle_cell) {
             mark_fill(r, Theme::occurrence(), &mut under);
         }
         for r in &pp.marks.brackets {

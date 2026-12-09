@@ -64,6 +64,45 @@ type CodeSpans = Vec<Vec<(Range<usize>, Highlight)>>;
 
 /// The local image files of a document that exist, by the image's `src` (trimmed).
 type Images = std::collections::HashMap<String, PathBuf>;
+/// What a click on a link does.
+pub type OnLink = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;
+
+/// Markdown parsed for drawing outside the preview (notebook cells): the blocks, the
+/// highlights of their code blocks and their local images.
+pub struct Prepared {
+    doc: Document,
+    code: CodeSpans,
+    images: Images,
+    code_ix: Vec<usize>,
+}
+
+impl Prepared {
+    pub fn new(text: &str, dir: &Path) -> Prepared {
+        let doc = brisk_markdown::parse(text);
+        let code = highlight_code(&doc);
+        let images = image_files(&doc, dir);
+        let code_ix = code_starts(&doc);
+        Prepared { doc, code, images, code_ix }
+    }
+
+    /// The blocks in a column, in the preview's look (no padding around them).
+    pub fn render(&self, on_link: OnLink) -> AnyElement {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .font_family(ui_font())
+            .text_size(ui_px(14.))
+            .line_height(gpui::relative(1.5))
+            .text_color(Theme::text())
+            .children(self.doc.blocks.iter().enumerate().map(|(ix, b)| {
+                let mut r = Render { images: &self.images, code: &self.code, code_ix: self.code_ix[ix], on_link: on_link.clone(), block: ix, seq: 0 };
+                r.block(b, 0)
+            }))
+            .into_any_element()
+    }
+}
 
 /// The file a relative or local link or image `path` (already percent-decoded) names, from
 /// the document's folder `dir`. None for a network path, a device, or a URL of another
@@ -368,6 +407,9 @@ impl MarkdownView {
         let code = self.code.clone();
         let images = self.images.clone();
         let weak = cx.entity().downgrade();
+        let on_link: OnLink = std::rc::Rc::new(move |url, cx| {
+            let _ = weak.update(cx, |v, cx| v.open_link(url, cx));
+        });
         // Each code block's index in document order, for its highlights.
         let code_ix = Arc::new(code_starts(&doc));
         let body = if doc.blocks.is_empty() {
@@ -377,7 +419,7 @@ impl MarkdownView {
             list(self.list.clone(), move |ix, _, _| {
                 let Some(b) = doc.blocks.get(ix) else { return div().into_any_element() };
                 let _s = crate::stall::span("markdown.block");
-                let mut r = Render { images: &images, code: &code, code_ix: code_ix[ix], weak: weak.clone(), block: ix, seq: 0 };
+                let mut r = Render { images: &images, code: &code, code_ix: code_ix[ix], on_link: on_link.clone(), block: ix, seq: 0 };
                 div().w_full().px(px(28.)).pb(px(12.)).when(ix == 0, |d| d.pt(px(18.))).child(r.block(b, 0)).into_any_element()
             })
             .size_full()
@@ -561,7 +603,7 @@ struct Render<'a> {
     code: &'a CodeSpans,
     /// The next code block's index in document order.
     code_ix: usize,
-    weak: WeakEntity<MarkdownView>,
+    on_link: OnLink,
     block: usize,
     /// Numbers the clickable texts inside the block.
     seq: usize,
@@ -581,13 +623,8 @@ impl Render<'_> {
         }
         let ranges = links.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>();
         let urls = links.into_iter().map(|(_, u)| u).collect::<Vec<_>>();
-        let weak = self.weak.clone();
-        InteractiveText::new(self.id(), styled)
-            .on_click(ranges, move |i, _, cx| {
-                let url = urls[i].clone();
-                let _ = weak.update(cx, |v, cx| v.open_link(&url, cx));
-            })
-            .into_any_element()
+        let on_link = self.on_link.clone();
+        InteractiveText::new(self.id(), styled).on_click(ranges, move |i, _, cx| on_link(&urls[i], cx)).into_any_element()
     }
 
     fn image(&mut self, im: &brisk_markdown::Image) -> AnyElement {
@@ -615,15 +652,8 @@ impl Render<'_> {
         };
         match &im.link {
             Some(url) => {
-                let (weak, url) = (self.weak.clone(), url.clone());
-                div()
-                    .id(self.id())
-                    .cursor_pointer()
-                    .child(el)
-                    .on_click(move |_, _, cx| {
-                        let _ = weak.update(cx, |v, cx| v.open_link(&url, cx));
-                    })
-                    .into_any_element()
+                let (on_link, url) = (self.on_link.clone(), url.clone());
+                div().id(self.id()).cursor_pointer().child(el).on_click(move |_, _, cx| on_link(&url, cx)).into_any_element()
             }
             None => el,
         }

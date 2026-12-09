@@ -21,6 +21,7 @@ mod keys;
 mod links;
 mod markdown_view;
 mod merge_view;
+mod notebook_view;
 mod paint_now;
 mod recovery;
 mod scrollbar;

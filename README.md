@@ -138,6 +138,8 @@ The full list, including the places where Brisk deliberately differs from PyChar
 - Compare any two files, or a file with the clipboard, in the side-by-side diff.
 - Pictures open in a tab of their own; PDF and office documents in their system app; an
   archive offers to extract itself next to the original.
+- Jupyter notebooks: code and Markdown cells with their outputs (text, errors, plots), run
+  in a kernel of the project interpreter with Shift+Enter or Run All.
 - Distraction Free and Zen modes; export and import of settings as one zip.
 - Typing stays smooth in big files while language servers are busy: outline, reparse
   and folding of large files run in the background.
@@ -218,14 +220,15 @@ The full list, including the places where Brisk deliberately differs from PyChar
 
 - Full code insight covers Python, JavaScript, TypeScript and Vue. JSON, TOML, YAML,
   HTML and CSS get highlighting and some navigation, other languages highlighting only.
-- No plugins, no WSL interpreters, no Jupyter notebook editor.
+- No plugins and no WSL interpreters. Notebooks cover running cells and their outputs, not
+  widgets, interactive plots or debugging a cell.
 - Windows only. GPUI runs on macOS and Linux, and Brisk's OS-specific code sits behind
   one interface per concern, but the Linux build is not released yet.
 - Far fewer features than PyCharm overall. It covers everyday editing, running,
   debugging, testing and Git for a Python project, not everything a full IDE does.
 
-If you need Jupyter, plugins and macOS today, PyCharm is right there, and we will not be
-offended. Much.
+If you need plugins, Jupyter widgets and macOS today, PyCharm is right there, and we will
+not be offended. Much.
 
 ## Brisk, PyCharm and VS Code compared
 
@@ -295,7 +298,7 @@ for the unit and UI smoke tests.
 - Developers who prefer native desktop applications to Electron or JVM ones.
 - Anyone who wants a free, open-source, portable Python IDE they can unpack and run.
 
-If you need Jupyter, plugins, macOS or Linux, it is not there yet (Linux is next).
+If you need plugins, macOS or Linux, it is not there yet (Linux is next).
 
 ## Architecture and technology
 
@@ -385,6 +388,7 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
+- **Next release:** Jupyter notebooks.
 - **New in 0.7.3:** partial commit by line and checks before commit; interactive
   rebase; Get from Version Control; Markdown preview; an HTTP client for `.http` files;
   Compare Files and Compare with Clipboard; usages counts above definitions; Auto-test;

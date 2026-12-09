@@ -375,6 +375,14 @@ Folder: empty. Writes a 40×20 `pic.png` and a `pack.zip` of two files.
 
 Checks: the picture opens in an image tab (no editor tab) that reads its size as 40 × 20; opening the archive adds no tab and offers Extract to “pack”, Open in System App and Cancel; Extract makes `pack/` with both files and the Project tree shows it; a second Extract would go to `pack (2)`. `=image` or `=archive` stays open on that step for `scripts/ui-shot.ps1`. PDF and office files are not opened here (that would start their system app); `file_open` unit tests cover which kind a file is.
 
+### `BRISK_SMOKE_NOTEBOOK=1`
+
+Folder: empty. Writes `demo.ipynb` (a Markdown cell and three code cells) and `broken.ipynb`.
+
+Checks: the notebook opens in a notebook tab with four cells; typing goes into the cell with the caret and selects it; a new line makes the cell one line taller; Save All writes the edit in Jupyter's format and leaves nothing unsaved; `broken.ipynb` shows its error and is not written. With `BRISK_SMOKE_NB_PYTHON` set to an interpreter that has ipykernel (and matplotlib for the picture), it also runs the cells: Shift+Enter selects the next cell, Run All gives `hello`, `42` and a picture, the counts follow the run order and the outputs are saved. Without it the run is skipped and said so. `=view` stays open after the run for `scripts/ui-shot.ps1`.
+
+`cargo test -p brisk-notebook` runs cells in a real kernel when `BRISK_TEST_IPYKERNEL` names an interpreter with ipykernel (or `python` on PATH has it): variables between cells, an error stopping the queue, Interrupt, a matplotlib picture and Restart.
+
 ### `BRISK_SMOKE_HTTPCLIENT=1`
 
 Folder: empty. No network needed: starts its own HTTP server on `127.0.0.1` (a `std::net::TcpListener` on a free port). Writes `api.http` and `http-client.env.json`.

@@ -34,6 +34,7 @@ mod motion;
 mod mouse;
 mod multi;
 mod node;
+mod notebook;
 mod open;
 mod packages;
 mod picker;
@@ -254,6 +255,9 @@ pub(super) fn schedule(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     if std::env::var_os("BRISK_SMOKE_FILEOPEN").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.fileopen_smoke(window, cx));
+    }
+    if std::env::var_os("BRISK_SMOKE_NOTEBOOK").is_some() {
+        cx.defer_in(window, |this: &mut Workspace, window, cx| this.notebook_smoke(window, cx));
     }
     if std::env::var_os("BRISK_SMOKE_HTTPCLIENT").is_some() {
         cx.defer_in(window, |this: &mut Workspace, window, cx| this.httpclient_smoke(window, cx));

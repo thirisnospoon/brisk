@@ -58,6 +58,7 @@ mod lsp_ui;
 mod main_menu;
 mod memory_ui;
 mod menu_ui;
+mod notebook_ui;
 mod open_ui;
 mod places_ui;
 mod plots_ui;
@@ -261,6 +262,8 @@ pub enum Tab {
     Merge(Entity<MergeView>),
     /// A picture (PNG, JPEG…) opened from the Project tree.
     Image(Entity<crate::image_view::ImageView>),
+    /// A Jupyter notebook.
+    Notebook(Entity<crate::notebook_view::NotebookView>),
 }
 
 impl Tab {
@@ -272,6 +275,7 @@ impl Tab {
             Tab::Data(v) => v.entity_id(),
             Tab::Merge(m) => m.entity_id(),
             Tab::Image(v) => v.entity_id(),
+            Tab::Notebook(v) => v.entity_id(),
         }
     }
 
@@ -286,6 +290,7 @@ impl Tab {
             Tab::Grid(g) => g.read(cx).focus_handle(cx),
             Tab::Data(v) => v.read(cx).focus_handle(cx),
             Tab::Image(v) => v.read(cx).focus_handle(cx),
+            Tab::Notebook(v) => v.read(cx).tab_focus(cx),
             // The merge window types into its result.
             Tab::Merge(m) => m.read(cx).editor().read(cx).focus_handle(cx),
         }
@@ -893,6 +898,7 @@ impl Workspace {
         let tab_editor = match self.active.and_then(|i| self.tabs.get(i)) {
             Some(Tab::Diff(d)) => d.read(cx).live_editor(),
             Some(Tab::Merge(m)) => Some(m.read(cx).editor()),
+            Some(Tab::Notebook(v)) => v.read(cx).focused_editor(window, cx),
             _ => None,
         };
         {
@@ -967,7 +973,10 @@ impl Workspace {
                 }
             });
         }
-        if let Some(p) = problem {
+        let (notebooks, nb_problem) = self.save_notebooks(cx);
+        saved += notebooks.len();
+        saved_paths.extend(notebooks);
+        if let Some(p) = problem.or(nb_problem) {
             self.status = p.clone();
             self.show_toast(p, true, cx);
         }
@@ -1002,6 +1011,10 @@ impl Workspace {
 
     pub fn open_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.save_all(cx);
+        if notebook_ui::is_notebook(path) {
+            self.open_notebook(path, window, cx);
+            return;
+        }
         if self.open_non_text(path, window, cx) {
             return;
         }
@@ -1067,6 +1080,15 @@ impl Workspace {
                 cx.notify();
                 return;
             }
+        }
+        if let Tab::Notebook(v) = self.tabs[i].clone() {
+            if let Err(msg) = v.update(cx, |v, cx| v.save(cx)) {
+                self.active = Some(i);
+                self.show_toast(msg, true, cx);
+                cx.notify();
+                return;
+            }
+            self.remember_closed(v.read(cx).path.clone());
         }
         if let Tab::Editor(e) = self.tabs[i].clone() {
             if let Some(p) = e.read(cx).path.clone() {
@@ -1380,7 +1402,7 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.git_pre_key(e, window, cx) {
+        if self.git_pre_key(e, window, cx) || self.notebook_key(e, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -2828,6 +2850,12 @@ impl Workspace {
                         let title = v.read(cx).title.clone();
                         let (icon, color) = file_icon(&title, false);
                         (title, icon, color, None, false)
+                    }
+                    Tab::Notebook(v) => {
+                        let v = v.read(cx);
+                        let (icon, color) = file_icon(&v.title, false);
+                        let vcs = self.file_status(&v.path, cx).map(git_ui::status_color);
+                        (v.title.clone(), icon, color, vcs, v.is_dirty(cx))
                     }
                 };
                 let name_color = name_color.unwrap_or(if active { Theme::text() } else { Theme::text_muted() });

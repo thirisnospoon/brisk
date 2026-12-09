@@ -66,6 +66,9 @@ impl Editor {
     }
 
     pub(super) fn max_scroll_y(&self) -> f32 {
+        if self.fit_height {
+            return 0.0;
+        }
         self.display_rows().saturating_sub(1) as f32 * line_height()
     }
 
