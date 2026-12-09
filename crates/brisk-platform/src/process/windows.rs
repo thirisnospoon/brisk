@@ -35,6 +35,14 @@ pub fn no_window(c: &mut Command) -> &mut Command {
     c.creation_flags(CREATE_NO_WINDOW)
 }
 
+pub fn harden_dll_search() {
+    use windows_sys::Win32::System::LibraryLoader::{
+        SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS,
+    };
+    // SAFETY: plain flags; affects later LoadLibrary calls of this process only.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_USER_DIRS) };
+}
+
 pub fn adopt(child: &Child) {
     let p = child.as_raw_handle() as HANDLE;
     if let Some(j) = job() {

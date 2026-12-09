@@ -39,6 +39,7 @@ use std::path::PathBuf;
 use workspace::Workspace;
 
 fn main() {
+    brisk_platform::process::harden_dll_search();
     #[cfg(feature = "smoke")]
     if smoke::on("BRISK_SMOKE_SOAK") {
         alloc_count::start();
@@ -86,6 +87,9 @@ fn main() {
         }
     };
 
+    // The current folder was read above (a relative argument, the start folder). From here
+    // on it is not the project's: Windows finds programs started by bare name there.
+    brisk_platform::process::leave_current_dir();
     // Before the project joins the recent list, which the first trust check trusts.
     workspace::decide_trust(&root);
     workspace::project_ui::remember_project(&root);

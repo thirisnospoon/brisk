@@ -164,6 +164,24 @@ pub fn has_window(pid: u32) -> bool {
     sys::has_window(pid)
 }
 
+/// Hardens how this process loads libraries, first thing in `main`: on Windows, DLLs come
+/// only from System32, the application's folder and folders added on purpose, never from
+/// the current folder or `PATH`, which a project or a download can fill. Nothing elsewhere.
+pub fn harden_dll_search() {
+    sys::harden_dll_search();
+}
+
+/// Moves this process's current folder to the application's folder (already searched for
+/// its DLLs), out of any project: Windows looks for programs started by bare name
+/// (`CreateProcess` without an application name, as ConPTY does) in the current folder of
+/// the process that starts them. Child processes still get the project as their own
+/// current folder where they ask for it.
+pub fn leave_current_dir() {
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf)) {
+        let _ = std::env::set_current_dir(dir);
+    }
+}
+
 /// The endings a program's file may have where it is looked up on `PATH`: `.exe`, then the
 /// `.cmd` and `.bat` launchers npm and others install, on Windows; none elsewhere.
 pub const LAUNCHER_EXTS: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat"] } else { &[""] };
