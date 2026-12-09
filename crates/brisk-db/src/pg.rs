@@ -5,6 +5,7 @@ use crate::{Canceller, Connection, DataSource, Driver, QueryOutput, Ssl};
 use postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
 use postgres::{Client, SimpleQueryMessage};
 use postgres_native_tls::MakeTlsConnector;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,15 +37,19 @@ pub struct Pg {
     tls: MakeTlsConnector,
 }
 
-fn tls(ssl: Ssl) -> Result<MakeTlsConnector, String> {
+fn tls(ssl: Ssl, root_cert: Option<&Path>) -> Result<MakeTlsConnector, String> {
     // libpq semantics: "prefer" and "require" encrypt without checking the certificate;
     // "verify-ca" checks it against the trusted roots, "verify-full" also the host name.
-    let c = native_tls::TlsConnector::builder()
-        .danger_accept_invalid_certs(!ssl.verify_cert())
-        .danger_accept_invalid_hostnames(!ssl.verify_host())
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(MakeTlsConnector::new(c))
+    let mut b = native_tls::TlsConnector::builder();
+    b.danger_accept_invalid_certs(!ssl.verify_cert()).danger_accept_invalid_hostnames(!ssl.verify_host());
+    // With `sslrootcert`, as in libpq, only its CAs are trusted, not the system's.
+    if let Some(path) = root_cert.filter(|_| ssl.verify_cert()) {
+        for c in crate::root_certs(path)? {
+            b.add_root_certificate(c);
+        }
+        b.disable_built_in_roots(true);
+    }
+    Ok(MakeTlsConnector::new(b.build().map_err(|e| e.to_string())?))
 }
 
 fn ssl_mode(ssl: Ssl) -> postgres::config::SslMode {
@@ -56,7 +61,7 @@ fn ssl_mode(ssl: Ssl) -> postgres::config::SslMode {
     }
 }
 
-pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
+pub fn connect(ds: &DataSource, password: &str, root_cert: Option<&Path>) -> Result<Pg, String> {
     let mut cfg = postgres::Config::new();
     cfg.host(if ds.host.is_empty() { "localhost" } else { &ds.host })
         .port(if ds.port == 0 { 5432 } else { ds.port })
@@ -70,7 +75,7 @@ pub fn connect(ds: &DataSource, password: &str) -> Result<Pg, String> {
         cfg.dbname(&ds.database);
     }
     cfg.ssl_mode(ssl_mode(ds.ssl));
-    let tls = tls(ds.ssl)?;
+    let tls = tls(ds.ssl, root_cert)?;
     let client = cfg.connect(tls.clone()).map_err(fmt_err)?;
     Ok(Pg { client, tls })
 }
@@ -123,9 +128,13 @@ pub(crate) fn wrappable(sql: &str, driver: crate::Driver) -> bool {
     }
     let l = crate::split::code_only(sql, driver).to_ascii_lowercase();
     let words: Vec<&str> = l.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
-    let bad = ["into", "insert", "update", "delete", "merge"];
-    // PostgreSQL / MySQL 8 `for update|share|no key update|key share`, MySQL `lock in share mode`.
-    let locking = words.windows(2).any(|w| (w[0] == "for" && matches!(w[1], "update" | "share" | "no" | "key")) || (w[0] == "lock" && w[1] == "in"));
+    // MERGE is not listed: it is always `MERGE INTO`, and `merge` alone is a name PostgreSQL
+    // allows unquoted (`select a as merge`).
+    let bad = ["into", "insert", "update", "delete"];
+    // PostgreSQL / MySQL 8 `for update|share|no key update|key share`, MySQL `lock in share
+    // mode` (in full: `lock` is a name too, as in `where lock in (1, 2)`).
+    let locking = words.windows(2).any(|w| w[0] == "for" && matches!(w[1], "update" | "share" | "no" | "key"))
+        || words.windows(4).any(|w| w == ["lock", "in", "share", "mode"]);
     !locking && !words.iter().any(|w| bad.contains(w))
 }
 
@@ -247,6 +256,10 @@ mod t {
         assert!(w("select \"update\", locked_at, share from t /* delete */"));
         assert!(w("select * from t where note = E'it\\'s insert'"));
         assert!(w("select * from t where path = 'C:\\' and kind = 'locked'"));
+        // Names that are also keywords.
+        assert!(w("select a as merge, lock from t where lock in (1, 2)"));
+        assert!(!w("select * from t lock in share mode"));
+        assert!(!w("with m as (merge into t using s on t.id = s.id when matched then delete returning *) select * from m"));
     }
 
     /// The verifying modes insist on TLS (a server without it is an error, not a plain
@@ -259,7 +272,11 @@ mod t {
         for s in [Ssl::Require, Ssl::VerifyCa, Ssl::VerifyFull] {
             assert_eq!(super::ssl_mode(s), SslMode::Require, "{s:?}");
         }
-        assert!(super::tls(Ssl::VerifyFull).is_ok());
+        assert!(super::tls(Ssl::VerifyFull, None).is_ok());
+        let e = super::tls(Ssl::VerifyCa, Some(std::path::Path::new("no/such/ca.pem"))).err().unwrap();
+        assert!(e.contains("ca.pem"), "{e}");
+        // Not read in a mode that does not check the certificate.
+        assert!(super::tls(Ssl::Require, Some(std::path::Path::new("no/such/ca.pem"))).is_ok());
     }
 
     #[test]

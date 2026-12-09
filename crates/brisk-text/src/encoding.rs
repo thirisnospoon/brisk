@@ -67,15 +67,18 @@ pub fn system_legacy() -> &'static Encoding {
 
 /// Whether bytes that are not valid UTF-8 are still mostly UTF-8: UTF-8 text with a few stray
 /// bytes. Legacy code pages form a valid multi-byte sequence now and then by accident (in
-/// windows-1251 `Т` followed by `»` is `һ`), so one such sequence is not enough: the valid
-/// non-ASCII characters must outnumber the invalid sequences several times over.
+/// windows-1251 `Т` followed by `»` is `һ`), but then the invalid sequences around it far
+/// outnumber it: every letter of the legacy text is one. The legacy code page is taken only
+/// when it clearly wins, at more than two invalid sequences per valid character; otherwise
+/// the file is UTF-8 with stray bytes, opened read-only (a wrong legacy guess would open
+/// every UTF-8 character as editable mojibake, and saving would keep it).
 fn mostly_utf8(bytes: &[u8]) -> bool {
     let (mut valid, mut invalid) = (0usize, 0usize);
     for c in bytes.utf8_chunks() {
         valid += c.valid().chars().filter(|ch| !ch.is_ascii()).count();
         invalid += usize::from(!c.invalid().is_empty());
     }
-    valid > 0 && valid >= 4 * invalid
+    valid > 0 && 2 * valid >= invalid
 }
 
 fn looks_binary(bytes: &[u8]) -> bool {
@@ -94,8 +97,8 @@ pub fn decode(bytes: &[u8], legacy: &'static Encoding) -> Decoded {
     }
     match std::str::from_utf8(bytes) {
         Ok(t) => Decoded::Text { text: t.to_string(), encoding: TextEncoding::default(), lossy: false },
-        // UTF-8 with a few stray bytes (many valid multi-byte characters elsewhere): read as
-        // the legacy code page it would turn every one of those characters into mojibake.
+        // UTF-8 with a few stray bytes (valid multi-byte characters elsewhere): read as the
+        // legacy code page it would turn every one of those characters into mojibake.
         Err(_) if mostly_utf8(bytes) => Decoded::Text { text: String::from_utf8_lossy(bytes).into_owned(), encoding: TextEncoding::default(), lossy: true },
         Err(_) => {
             let (text, lossy) = legacy.decode_without_bom_handling(bytes);
@@ -160,6 +163,22 @@ mod tests {
         assert!(lossy(decode(&[0xFF, 0xFE, b'a', 0, 0x00, 0xD8], encoding_rs::WINDOWS_1252)));
         // A genuine cp1251 file is not lossy.
         assert!(!lossy(decode(&[0xEF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2], encoding_rs::WINDOWS_1251)));
+    }
+
+    #[test]
+    fn utf8_with_one_stray_latin1_byte_is_lossy_utf8() {
+        // One em dash and one stray 0xE9: not editable cp1252 mojibake (`â€”`).
+        let mut b = "# caf".as_bytes().to_vec();
+        b.push(0xE9);
+        b.extend_from_slice("\nx = 1  # a \u{2014} b\n".as_bytes());
+        match decode(&b, encoding_rs::WINDOWS_1252) {
+            Decoded::Text { text, encoding, lossy } => {
+                assert_eq!(encoding.encoding, UTF_8);
+                assert!(lossy);
+                assert!(text.contains('\u{2014}'));
+            }
+            Decoded::Binary => panic!("binary"),
+        }
     }
 
     #[test]

@@ -245,6 +245,8 @@ struct Live {
     right_row: Vec<usize>,
     blocks: Vec<Block>,
     left_scroll: UniformListScrollHandle,
+    /// The editor has a conflict with the disk (its banner must be seen).
+    conflict: bool,
     _sub: Subscription,
 }
 
@@ -399,6 +401,7 @@ impl DiffView {
             right_row: Vec::new(),
             blocks: Vec::new(),
             left_scroll: UniformListScrollHandle::new(),
+            conflict: false,
             _sub: sub,
         });
         v.index_live();
@@ -484,7 +487,13 @@ impl DiffView {
 
     fn editor_changed(&mut self, ed: Entity<Editor>, cx: &mut Context<Self>) {
         let v = ed.read(cx).buffer.version();
+        let conflict = ed.read(cx).disk_conflict.is_some();
         let Some(live) = self.live.as_mut() else { return };
+        if live.conflict != conflict {
+            // The unified view gives way to the editor and its banner, and comes back after.
+            live.conflict = conflict;
+            cx.notify();
+        }
         if live.version != v {
             live.version = v;
             let base = live.base.clone();
@@ -984,10 +993,12 @@ pub(crate) fn tool(id: &'static str, icon: &'static str, tip: &'static str, on: 
 impl Render for DiffView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let n = self.disp.len();
-        let live = self.live.is_some() && !self.prefs.unified;
+        // The editable working copy, side by side. Also in unified mode while its editor has a
+        // conflict with the disk: closing waits for its banner's Reload or Keep Mine.
+        let live = self.live.as_ref().is_some_and(|l| !self.prefs.unified || l.editor.read(cx).disk_conflict.is_some());
         let live_el = live.then(|| self.render_live(cx));
         let diffs = self.blocks.len();
-        let unified = self.prefs.unified;
+        let unified = self.prefs.unified && !live;
         let collapse = self.prefs.collapse;
         let labels = if unified {
             div().flex_1().px(px(12.)).child(format!("{}  →  {}", self.left_label, self.right_label)).into_any_element()

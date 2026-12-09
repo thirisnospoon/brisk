@@ -596,19 +596,20 @@ fn store_path() -> PathBuf {
 
 /// Sets (`None`: removes) one project's entry of a JSON file in the settings folder that
 /// holds an entry per project (breakpoints, exception breakpoints, watches). The file is
-/// replaced whole, never left half written. One that does not parse is kept as `.json.bak`
-/// before it is replaced, and one that cannot be read is not replaced: either way the other
-/// projects' entries are not lost.
+/// replaced whole, never left half written. One that does not parse (not JSON, or not even
+/// UTF-8) is kept as `.json.bak` before it is replaced, and one that cannot be read or backed
+/// up is not replaced: either way the other projects' entries are not lost.
 pub(super) fn store_project_entry(path: &Path, key: String, value: Option<Value>) {
+    let backed_up = || std::fs::copy(path, path.with_extension("json.bak")).is_ok();
     let mut all = match std::fs::read_to_string(path) {
         Ok(s) => match serde_json::from_str::<Value>(&s) {
             Ok(Value::Object(m)) => m,
-            _ => {
-                let _ = std::fs::copy(path, path.with_extension("json.bak"));
-                serde_json::Map::new()
-            }
+            _ if backed_up() => serde_json::Map::new(),
+            _ => return,
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        // Damaged so far that it is not text: otherwise nothing would ever be saved again.
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData && backed_up() => serde_json::Map::new(),
         Err(_) => return,
     };
     match value {
@@ -823,6 +824,11 @@ mod tests {
         store_project_entry(&path, "c:/a".into(), Some(json!([3])));
         assert_eq!(read(), json!({"c:/a": [3]}));
         assert!(std::fs::read_to_string(dir.join("breakpoints.json.bak")).unwrap().contains("c:/c"));
+        // So is one that is not UTF-8.
+        std::fs::write(&path, b"{\"c:/d\": \xff\xfe").unwrap();
+        store_project_entry(&path, "c:/a".into(), Some(json!([4])));
+        assert_eq!(read(), json!({"c:/a": [4]}));
+        assert_eq!(std::fs::read(dir.join("breakpoints.json.bak")).unwrap(), b"{\"c:/d\": \xff\xfe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
