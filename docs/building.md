@@ -112,7 +112,7 @@ Once, before the first signed release:
 1. `cargo run -p brisk-update --example update-sign -- keygen D:\keys\brisk-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Brisk accepts.
 2. Put the printed public key into `UPDATE_PUBLIC_KEYS`, replacing the placeholder, and commit that. Until then every Brisk built from this tree refuses in-place updates.
 
-`scripts\set-update-key.ps1 [-KeyFile D:\keys\brisk-update.key]` does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the brisk-update tests. The commit is left to you.
+`scripts\set-update-key.ps1 [-KeyFile <path>]` (by default `%USERPROFILE%\.brisk-keys\brisk-update.key`) does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the brisk-update tests. The commit is left to you.
 
 For each release:
 

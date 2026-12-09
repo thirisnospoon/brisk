@@ -1,8 +1,9 @@
 # Makes the update-signing key (unless the file exists already) and puts its public key into
 # UPDATE_PUBLIC_KEYS in crates/brisk-update/src/lib.rs, replacing the placeholder or the keys
 # there. The key file is the secret: keep it out of the repository and back it up.
-# Usage (from the repository root): powershell -ExecutionPolicy Bypass -File scripts\set-update-key.ps1 [-KeyFile D:\keys\brisk-update.key]
-param([string]$KeyFile = "D:\keys\brisk-update.key")
+# Usage (from the repository root): powershell -ExecutionPolicy Bypass -File scripts\set-update-key.ps1 [-KeyFile <path>]
+# The default key file is %USERPROFILE%\.brisk-keys\brisk-update.key.
+param([string]$KeyFile = (Join-Path $env:USERPROFILE ".brisk-keys\brisk-update.key"))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
