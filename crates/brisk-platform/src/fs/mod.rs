@@ -18,6 +18,25 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     sys::same_path(a, b)
 }
 
+/// Whether `p` names a network or device path rather than a file on a local drive: a UNC
+/// share (`\\host\share`, `//host/share`), a device or verbatim path (`\\.\`, `\\?\`,
+/// `\\?\UNC\`), or an NT object path (`\??\UNC\host\share`, which Windows passes through
+/// unchanged), with either kind of slash. Looking at such a path (a stat, an open) can
+/// connect to another machine and hand it the user's Windows credentials, so a path that
+/// comes from a project, a document or a program's output is checked here first. Checked
+/// the same way on every system.
+pub fn remote_or_device(p: &str) -> bool {
+    let p = p.trim_start();
+    let mut it = p.chars().map(|c| if c == '/' { '\\' } else { c });
+    let head: String = it.by_ref().take(4).collect();
+    head.starts_with("\\\\") || head == "\\??\\"
+}
+
+/// [`remote_or_device`] for a path.
+pub fn is_remote_path(p: &Path) -> bool {
+    remote_or_device(&p.to_string_lossy())
+}
+
 /// `p` without the Windows verbatim prefix that `std::fs::canonicalize` adds:
 /// `\\?\C:\x` becomes `C:\x` and `\\?\UNC\server\share\x` becomes `\\server\share\x`.
 /// A path that cannot be spelled without the prefix (a volume GUID, a name Windows would
@@ -137,6 +156,34 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_and_device_paths() {
+        for bad in [
+            r"\\host\share\x",
+            "//host/share/x",
+            r"\/host/share",
+            r"/\host\share",
+            r"\\?\UNC\host\share\x",
+            "//?/UNC/host/share/x",
+            r"\??\UNC\host\share\x",
+            "/??/UNC/host/share/x",
+            r"\??/UNC/host/share",
+            r"/??\UNC\host\share",
+            r"\\.\UNC\host\share\x",
+            "//./UNC/host/share",
+            r"\\.\pipe\x",
+            r"\\?\C:\x",
+            r"\??\C:\x",
+            r"  \\host\share",
+        ] {
+            assert!(remote_or_device(bad), "{bad}");
+            assert!(is_remote_path(Path::new(bad)), "{bad}");
+        }
+        for ok in [r"C:\x\y.py", "C:/x", "/usr/x", "a/b", r"\x\y", "?/x", r"\?\x", "", r"\?"] {
+            assert!(!remote_or_device(ok), "{ok}");
+        }
+    }
 
     #[test]
     fn same_paths() {

@@ -1687,6 +1687,11 @@ mod tests {
             "search-ms:query=x",
             "file:////attacker/share/x.py",
             "file:///%5C%5Cattacker/share/x.py",
+            "file:///??/UNC/attacker/share/x.py",
+            "file:///%3F%3F/UNC/attacker/share/x.py",
+            "file:///%5C%3F%3F%5CUNC%5Cattacker/share/x.py",
+            "file:///./UNC/attacker/share/x.py",
+            "file:////?/UNC/attacker/share/x.py",
         ] {
             match TerminalPanel::hyperlink_event(uri) {
                 RunEvent::OpenUrl(u) => assert_eq!(crate::links::external_url(&u), None, "{uri}"),

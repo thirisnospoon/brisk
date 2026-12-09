@@ -75,9 +75,8 @@ pub fn local_path(p: &str) -> bool {
         return false;
     }
     let sep = |c: char| c == '/' || c == '\\';
-    let mut chars = p.chars();
-    let (a, b) = (chars.next(), chars.next());
-    if a.is_some_and(sep) && b.is_some_and(sep) {
+    // `\\host`, `//host`, `\\?\UNC\`, `\\.\`, `\??\UNC\` and their slash variants.
+    if brisk_platform::fs::remote_or_device(p) {
         return false;
     }
     match p.find(':') {
@@ -133,6 +132,10 @@ mod tests {
             r"\/attacker/share",
             r"/\attacker\share",
             r"\\?\UNC\attacker\share\a.png",
+            r"\??\UNC\attacker\share\a.png",
+            "/??/UNC/attacker/share/a.png",
+            r"\\.\UNC\attacker\share\a.png",
+            "//?/UNC/attacker/share/a.png",
             r"\\.\pipe\x",
             "file://attacker/share/a.png",
             "file:///C:/a.png",
