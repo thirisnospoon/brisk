@@ -127,12 +127,27 @@ impl Stop {
                 let hint = if self.restart == Some(Restart::GiveUp) { " (BRISK_LSP_MEMORY_MB raises the limit)" } else { "" };
                 format!("{name} used {} MB and was stopped{again}{hint}", b / MB)
             }
-            Reason::Exited => match self.stderr.lines().last() {
+            Reason::Exited => match exit_reason(&self.stderr) {
                 Some(why) => format!("{name} exited ({}){again}", why.trim().chars().take(200).collect::<String>()),
                 None => format!("{name} exited{again}"),
             },
         }
     }
+}
+
+/// The stderr line that says why a server exited. A Rust panic ends with a `note:` about
+/// `RUST_BACKTRACE`: the panic itself is shown (`thread 'main' panicked at src/x.rs:1:2:`
+/// with its message from the next line), else the last line that is not a note.
+fn exit_reason(stderr: &str) -> Option<String> {
+    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let note = |l: &&str| l.starts_with("note:");
+    if let Some(i) = lines.iter().rposition(|l| l.contains("panicked at")) {
+        return Some(match lines.get(i + 1).filter(|l| lines[i].ends_with(':') && !note(l)) {
+            Some(msg) => format!("{} {msg}", lines[i]),
+            None => lines[i].to_string(),
+        });
+    }
+    lines.iter().rev().find(|l| !note(l)).or(lines.last()).map(|l| l.to_string())
 }
 
 /// The unplanned stops of one server.
@@ -239,6 +254,7 @@ impl Manager {
 
     /// The server under `key` if its process has ended: removed, counted as a crash, and
     /// returned with what it wrote to stderr. None while it runs or when there is none.
+    /// Waits up to 200 ms for the end of its stderr: call it off the UI thread.
     pub fn take_exited(&self, key: &str) -> Option<Stop> {
         let server = {
             let mut slots = self.slots();
@@ -366,6 +382,18 @@ mod tests {
         let crash =
             Stop { reason: Reason::Exited, restart: Some(Restart::After(Duration::from_secs(60))), stderr: "info: x\nerror: out of disk".into(), ..stop };
         assert_eq!(crash.message(), "ty exited (error: out of disk); it starts again in 1 min");
+    }
+
+    #[test]
+    fn exit_reason_shows_the_panic_not_the_backtrace_note() {
+        let note = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace";
+        let new_style = format!("info: x\n\nthread 'main' panicked at src/db.rs:12:5:\nindex out of bounds\n{note}\n");
+        assert_eq!(exit_reason(&new_style).as_deref(), Some("thread 'main' panicked at src/db.rs:12:5: index out of bounds"));
+        let old_style = format!("thread 'main' panicked at 'boom', src/x.rs:1:2\n{note}");
+        assert_eq!(exit_reason(&old_style).as_deref(), Some("thread 'main' panicked at 'boom', src/x.rs:1:2"));
+        assert_eq!(exit_reason(&format!("error: no config\n{note}")).as_deref(), Some("error: no config"));
+        assert_eq!(exit_reason(note).as_deref(), Some(note));
+        assert_eq!(exit_reason("\n"), None);
     }
 
     /// A server that keeps crashing or outgrowing its cap waits longer each time, then is
