@@ -89,18 +89,6 @@ pub fn installed() -> Option<Installed> {
     sys::installed()
 }
 
-/// An install of Brisk, the old name, that its own updater brought to this version: the
-/// files are new, the shortcuts, menu entries and Apps & features entry are still Litebrisk IDE's.
-/// Registers them again under the current name (which removes Litebrisk IDE's), with the options
-/// Litebrisk IDE had. `None` when there is nothing to move.
-pub fn migrate_old_install(version: &str) -> Option<Result<(), String>> {
-    if !sys::installed_under_old_name() || !is_installed_exe() {
-        return None;
-    }
-    let i = installed()?;
-    Some(register(&i.dir, version, &i.options))
-}
-
 /// Whether the running exe is the registered install (not a portable copy or a build).
 pub fn is_installed_exe() -> bool {
     let (Ok(exe), Some(i)) = (std::env::current_exe(), installed()) else { return false };
@@ -146,8 +134,7 @@ pub fn dir_size_kb(dir: &Path) -> u64 {
     total / 1024
 }
 
-/// The program and the launcher under its old name (`old-name-launcher`).
-const PROGRAMS: &[&str] = if cfg!(windows) { &["litebrisk-ide.exe", "brisk.exe"] } else { &["litebrisk-ide", "brisk"] };
+const PROGRAM: &str = if cfg!(windows) { "litebrisk-ide.exe" } else { "litebrisk-ide" };
 
 /// Our processes running from `dir` (they hold its files): what the installer and the
 /// uninstaller wait for.
@@ -155,7 +142,7 @@ pub fn running_in(dir: &Path) -> Vec<u32> {
     let me = std::process::id();
     crate::process::processes()
         .into_iter()
-        .filter(|p| p.pid != me && PROGRAMS.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
+        .filter(|p| p.pid != me && p.name.eq_ignore_ascii_case(PROGRAM))
         .filter(|p| sys::exe_of(p.pid).is_some_and(|e| e.parent().is_some_and(|d| same_dir(d, dir))))
         .map(|p| p.pid)
         .collect()

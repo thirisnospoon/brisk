@@ -1461,7 +1461,7 @@ fn is_virtual_key_pressed(vkey: VIRTUAL_KEY) -> bool {
 }
 
 fn keyboard_uses_altgr() -> bool {
-    // brisk: asked of the layout, not looked up in a list of languages (see keyboard.rs).
+    // litebrisk: asked of the layout, not looked up in a list of languages (see keyboard.rs).
     crate::platform::windows::keyboard::current_layout_uses_altgr()
 }
 

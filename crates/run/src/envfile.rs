@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn dotenv_syntax() {
-        let t = "\u{feff}# comment\n\nA=1\nexport B = two words  # note\nC='lit ${A} # kept'\nD=\"x\\ny \\\"q\\\" ${A}\"\nE=${A}-${MISSING_BRISK_VAR:-def}\nM=\"line1\nline2\"\nA=override\nbad line\n=nokey\n";
+        let t = "\u{feff}# comment\n\nA=1\nexport B = two words  # note\nC='lit ${A} # kept'\nD=\"x\\ny \\\"q\\\" ${A}\"\nE=${A}-${MISSING_VAR:-def}\nM=\"line1\nline2\"\nA=override\nbad line\n=nokey\n";
         let v: HashMap<String, String> = parse(t).into_iter().collect();
         assert_eq!(v["A"], "override");
         assert_eq!(v["B"], "two words");

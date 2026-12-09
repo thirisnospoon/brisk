@@ -1,4 +1,4 @@
-//! The release zip rides at the end of the setup exe: `<exe><zip><zip length: u64 LE>BRISKZIP`.
+//! The release zip rides at the end of the setup exe: `<exe><zip><zip length: u64 LE>LBIDEZIP`.
 //! `cargo xtask package-setup` appends it; the uninstaller is the same exe without it.
 //!
 //! Signing puts the Authenticode certificate table after everything else (padded to 8
@@ -7,7 +7,7 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const MAGIC: &[u8; 8] = b"BRISKZIP";
+const MAGIC: &[u8; 8] = b"LBIDEZIP";
 const TRAILER: u64 = 16;
 
 /// Where the signature table starts, when `f` is a signed PE file; else its length.

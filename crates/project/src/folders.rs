@@ -132,10 +132,10 @@ mod tests {
 
     #[test]
     fn matching_puts_prefixes_first_and_hides_dot_folders() {
-        let all: Vec<Folder> = ["$Recycle.Bin", ".cache", "brisk", "my-brisk", "Bristol", "notes"].into_iter().map(folder).collect();
+        let all: Vec<Folder> = ["$Recycle.Bin", ".cache", "litebrisk", "my-litebrisk", "Literal", "notes"].into_iter().map(folder).collect();
         let names = |t: &str| matching(&all, t).into_iter().map(|f| f.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(""), ["brisk", "my-brisk", "Bristol", "notes"]);
-        assert_eq!(names("bris"), ["brisk", "Bristol", "my-brisk"]);
+        assert_eq!(names(""), ["litebrisk", "my-litebrisk", "Literal", "notes"]);
+        assert_eq!(names("lite"), ["litebrisk", "Literal", "my-litebrisk"]);
         assert_eq!(names("."), [".cache"]);
         assert_eq!(names("$r"), ["$Recycle.Bin"]);
     }

@@ -81,7 +81,7 @@ json.dump({'total': s.total_tt, 'rows': rows}, open(sys.argv[2], 'w', encoding='
 /// The stats file of a run on an SSH interpreter: next to the project on the host (the upload
 /// leaves it alone, it is not a project file).
 pub fn remote_stats_file(remote_root: &str) -> String {
-    format!("{}/.brisk-profile.pstats", remote_root.trim_end_matches('/'))
+    format!("{}/.litebrisk-ide-profile.pstats", remote_root.trim_end_matches('/'))
 }
 
 /// The shell script that prints the dump of a run's stats on the host, then removes them.

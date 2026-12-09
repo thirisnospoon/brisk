@@ -243,7 +243,7 @@ impl Repo {
         // A temporary file moved over the conflicted one: a failed write leaves it whole.
         let path = self.abs(rel);
         let mut tmp = path.clone().into_os_string();
-        tmp.push(".brisk-merge.tmp");
+        tmp.push(".litebrisk-ide-merge.tmp");
         let tmp = std::path::PathBuf::from(tmp);
         // The new file keeps the old one's permissions (an executable script stays executable).
         let perms = std::fs::metadata(&path).ok().map(|m| m.permissions());

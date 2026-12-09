@@ -341,7 +341,7 @@ Checks the folder browser of Open… and New Project…: the listing (the hidden
 
 Folder: any. The exe must run from a copy of a portable install (a `portable` file next to it), and `LITEBRISK_IDE_UPDATE_FEED` must point at a release JSON (`file:///…/feed.json`, GitHub's `/releases/latest` format) whose `.zip` asset is a `file://` URL with its `"digest": "sha256:<hex>"`, next to a `<zip name>.sig.json` asset (also `file://`) signed for a version newer than the build's. Make a test key and the manifest with `cargo run -p update --example update-sign -- keygen <key file>` and `... sign <key file> <zip> <version>`, and set `LITEBRISK_IDE_UPDATE_TEST_KEY` to the printed public key: the update refuses a zip without a matching digest and a signed manifest (docs/building.md, "Signed update manifest"). Only debug builds and the smoke build (the `smoke` feature turns on `update/test-feed`) read `LITEBRISK_IDE_UPDATE_FEED` and `LITEBRISK_IDE_UPDATE_TEST_KEY`; a release build ignores them. Without the feed the smoke never reaches the network: the check stays off under smokes.
 
-Checks the update flow end to end: the startup check shows the balloon for the newer version, the dialog parses the release notes, Update downloads the zip, swaps its files into the install folder and reaches Restart Now, and the running `litebrisk-ide.exe` was renamed to `litebrisk-ide.exe.brisk-old`. `=balloon`, `=dialog` and `=ready` stop at those points, for screenshots. Exits with code 1 on a failure.
+Checks the update flow end to end: the startup check shows the balloon for the newer version, the dialog parses the release notes, Update downloads the zip, swaps its files into the install folder and reaches Restart Now, and the running `litebrisk-ide.exe` was renamed to `litebrisk-ide.exe.litebrisk-ide-old`. `=balloon`, `=dialog` and `=ready` stop at those points, for screenshots. Exits with code 1 on a failure.
 
 `cargo test -p update -- --ignored` asks the real GitHub for the latest release and the one of the running version.
 
@@ -539,23 +539,23 @@ Opens Python Console and enters an expression, a multi-line function, a loop wit
 
 Folder: empty. Needs uv or Poetry on `PATH`. Writes `pyproject.toml` and local wheels in `wheels/`, and keeps uv offline (`UV_NO_INDEX`, `UV_FIND_LINKS`) and Poetry's environments in a `<folder>-poetry-cache` folder next to it.
 
-uv: syncs the environment from Add Interpreter, adds and removes `briskdemo` through Python Packages (checking `pyproject.toml`), checks that an unrelated edit of `pyproject.toml` offers nothing and a new dependency offers a sync, and runs it from the balloon. Poetry: `poetry install` creates an environment outside the project, which becomes the project interpreter and which Python Packages recognizes as the project's.
+uv: syncs the environment from Add Interpreter, adds and removes `litebriskdemo` through Python Packages (checking `pyproject.toml`), checks that an unrelated edit of `pyproject.toml` offers nothing and a new dependency offers a sync, and runs it from the balloon. Poetry: `poetry install` creates an environment outside the project, which becomes the project interpreter and which Python Packages recognizes as the project's.
 
 ### `LITEBRISK_IDE_SMOKE_PACKAGES=1`
 
 Folder: empty. Creates `.venv` with the first Python it finds and local wheels in `wheels/`; does not use the network.
 
-Shows the list, presses `Down` in the filter field and checks that the selection stays, installs `briskdemo==1.0` before the packaging tool is detected (the operation waits in the queue), filters, and uninstalls the package through the confirmation. `=hold` stops on the confirmation.
+Shows the list, presses `Down` in the filter field and checks that the selection stays, installs `litebriskdemo==1.0` before the packaging tool is detected (the operation waits in the queue), filters, and uninstalls the package through the confirmation. `=hold` stops on the confirmation.
 
 ### `LITEBRISK_IDE_SMOKE_PKGQUEUE=1`
 
-Folder: empty. Creates its own `.venv` with briskdemo 1.0, local wheels and a local index.
+Folder: empty. Creates its own `.venv` with litebriskdemo 1.0, local wheels and a local index.
 
 Checks outdated detection, name suggestions, queued install and upgrade, the working set before, during and after suggestions, and the search time over a PyPI-sized name list (944,000 names).
 
 ### `LITEBRISK_IDE_SMOKE_VENV=1`
 
-Folder: no venv, with a `requirements.txt`. Offline: set `PIP_NO_INDEX=1` and `PIP_FIND_LINKS=<folder with the briskdemo-1.0 wheel>`.
+Folder: no venv, with a `requirements.txt`. Offline: set `PIP_NO_INDEX=1` and `PIP_FIND_LINKS=<folder with the litebriskdemo-1.0 wheel>`.
 
 Chooses Add Interpreter… and the first base Python, waits for `.venv`, checks the project interpreter and the offer to install requirements, then clicks Install requirements with a real mouse click. When the offer is shown again it clicks Not now. `=hold` stops on the offer.
 
@@ -626,10 +626,10 @@ After the `LITEBRISK_IDE_SMOKE_DB` steps: the keys, foreign keys, indexes and tr
 `cargo test -p db -- --ignored` runs `postgres_live`, `postgres_live_tree_and_edits` and `mysql_live` against the servers in `LITEBRISK_IDE_TEST_PG_URL` and `LITEBRISK_IDE_TEST_MYSQL_URL` (they skip when unset). They create and drop their own schema or tables. For PostgreSQL in a container on dev-server, reached through an SSH tunnel (Git Bash):
 
 ```sh
-ssh dev-server 'docker run -d --name brisk-pg-test --label litebrisk.test=1 -e POSTGRES_PASSWORD=litebrisk -p 127.0.0.1:55432:5432 postgres:16-alpine'
+ssh dev-server 'docker run -d --name litebrisk-pg-test --label litebrisk.test=1 -e POSTGRES_PASSWORD=litebrisk -p 127.0.0.1:55432:5432 postgres:16-alpine'
 ssh -N -L 55432:127.0.0.1:55432 dev-server &
 LITEBRISK_IDE_TEST_PG_URL=postgresql://postgres:litebrisk@127.0.0.1:55432/postgres cargo test -p db -- --ignored postgres_live
-kill %1; ssh dev-server 'docker rm -f brisk-pg-test'
+kill %1; ssh dev-server 'docker rm -f litebrisk-pg-test'
 ```
 
 ## Settings, history and TODO

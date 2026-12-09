@@ -29,12 +29,6 @@ pub fn user_config_dir() -> PathBuf {
     config_dir_from(None, &|k| std::env::var_os(k))
 }
 
-/// Where Brisk, the old name, kept its settings (`%APPDATA%\Brisk`): copied over once by
-/// [`migrate_old_config`] and deleted with the new ones by the uninstaller.
-pub fn old_user_config_dir() -> Option<PathBuf> {
-    sys::old_config_dir(&|k| std::env::var_os(k))
-}
-
 /// The per-user cache folder (indexes, copies of remote libraries): `%LOCALAPPDATA%\Litebrisk IDE`
 /// or `~/.cache/litebrisk-ide`. `None` when the system names no such folder.
 pub fn cache_dir() -> Option<PathBuf> {
@@ -43,8 +37,6 @@ pub fn cache_dir() -> Option<PathBuf> {
 
 /// The file that says a folder is the settings folder, so an uninstall may delete it.
 pub const SETTINGS_MARKER: &str = ".litebrisk-ide-settings";
-/// The same marker as Brisk, the old name, wrote it.
-pub const OLD_SETTINGS_MARKER: &str = ".brisk-settings";
 
 /// Writes [`SETTINGS_MARKER`] into the settings folder when it is not there.
 pub fn mark_config_dir() {
@@ -56,8 +48,8 @@ pub fn mark_config_dir() {
 }
 
 /// Settings of Brisk, the old name, move over once: when the settings folder does not exist
-/// yet and the old one does, the old folder is copied into it (and kept, so an older copy
-/// still installed keeps working). A portable install keeps its `data` folder as it is.
+/// yet and the old one does, the old folder is copied into it and left as it is. A portable
+/// install keeps its `data` folder as it is.
 /// Returns how many files were copied.
 pub fn migrate_old_config() -> std::io::Result<usize> {
     if portable().is_some() {
@@ -70,9 +62,8 @@ pub fn migrate_old_config() -> std::io::Result<usize> {
     }
 }
 
-/// Copies the folder `old` to `new` when `new` does not exist yet (and `old` does): the
-/// move of a folder named after Brisk, the old name, that keeps the old one for an older
-/// copy still in use. Returns how many files were copied.
+/// Copies the folder `old` to `new` when `new` does not exist yet (and `old` does), for a
+/// folder named after Brisk, the old name. Returns how many files were copied.
 pub fn copy_once(old: &Path, new: &Path) -> std::io::Result<usize> {
     if new.exists() || !old.is_dir() {
         return Ok(0);
@@ -84,7 +75,7 @@ pub fn copy_once(old: &Path, new: &Path) -> std::io::Result<usize> {
     let part = PathBuf::from(part);
     let _ = std::fs::remove_dir_all(&part);
     let n = copy_tree(old, &part)?;
-    let _ = std::fs::remove_file(part.join(OLD_SETTINGS_MARKER));
+    let _ = std::fs::remove_file(part.join(".brisk-settings"));
     std::fs::rename(&part, new)?;
     Ok(n)
 }
@@ -235,10 +226,10 @@ mod tests {
         std::fs::create_dir_all(old.join("history/ab")).unwrap();
         std::fs::write(old.join("settings.json"), "{}").unwrap();
         std::fs::write(old.join("history/ab/1"), "x").unwrap();
-        std::fs::write(old.join(OLD_SETTINGS_MARKER), "").unwrap();
+        std::fs::write(old.join(".brisk-settings"), "").unwrap();
         assert_eq!(copy_once(&old, &new).unwrap(), 3);
         assert_eq!(std::fs::read_to_string(new.join("history/ab/1")).unwrap(), "x");
-        assert!(!new.join(OLD_SETTINGS_MARKER).exists(), "the old uninstaller's marker stays behind");
+        assert!(!new.join(".brisk-settings").exists(), "the old uninstaller's marker stays behind");
         assert!(old.join("settings.json").is_file(), "the old folder is kept");
         // Once the new folder exists, nothing is copied again.
         std::fs::write(old.join("settings.json"), "{\"theme\": \"light\"}").unwrap();

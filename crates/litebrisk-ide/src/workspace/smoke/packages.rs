@@ -6,7 +6,7 @@ use gpui::{Context, Focusable, Window};
 use keymap::Action;
 use std::path::Path;
 
-/// Builds the smokes' wheels (briskdemo 1.0 and 2.0, brisktwo 1.0) and a Simple-API JSON
+/// Builds the smokes' wheels (litebriskdemo 1.0 and 2.0, litebrisktwo 1.0) and a Simple-API JSON
 /// for the name suggestions into argv[1].
 pub(in crate::workspace) const MAKE_WHEELS: &str = r#"
 import base64, hashlib, json, os, sys, zipfile
@@ -25,9 +25,9 @@ def wheel(name, version):
     with zipfile.ZipFile(os.path.join(out, f"{name}-{version}-py3-none-any.whl"), "w") as z:
         for p, t in files.items():
             z.writestr(p, t)
-for n, v in [("briskdemo", "1.0"), ("briskdemo", "2.0"), ("brisktwo", "1.0")]:
+for n, v in [("litebriskdemo", "1.0"), ("litebriskdemo", "2.0"), ("litebrisktwo", "1.0")]:
     wheel(n, v)
-names = ["requests", "brisktwo", "briskdemo", "flask", "brisk-extra-long-name"]
+names = ["requests", "litebrisktwo", "litebriskdemo", "flask", "brisk-extra-long-name"]
 json.dump({"meta": {"api-version": "1.0"}, "projects": [{"name": n} for n in names]}, open(os.path.join(out, "simple.json"), "w"))
 "#;
 
@@ -108,7 +108,7 @@ impl Workspace {
                 // As if pip / uv were not detected yet: the install waits in the queue.
                 this.packages.as_mut().unwrap().tool = None;
                 window.focus(&name.read(cx).focus_handle(cx));
-                this.smoke_type("briskdemo", window, cx);
+                this.smoke_type("litebriskdemo", window, cx);
                 this.smoke_press("tab", window, cx);
                 this.smoke_type("1.0", window, cx);
                 this.smoke_press("enter", window, cx);
@@ -161,8 +161,8 @@ impl Workspace {
         .detach();
     }
 
-    /// LITEBRISK_IDE_SMOKE_PKGQUEUE=1 on an empty folder (its own venv holding briskdemo 1.0, local
-    /// wheels briskdemo 2.0 and brisktwo 1.0, a local index; no network): the outdated check,
+    /// LITEBRISK_IDE_SMOKE_PKGQUEUE=1 on an empty folder (its own venv holding litebriskdemo 1.0, local
+    /// wheels litebriskdemo 2.0 and litebrisktwo 1.0, a local index; no network): the outdated check,
     /// name suggestions, an install and an upgrade queued behind it (spinner, "Queued"), then
     /// the final list. Also the working set around the suggestions, and one search over a
     /// PyPI-sized list (944 000 names).
@@ -170,7 +170,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let bg = cx.background_executor().clone();
             let pause = |ms| bg.timer(std::time::Duration::from_millis(ms));
-            if !Self::smoke_python(&this, cx, &["briskdemo==1.0"]).await {
+            if !Self::smoke_python(&this, cx, &["litebriskdemo==1.0"]).await {
                 let _ = this.update(cx, |_, cx| cx.quit());
                 return;
             }
@@ -249,15 +249,15 @@ impl Workspace {
                 let in_version = p.version.read(cx).focus_handle(cx).is_focused(window);
                 eprintln!("smoke-pkgqueue: down+enter -> name {:?}, focus in version {in_version}", p.name.read(cx).text_string());
                 this.smoke_press("enter", window, cx);
-                // Upgrade briskdemo while the install runs: it waits in the queue.
-                this.package_op(Op::Upgrade("briskdemo".into()), cx);
+                // Upgrade litebriskdemo while the install runs: it waits in the queue.
+                this.package_op(Op::Upgrade("litebriskdemo".into()), cx);
                 let p = this.packages.as_ref().unwrap();
                 eprintln!(
-                    "smoke-pkgqueue: queued -> running {:?}, queue {:?}, new rows {:?}, briskdemo {:?}",
+                    "smoke-pkgqueue: queued -> running {:?}, queue {:?}, new rows {:?}, litebriskdemo {:?}",
                     p.running,
                     p.queue,
                     p.pending_new().iter().map(|(o, r)| (o.name().to_string(), *r)).collect::<Vec<_>>(),
-                    p.op_on("briskdemo").map(|(_, r)| r)
+                    p.op_on("litebriskdemo").map(|(_, r)| r)
                 );
             });
             if mode == "queue" {

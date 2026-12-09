@@ -140,7 +140,7 @@ pub(crate) fn wrappable(sql: &str, driver: crate::Driver) -> bool {
 
 /// `sql` capped at `limit + 1` rows (one more tells that there are more).
 pub(crate) fn wrap(sql: &str, limit: usize) -> String {
-    format!("{WRAP_HEAD}{sql}\n) brisk_q limit {}", limit + 1)
+    format!("{WRAP_HEAD}{sql}\n) litebrisk_q limit {}", limit + 1)
 }
 
 /// A bind parameter sent as text, whatever type the server gives its placeholder: the

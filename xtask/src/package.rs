@@ -1,6 +1,5 @@
 //! The portable Windows package: `dist/litebrisk-ide-<version>-windows-x64.zip`, holding
-//! litebrisk-ide.exe, brisk.exe (the launcher under the old name, for copies installed before
-//! the rename and their updater), the README and licenses, debugpy, ty and ruff in `lib/`, the third-party notices and the
+//! litebrisk-ide.exe, the README and licenses, debugpy, ty and ruff in `lib/`, the third-party notices and the
 //! `portable` marker. Entry names use `/`, so unzip and other non-Windows tools read them.
 //! With `LITEBRISK_IDE_UPDATE_KEY_FILE` set, `<zip>.sig.json`, the signed update manifest, goes next
 //! to the zip (`sign_update` in main.rs).
@@ -51,7 +50,7 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let version = version(&toml).ok_or("no version in Cargo.toml")?;
     if !no_build {
-        crate::cargo(&["build", "--release", "-p", "litebrisk-ide", "-p", "old-name-launcher"])?;
+        crate::cargo(&["build", "--release", "-p", "litebrisk-ide"])?;
     }
     let name = format!("litebrisk-ide-{version}-windows-x64");
     let dist = root.join("dist");
@@ -64,8 +63,6 @@ pub fn package(root: &Path, no_build: bool) -> Result<PathBuf, String> {
     let exe = root.join("target").join("release").join("litebrisk-ide.exe");
     copy(&exe, &dir)?;
     crate::sign(&dir.join("litebrisk-ide.exe"))?;
-    copy(&root.join("target").join("release").join("brisk.exe"), &dir)?;
-    crate::sign(&dir.join("brisk.exe"))?;
     for f in ["README.md", "LICENSE-MIT", "LICENSE-APACHE"] {
         copy(&root.join(f), &dir)?;
     }

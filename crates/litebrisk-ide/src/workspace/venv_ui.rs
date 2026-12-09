@@ -199,8 +199,8 @@ impl Workspace {
                 }
             }
             let _ = this.update_in(cx, |this, _, cx| {
-                let site = this.root.join(".venv").join("Lib").join("site-packages").join("briskdemo");
-                eprintln!("smoke-venv: install -> status {:?}, briskdemo installed {}", this.status, site.is_dir());
+                let site = this.root.join(".venv").join("Lib").join("site-packages").join("litebriskdemo");
+                eprintln!("smoke-venv: install -> status {:?}, litebriskdemo installed {}", this.status, site.is_dir());
                 // The offer again (as after another Add Interpreter), to click Not now.
                 OFFER_BUTTONS.with(|c| *c.borrow_mut() = [None, None]);
                 let python = run::venv_python(&this.root.join(".venv"));

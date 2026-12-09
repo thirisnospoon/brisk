@@ -13,7 +13,7 @@
 //! signed it; the verifier tries each key it trusts. The body, once verified, is JSON:
 //!
 //! ```json
-//! { "format": 1, "product": "brisk", "version": "0.7.3", "platform": "windows-x64",
+//! { "format": 1, "product": "litebrisk-ide", "version": "0.7.3", "platform": "windows-x64",
 //!   "zip": { "name": "litebrisk-ide-0.7.3-windows-x64.zip", "size": 39224176, "sha256": "<hex>" },
 //!   "files": [ { "path": "litebrisk-ide-0.7.3-windows-x64/litebrisk-ide.exe", "size": 25000000, "sha256": "<hex>" } ] }
 //! ```
@@ -31,11 +31,11 @@ use std::path::{Path, PathBuf};
 pub const SUFFIX: &str = ".sig.json";
 /// What the signed bytes start with, so that a signature made with the key for something
 /// else can never pass as a manifest's.
-pub const CONTEXT: &[u8] = b"brisk-update-manifest-v1\n";
+pub const CONTEXT: &[u8] = b"litebrisk-ide-update-manifest-v1\n";
 /// The body's `format`.
 const FORMAT: u64 = 1;
 /// The body's `product`.
-pub const PRODUCT: &str = "brisk";
+pub const PRODUCT: &str = "litebrisk-ide";
 /// A manifest is a few hundred kB at most (debugpy has some hundreds of files).
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 

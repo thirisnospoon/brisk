@@ -317,7 +317,7 @@ pub struct TableView {
     pub schema: String,
     pub table: String,
     /// A console statement's results instead of a table: filtered and sorted as
-    /// `SELECT * FROM (statement) brisk_q`.
+    /// `SELECT * FROM (statement) litebrisk_q`.
     pub base: Option<String>,
     /// The text of the WHERE field, as typed (without `WHERE`).
     pub filter: String,
@@ -329,7 +329,7 @@ impl TableView {
     /// The query of the data tab: `SELECT * FROM t WHERE … ORDER BY …`.
     pub fn query(&self, driver: Driver) -> String {
         let mut q = match &self.base {
-            Some(b) => format!("SELECT * FROM (\n{}\n) brisk_q", b.trim().trim_end_matches(';')),
+            Some(b) => format!("SELECT * FROM (\n{}\n) litebrisk_q", b.trim().trim_end_matches(';')),
             None => select_all(driver, &self.schema, &self.table),
         };
         let f = self.filter.trim();

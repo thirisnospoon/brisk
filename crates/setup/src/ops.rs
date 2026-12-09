@@ -16,7 +16,7 @@ pub fn install(dir: &Path, options: &Options, report: Report) -> Result<(), Stri
     let at = payload::find(&exe).ok_or("this setup has no Litebrisk IDE inside it (it is the uninstaller)")?;
     report(0.04, "Preparing the folder");
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let zip = dir.join(".brisk-setup.zip");
+    let zip = dir.join(".litebrisk-ide-setup.zip");
     report(0.10, "Unpacking Litebrisk IDE");
     payload::extract(&exe, at, &zip).map_err(|e| format!("cannot write {}: {e}", zip.display()))?;
     report(0.30, "Copying files");
@@ -28,7 +28,7 @@ pub fn install(dir: &Path, options: &Options, report: Report) -> Result<(), Stri
     let un = dir.join("uninstall.exe");
     if un.exists() {
         // An older uninstaller may be the file running a modify: move it aside first.
-        let old = dir.join("uninstall.exe.brisk-old");
+        let old = dir.join("uninstall.exe.litebrisk-ide-old");
         let _ = std::fs::remove_file(&old);
         let _ = std::fs::rename(&un, &old);
     }
@@ -67,12 +67,6 @@ pub fn uninstall(dir: &Path, settings: bool, report: Report) -> Result<(), Strin
                 settings_kept = Some(cfg);
             }
         }
-        // The copy Brisk, the old name, left behind when the settings moved.
-        if !dir.join("portable").is_file() {
-            if let Some(old) = platform::dirs::old_user_config_dir().filter(|o| o.is_dir() && is_our_settings(o)) {
-                let _ = remove_dir(&old);
-            }
-        }
     }
     if kept > 0 {
         report(1.0, &format!("Done; {kept} item(s) in {} that Litebrisk IDE did not install were kept", dir.display()));
@@ -106,13 +100,12 @@ fn settings_dir(dir: &Path) -> PathBuf {
     }
 }
 
-/// Whether `cfg` is our settings folder: named after the product (or Brisk, its old name),
-/// or marked ([`platform::dirs::SETTINGS_MARKER`], or the old marker). A `data` folder that
-/// is someone else's stays.
+/// Whether `cfg` is our settings folder: named after the product, or marked
+/// ([`platform::dirs::SETTINGS_MARKER`]). A `data` folder that is someone else's stays.
 fn is_our_settings(cfg: &Path) -> bool {
-    let names = [platform::dirs::NAME, platform::dirs::DIR_NAME, "brisk"];
+    let names = [platform::dirs::NAME, platform::dirs::DIR_NAME];
     let named = cfg.file_name().is_some_and(|n| names.iter().any(|x| n.eq_ignore_ascii_case(x)));
-    let marked = [platform::dirs::SETTINGS_MARKER, platform::dirs::OLD_SETTINGS_MARKER].iter().any(|m| cfg.join(m).is_file());
+    let marked = cfg.join(platform::dirs::SETTINGS_MARKER).is_file();
     !is_link(cfg) && (named || marked)
 }
 
@@ -124,7 +117,6 @@ fn is_link(p: &Path) -> bool {
 /// What the Litebrisk IDE package and this setup put at the top of the install folder.
 const TOP: &[&str] = &[
     "litebrisk-ide.exe",
-    "brisk.exe",
     "uninstall.exe",
     "README.md",
     "LICENSE-MIT",
@@ -133,9 +125,9 @@ const TOP: &[&str] = &[
     "portable",
     update::MANIFEST,
     "lib",
-    ".brisk-update",
-    ".brisk-download",
-    ".brisk-setup.zip",
+    ".litebrisk-ide-update",
+    ".litebrisk-ide-download",
+    ".litebrisk-ide-setup.zip",
 ];
 
 /// What the package puts in `lib`: debugpy, ty and ruff.
@@ -143,11 +135,11 @@ fn lib_entry(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     matches!(n.as_str(), "debugpy" | "ty.exe" | "ruff.exe" | "ty.license.txt" | "ruff.license.txt")
         || (n.starts_with("debugpy-") && n.ends_with(".dist-info"))
-        || n.ends_with(".brisk-old")
+        || n.ends_with(".litebrisk-ide-old")
 }
 
 fn top_entry(name: &str) -> bool {
-    TOP.iter().any(|t| t.eq_ignore_ascii_case(name)) || name.to_ascii_lowercase().ends_with(".brisk-old")
+    TOP.iter().any(|t| t.eq_ignore_ascii_case(name)) || name.to_ascii_lowercase().ends_with(".litebrisk-ide-old")
 }
 
 /// Deletes what Litebrisk IDE installed in `dir`, and `dir` itself when nothing else is left. The
@@ -305,8 +297,7 @@ mod tests {
 
     const PACKAGE: &[&str] = &[
         "litebrisk-ide.exe",
-        "litebrisk-ide.exe.brisk-old",
-        "brisk.exe",
+        "litebrisk-ide.exe.litebrisk-ide-old",
         "uninstall.exe",
         "README.md",
         "LICENSE-MIT",
@@ -387,10 +378,6 @@ mod tests {
         assert!(!is_our_settings(&data), "a data folder of someone else's");
         write(&data.join(platform::dirs::SETTINGS_MARKER));
         assert!(is_our_settings(&data));
-        let old = d.join("old");
-        write(&old.join(platform::dirs::OLD_SETTINGS_MARKER));
-        assert!(is_our_settings(&old));
-        assert!(is_our_settings(&d.join("Brisk")));
         assert!(is_our_settings(&d.join("Litebrisk IDE")));
         write(&d.join("portable"));
         assert_eq!(settings_dir(&d), data);

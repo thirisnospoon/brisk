@@ -112,18 +112,18 @@ impl Workspace {
             let pyproject = || std::fs::read_to_string(root.join("pyproject.toml")).unwrap_or_default();
             let names =
                 |this: &mut Workspace| this.packages.as_ref().map(|p| p.list.iter().map(|x| x.name.to_lowercase()).collect::<Vec<_>>()).unwrap_or_default();
-            let _ = this.update(cx, |this, cx| this.package_op(Op::Install("briskdemo".into(), String::new()), cx));
+            let _ = this.update(cx, |this, cx| this.package_op(Op::Install("litebriskdemo".into(), String::new()), cx));
             wait_idle(&this, cx).await;
-            let listed = this.update(cx, |t, _| names(t).contains(&"briskdemo".to_string())).unwrap_or(false);
+            let listed = this.update(cx, |t, _| names(t).contains(&"litebriskdemo".to_string())).unwrap_or(false);
             eprintln!(
-                "smoke-pyproj: add briskdemo -> in pyproject.toml {}, installed {listed}, status {:?}",
-                pyproject().contains("briskdemo"),
+                "smoke-pyproj: add litebriskdemo -> in pyproject.toml {}, installed {listed}, status {:?}",
+                pyproject().contains("litebriskdemo"),
                 this.update(cx, |t, _| t.status.clone()).unwrap_or_default()
             );
-            let _ = this.update(cx, |this, cx| this.package_op(Op::Uninstall(Package { name: "briskdemo".into(), version: "1.0".into() }), cx));
+            let _ = this.update(cx, |this, cx| this.package_op(Op::Uninstall(Package { name: "litebriskdemo".into(), version: "1.0".into() }), cx));
             wait_idle(&this, cx).await;
-            let listed = this.update(cx, |t, _| names(t).contains(&"briskdemo".to_string())).unwrap_or(true);
-            eprintln!("smoke-pyproj: remove briskdemo -> in pyproject.toml {}, installed {listed}", pyproject().contains("briskdemo"));
+            let listed = this.update(cx, |t, _| names(t).contains(&"litebriskdemo".to_string())).unwrap_or(true);
+            eprintln!("smoke-pyproj: remove litebriskdemo -> in pyproject.toml {}, installed {listed}", pyproject().contains("litebriskdemo"));
 
             // Editing pyproject.toml in the editor: only a dependency change offers a sync.
             let file = root.join("pyproject.toml");
@@ -140,7 +140,7 @@ impl Workspace {
             let text = pyproject();
             edit(&this, cx, format!("{text}\n[tool.ruff]\nline-length = 100\n")).await;
             eprintln!("smoke-pyproj: unrelated edit -> offer {:?}", this.update(cx, |t, cx| t.env.read(cx).offer.is_some()).unwrap_or(true));
-            let text = pyproject().replace("dependencies = []", "dependencies = [\"brisktwo\"]");
+            let text = pyproject().replace("dependencies = []", "dependencies = [\"litebrisktwo\"]");
             edit(&this, cx, text).await;
             let offer = this.update(cx, |t, cx| t.env.read(cx).offer.as_ref().map(|o| o.text())).ok().flatten();
             eprintln!("smoke-pyproj: dependency added in the editor -> offer {offer:?}");
@@ -149,8 +149,8 @@ impl Workspace {
             wait_env(&this, cx).await;
             let lock = std::fs::read_to_string(root.join("uv.lock")).unwrap_or_default();
             eprintln!(
-                "smoke-pyproj: after the offer's sync -> uv.lock has brisktwo {}, offer {:?}, status {:?}",
-                lock.contains("brisktwo"),
+                "smoke-pyproj: after the offer's sync -> uv.lock has litebrisktwo {}, offer {:?}, status {:?}",
+                lock.contains("litebrisktwo"),
                 this.update(cx, |t, cx| t.env.read(cx).offer.is_some()).unwrap_or(true),
                 this.update(cx, |t, _| t.status.clone()).unwrap_or_default()
             );

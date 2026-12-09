@@ -48,7 +48,6 @@ fn main() {
         alloc_count::start();
     }
     workspace::budget_probe::mark("main");
-    old_name_env();
     // Smokes keep their settings under `APPDATA`, which a smoke run points at a scratch
     // folder; the settings folder itself is in the home folder.
     if smoke::active() && std::env::var_os(platform::dirs::CONFIG_DIR_VAR).is_none() {
@@ -60,7 +59,7 @@ fn main() {
     // Brisk, the old name, kept its settings elsewhere: they move over once, before anything
     // reads them (the recent projects just below).
     if let Err(e) = platform::dirs::migrate_old_config() {
-        eprintln!("cannot copy the settings of Litebrisk IDE: {e}");
+        eprintln!("cannot copy the settings of Brisk: {e}");
     }
     // Absolute, without the Windows verbatim prefix so paths display normally (a share stays
     // `\\server\share`, not the relative `UNC\server\share`).
@@ -125,18 +124,6 @@ fn main() {
             history::cleanup();
         })
         .ok();
-    // A copy installed as Litebrisk IDE and updated in place: its shortcuts and menu entries move
-    // to the new name (PowerShell makes the shortcuts, so not on the UI's way).
-    if !smoke::active() {
-        std::thread::Builder::new()
-            .name("old-install-entries".into())
-            .spawn(|| {
-                if let Some(Err(e)) = platform::install::migrate_old_install(env!("CARGO_PKG_VERSION")) {
-                    eprintln!("cannot move the Windows entries of Litebrisk IDE: {e}");
-                }
-            })
-            .ok();
-    }
 
     Application::new().with_assets(icons::Assets).run(move |cx: &mut App| {
         workspace::budget_probe::mark("app_run");
@@ -158,7 +145,7 @@ fn main() {
         }
         workspace::budget_probe::mark("fonts");
         let window_bounds = window_state::initial(cx);
-        let title = format!("{} – Litebrisk IDE", root.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+        let title = format!("{} - Litebrisk IDE", root.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
             // On Windows the toolbar is the title bar, as in PyCharm's new UI: it drags the window
@@ -199,17 +186,4 @@ fn main() {
         cx.activate(true);
         stall::start(cx);
     });
-}
-
-/// Variables named for Brisk, the old name (`BRISK_PYPI_INDEX`, `BRISK_TSC`, …), still work:
-/// each one counts as its `LITEBRISK_IDE_` twin unless that is set too. Runs first, while the
-/// process has one thread.
-fn old_name_env() {
-    for (k, v) in std::env::vars_os() {
-        let Some(rest) = k.to_str().and_then(|k| k.strip_prefix("BRISK_")) else { continue };
-        let new = format!("LITEBRISK_IDE_{rest}");
-        if std::env::var_os(&new).is_none() {
-            std::env::set_var(new, v);
-        }
-    }
 }

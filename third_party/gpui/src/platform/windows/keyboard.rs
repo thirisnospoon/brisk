@@ -113,7 +113,7 @@ impl WindowsKeyboardLayout {
 
 }
 
-// brisk: whether a layout has AltGr is asked of the layout itself (does Ctrl+Alt with some key
+// litebrisk: whether a layout has AltGr is asked of the layout itself (does Ctrl+Alt with some key
 // type a character?) instead of a list of 16 languages, which left out Croatian, Ukrainian,
 // Danish, Italian, Swiss and many more: there AltGr+key arrived as a Ctrl+Alt shortcut. The
 // answer is kept per layout handle, so a key press no longer reads the registry.
@@ -374,7 +374,7 @@ const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
 mod tests {
     use crate::{Keystroke, Modifiers, PlatformKeyboardMapper, WindowsKeyboardMapper};
 
-    // brisk: AltGr found from the layout itself, for the layouts this machine has.
+    // litebrisk: AltGr found from the layout itself, for the layouts this machine has.
     #[test]
     fn altgr_layouts() {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};

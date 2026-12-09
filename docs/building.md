@@ -109,14 +109,14 @@ cargo run -p update --example update-sign -- verify <zip> [<public key>]      # 
 
 Once, before the first signed release:
 
-1. `cargo run -p update --example update-sign -- keygen D:\keys\brisk-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Litebrisk IDE accepts.
+1. `cargo run -p update --example update-sign -- keygen D:\keys\litebrisk-ide-update.key`, outside the repository. Keep a backup of the file (a password manager). Whoever has it can sign updates that every installed Litebrisk IDE accepts.
 2. Put the printed public key into `UPDATE_PUBLIC_KEYS`, replacing the placeholder, and commit that. Until then every Litebrisk IDE built from this tree refuses in-place updates.
 
-`scripts\set-update-key.ps1 [-KeyFile <path>]` (by default `%USERPROFILE%\.brisk-keys\brisk-update.key`) does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the update tests. The commit is left to you.
+`scripts\set-update-key.ps1 [-KeyFile <path>]` (by default `%USERPROFILE%\.litebrisk-ide-keys\litebrisk-ide-update.key`) does both steps: it makes the key (or uses the file if it exists), writes its public key into `UPDATE_PUBLIC_KEYS` and runs the update tests. The commit is left to you.
 
 For each release:
 
-1. Bump the version and build the packages with the key: `$env:LITEBRISK_IDE_UPDATE_KEY_FILE = 'D:\keys\brisk-update.key'; cargo xtask package-setup` (or `scripts\package-portable.ps1 -KeyFile D:\keys\brisk-update.key`). `cargo xtask package-portable` and `package-setup` then write `dist\litebrisk-ide-<version>-windows-x64.zip.sig.json` next to the zip and check it. Without `LITEBRISK_IDE_UPDATE_KEY_FILE` they warn and write no manifest.
+1. Bump the version and build the packages with the key: `$env:LITEBRISK_IDE_UPDATE_KEY_FILE = 'D:\keys\litebrisk-ide-update.key'; cargo xtask package-setup` (or `scripts\package-portable.ps1 -KeyFile D:\keys\litebrisk-ide-update.key`). `cargo xtask package-portable` and `package-setup` then write `dist\litebrisk-ide-<version>-windows-x64.zip.sig.json` next to the zip and check it. Without `LITEBRISK_IDE_UPDATE_KEY_FILE` they warn and write no manifest.
 2. `cargo run -p update --example update-sign -- verify dist\litebrisk-ide-<version>-windows-x64.zip` checks it against the key compiled into this tree.
 3. Upload the zip, its `.sig.json` and the setup to the GitHub release (tag `v<version>`). A release without the `.sig.json` is still offered, but only as a manual download.
 

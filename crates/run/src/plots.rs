@@ -33,7 +33,7 @@ def _save_figures():
 
 
 @_Backend.export
-class _BackendBrisk(_BackendAgg):
+class _BackendLitebrisk(_BackendAgg):
     @classmethod
     def show(cls, *args, **kwargs):
         _save_figures()

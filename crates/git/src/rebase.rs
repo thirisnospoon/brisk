@@ -107,7 +107,7 @@ pub struct RebaseState {
 }
 
 /// The folder inside the git directory with the prepared todo and the message files.
-const WORK_DIR: &str = "litebrisk-rebase";
+const WORK_DIR: &str = "litelitebrisk-rebase";
 /// More commits than this make the list unusable; pick a newer commit.
 pub const MAX_COMMITS: usize = 500;
 
@@ -486,7 +486,7 @@ mod tests {
         let (todo, files) = rebase_todo(&steps).unwrap();
         let words: Vec<String> = todo.lines().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
         assert_eq!(words, ["pick aaa1", "pick bbb2", "drop ccc3", "exec git", "edit ddd4", "squash eee5", "fixup fff6", "exec git", "pick aaa7"]);
-        assert!(todo.contains("--git-path litebrisk-rebase/msg-1.txt"), "{todo}");
+        assert!(todo.contains("--git-path litelitebrisk-rebase/msg-1.txt"), "{todo}");
         assert_eq!(files, vec![("msg-1.txt".to_string(), "new b\n".to_string()), ("msg-2.txt".to_string(), "d and e\n".to_string())]);
 
         // Nothing kept above a squash: there is nothing to meld into.

@@ -814,7 +814,7 @@ impl App {
         let mut tracked_entities =
             std::mem::take(self.tracked_entities.entry(window_handle.id).or_default());
         for entity in tracked_entities.iter() {
-            // brisk: drop the entry once no window tracks the entity (it used to stay, empty,
+            // litebrisk: drop the entry once no window tracks the entity (it used to stay, empty,
             // for every entity ever drawn).
             if let Some(windows) = self.window_invalidators_by_entity.get_mut(entity) {
                 windows.remove(&window_handle.id);
@@ -1271,7 +1271,7 @@ impl App {
             for (entity_id, mut entity) in dropped {
                 self.observers.remove(&entity_id);
                 self.event_listeners.remove(&entity_id);
-                // brisk: a released entity's entry went nowhere.
+                // litebrisk: a released entity's entry went nowhere.
                 self.window_invalidators_by_entity.remove(&entity_id);
                 for release_callback in self.release_listeners.remove(&entity_id) {
                     release_callback(entity.as_mut(), self);
@@ -2044,7 +2044,7 @@ impl App {
         );
 
         if window_invalidators.is_empty() {
-            // brisk: no entry for an entity no window tracks (one per notified entity stayed).
+            // litebrisk: no entry for an entity no window tracks (one per notified entity stayed).
             self.window_invalidators_by_entity.remove(&entity_id);
             if self.pending_notifications.insert(entity_id) {
                 self.pending_effects

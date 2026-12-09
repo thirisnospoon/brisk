@@ -53,7 +53,7 @@ impl DirectXDevices {
         let debug_layer_available = check_debug_layer_available();
         let dxgi_factory =
             get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
-        // brisk: the adapter probe keeps the device it creates, instead of dropping it and
+        // litebrisk: the adapter probe keeps the device it creates, instead of dropping it and
         // creating a second one (a D3D11 device costs tens of ms at startup).
         let (adapter, device, device_context, feature_level) =
             get_adapter(&dxgi_factory, debug_layer_available).context("Getting DXGI adapter")?;

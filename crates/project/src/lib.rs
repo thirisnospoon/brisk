@@ -33,7 +33,7 @@ const MANIFESTS: &[&str] =
 pub const FOLDER: &str = ".litebrisk-ide";
 
 /// A project last opened by Brisk, the old name, has its settings in `.brisk`: they are
-/// copied to [`FOLDER`] once, and `.brisk` stays for an older copy that may still open it.
+/// copied to [`FOLDER`] once.
 pub fn migrate_old_folder(root: &Path) {
     if let Err(e) = platform::dirs::copy_once(&root.join(".brisk"), &root.join(FOLDER)) {
         eprintln!("cannot copy {}: {e}", root.join(".brisk").display());

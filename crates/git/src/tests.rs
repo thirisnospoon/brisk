@@ -419,7 +419,7 @@ fn partial_commit_by_hunks() {
     let mut got: Vec<(String, FileStatus)> = st.changes.iter().map(|c| (c.path.clone(), c.status)).collect();
     got.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(got, vec![("p.py".into(), FileStatus::Modified), ("staged.py".into(), FileStatus::Added)]);
-    assert!(!d.join(".git").join("litebrisk-partial-index").exists());
+    assert!(!d.join(".git").join("litelitebrisk-partial-index").exists());
 }
 
 #[test]
@@ -479,7 +479,7 @@ fn partial_commit_by_lines_new_deleted_binary_amend() {
     fs::write(d.join("m.py"), "a\nB\nX\nc\nY\n").unwrap();
     let err = repo.commit_partial("third", &[], &[("m.py".to_string(), HashSet::from([mk]))], false).unwrap_err();
     assert!(err.0.contains("changed after"), "{err:?}");
-    assert!(!d.join(".git").join("litebrisk-partial-index").exists());
+    assert!(!d.join(".git").join("litelitebrisk-partial-index").exists());
     let _ = fs::remove_dir_all(&d);
 }
 

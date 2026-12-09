@@ -5,7 +5,7 @@
 //! - [`update`] installs a release in place: it downloads the release's signed manifest and
 //!   zip, checks them, unpacks the zip next to the running exe and swaps the files in. A
 //!   running exe cannot be overwritten on Windows, but it can be renamed, so every replaced
-//!   file is renamed to `<name>.brisk-old` first and the new one takes its name. The next
+//!   file is renamed to `<name>.litebrisk-ide-old` first and the new one takes its name. The next
 //!   start removes the old files ([`clean_old`]).
 //! - [`install`] does the unpacking and swapping alone, for the setup, whose zip is inside
 //!   its own exe.
@@ -54,7 +54,7 @@ pub const FEED: &str = "https://api.github.com/repos/thirisnospoon/litebrisk-ide
 /// All releases, for people who update by hand.
 pub const RELEASES_PAGE: &str = "https://github.com/thirisnospoon/litebrisk-ide/releases";
 /// What replaced files are renamed to until the next start.
-pub const OLD_SUFFIX: &str = ".brisk-old";
+pub const OLD_SUFFIX: &str = ".litebrisk-ide-old";
 /// How often the automatic check runs.
 pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -445,7 +445,7 @@ pub const DOCS: &[&str] = &["README.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD
 
 /// Where an install records the SHA-256 of the [`DOCS`] it wrote, so the uninstaller deletes
 /// only those, unchanged.
-pub const MANIFEST: &str = ".brisk-files";
+pub const MANIFEST: &str = ".litebrisk-ide-files";
 
 fn sha256_of(file: &Path) -> Option<String> {
     use sha2::Digest;
@@ -543,13 +543,13 @@ fn fetch_file(url: &str, dest: &Path, max: u64) -> Result<(), String> {
 /// What [`InstallLock::take`] says when another window holds the lock.
 pub const BUSY: &str = "another Litebrisk IDE window is installing the update";
 /// The lock file in the install folder.
-const LOCK_FILE: &str = ".brisk-update.lock";
+const LOCK_FILE: &str = ".litebrisk-ide-update.lock";
 /// The name start of the per-process folders an update unpacks and downloads into.
-const STAGING_PREFIX: &str = ".brisk-update-";
-const DOWNLOAD_PREFIX: &str = ".brisk-download-";
+const STAGING_PREFIX: &str = ".litebrisk-ide-update-";
+const DOWNLOAD_PREFIX: &str = ".litebrisk-ide-download-";
 
 /// Held while an update is downloaded and swapped in, so two windows never install at once:
-/// an exclusive lock on `.brisk-update.lock` in the install folder. The system lets go of it
+/// an exclusive lock on `.litebrisk-ide-update.lock` in the install folder. The system lets go of it
 /// when the process ends, so a crash leaves no stale lock (the file itself stays, empty).
 struct InstallLock {
     _file: std::fs::File,
@@ -670,7 +670,7 @@ fn old_name(p: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Moves `p` out of the way to `<p>.brisk-old`, or `<p>.<n>.brisk-old` when an older one
+/// Moves `p` out of the way to `<p>.litebrisk-ide-old`, or `<p>.<n>.litebrisk-ide-old` when an older one
 /// cannot be removed (it belongs to an exe that still runs).
 fn retire(p: &Path) -> std::io::Result<PathBuf> {
     let mut old = old_name(p);
@@ -746,26 +746,10 @@ fn swap(new_root: &Path, dir: &Path) -> Result<usize, String> {
     Ok(new_files.len())
 }
 
-/// How long a staging folder counts as an install in progress. Unpacking and moving the files
-/// in take seconds.
-const STAGING_IN_USE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-
-/// Whether the folder `p` was made or changed less than `window` ago. Its own times only:
-/// `tar` gives the unpacked files the archive's times.
-fn made_within(p: &Path, window: std::time::Duration) -> bool {
-    let Ok(m) = std::fs::metadata(p) else { return false };
-    let newest = [m.modified().ok(), m.created().ok()].into_iter().flatten().max();
-    newest.is_some_and(|t| t.elapsed().map_or(true, |age| age < window))
-}
-
 /// Removes the files a previous update retired, and the folders that held only them. Files
 /// of an exe that still runs stay until a later start. The folders of an update that
 /// stopped half way go too, unless another window is installing one right now.
 pub fn clean_old(dir: &Path) {
-    clean_old_with(dir, STAGING_IN_USE)
-}
-
-fn clean_old_with(dir: &Path, in_use: std::time::Duration) {
     // Per-process staging and download folders: only while no window holds the lock, since
     // the one that does is using its folders.
     let leftovers: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -781,14 +765,6 @@ fn clean_old_with(dir: &Path, in_use: std::time::Duration) {
             for p in leftovers {
                 let _ = std::fs::remove_dir_all(p);
             }
-        }
-    }
-    // The shared folders of Brisk 0.7.2 and older, which take no lock: one made in the last
-    // minutes may be in use by an older window, and is left for later.
-    for old in [".brisk-update", ".brisk-download"] {
-        let staging = dir.join(old);
-        if !made_within(&staging, in_use) {
-            let _ = std::fs::remove_dir_all(&staging);
         }
     }
     for rel in files(dir) {
@@ -930,7 +906,7 @@ mod tests {
     #[test]
     fn parses_github_release() {
         let json = r###"{
-            "tag_name": "v0.5.0", "name": "Brisk 0.5.0", "html_url": "https://github.com/x/litebrisk/releases/tag/v0.5.0",
+            "tag_name": "v0.5.0", "name": "Litebrisk IDE 0.5.0", "html_url": "https://github.com/x/litebrisk/releases/tag/v0.5.0",
             "published_at": "2026-12-01T10:00:00Z", "body": "## Highlights\r\n\r\n- One",
             "assets": [
                 {"name": "litebrisk-ide-0.5.0-linux-x64.tar.gz", "browser_download_url": "https://x/l", "size": 1},
@@ -941,7 +917,7 @@ mod tests {
         }"###;
         let r = parse_release(json).unwrap();
         assert_eq!(r.version, "0.5.0");
-        assert_eq!(r.title, "Brisk 0.5.0");
+        assert_eq!(r.title, "Litebrisk IDE 0.5.0");
         assert_eq!(r.date, "2026-12-01");
         assert_eq!(r.notes, "## Highlights\n\n- One");
         if cfg!(all(windows, target_arch = "x86_64")) {
@@ -1014,7 +990,7 @@ mod tests {
         });
         let available = Some(Release {
             version: "0.5.1".into(),
-            title: "Brisk 0.5.1".into(),
+            title: "Litebrisk IDE 0.5.1".into(),
             notes: "- One\n- Two".into(),
             date: "2026-11-27".into(),
             page: "https://x".into(),
@@ -1051,7 +1027,7 @@ mod tests {
         assert_eq!(swap(&new, &dir).unwrap(), 5);
         let read = |p: &str| std::fs::read_to_string(dir.join(p)).ok();
         assert_eq!(read("litebrisk-ide.exe").as_deref(), Some("new exe"));
-        assert_eq!(read("litebrisk-ide.exe.brisk-old").as_deref(), Some("old exe"));
+        assert_eq!(read("litebrisk-ide.exe.litebrisk-ide-old").as_deref(), Some("old exe"));
         assert_eq!(read("lib/ty.exe").as_deref(), Some("new ty"));
         assert_eq!(read("lib/debugpy/__init__.py").as_deref(), Some("new module"));
         assert_eq!(read("lib/debugpy/gone.py"), None);
@@ -1075,19 +1051,6 @@ mod tests {
         );
         assert!(!dir.join("lib/debugpy-1.0.dist-info").exists(), "an emptied folder goes too");
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// Another window's install in progress keeps its staging folder; an old one goes.
-    #[test]
-    fn clean_old_leaves_a_fresh_staging_folder() {
-        let dir = temp("staging");
-        write(&dir.join(".brisk-update/litebrisk-ide-0.9.0-windows-x64/litebrisk-ide.exe"), "unpacking");
-        clean_old(&dir);
-        assert!(dir.join(".brisk-update/litebrisk-ide-0.9.0-windows-x64/litebrisk-ide.exe").is_file());
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        clean_old_with(&dir, std::time::Duration::from_millis(10));
-        assert!(!dir.join(".brisk-update").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Two installs never run at once; each process unpacks into its own folder, and leftovers
@@ -1293,7 +1256,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("litebrisk-ide.exe")).unwrap(), "new exe");
         assert_eq!(std::fs::read_to_string(dir.join("lib/ty.exe")).unwrap(), "new ty");
         let left: Vec<String> = files(&dir).iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(left, [MANIFEST, LOCK_FILE, "lib/ty.exe", "litebrisk-ide.exe", "litebrisk-ide.exe.brisk-old", "portable", "portable.brisk-old"]);
+        assert_eq!(
+            left,
+            [MANIFEST, LOCK_FILE, "lib/ty.exe", "litebrisk-ide.exe", "litebrisk-ide.exe.litebrisk-ide-old", "portable", "portable.litebrisk-ide-old"]
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

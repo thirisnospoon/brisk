@@ -73,11 +73,11 @@ behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.7.3 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on 0.7.3 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.7.3 | Limit checked before each release |
+| Metric | 0.7.3 | Limit checked before each release |
 |---|---|---|
 | `litebrisk-ide.exe` size | 27.4 MB | 27 MB |
 | Portable zip (with ty, ruff, debugpy) | 39.5 MB | 40 MB |
@@ -269,11 +269,10 @@ Both contain [ty](https://github.com/astral-sh/ty),
 [debugpy](https://github.com/microsoft/debugpy). Litebrisk IDE updates itself from GitHub
 Releases (Help › Check for Updates).
 
-**Coming from Brisk?** Litebrisk IDE is the new name of Brisk. Brisk 0.4.1 and newer
-update to it in place. On the first start, settings are copied from `%APPDATA%\Brisk` to
-`%USERPROFILE%\Litebrisk IDE`, and each project's `.brisk` folder to `.litebrisk-ide`; the
-old folders stay as they were. Shortcuts, the Explorer menu and the Apps & features entry
-move to the new name, and the `brisk` command keeps working.
+**Coming from Brisk?** Litebrisk IDE is the new name of Brisk. Brisk does not update
+to it: install Litebrisk IDE anew and uninstall Brisk. On the first start, settings are copied
+from `%APPDATA%\Brisk` to `%USERPROFILE%\Litebrisk IDE`, and each project's `.brisk` folder
+to `.litebrisk-ide`.
 
 Windows SmartScreen will warn you about an unsigned executable from the internet. It is
 right to be suspicious; we are just not paying for a code-signing certificate yet. Choose

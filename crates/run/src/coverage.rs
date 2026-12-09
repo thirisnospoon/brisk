@@ -54,7 +54,7 @@ pub fn json_command(python: &Path, data: &Path, out: &Path, cwd: &Path) -> std::
 /// The data file of a run on an SSH interpreter: next to the project on the host (the upload
 /// leaves it alone, it is not a project file).
 pub fn remote_data_file(remote_root: &str) -> String {
-    format!("{}/.brisk-coverage.data", remote_root.trim_end_matches('/'))
+    format!("{}/.litebrisk-ide-coverage.data", remote_root.trim_end_matches('/'))
 }
 
 /// The shell script that prints `coverage json` of a run on the host (run it over ssh).
@@ -181,6 +181,8 @@ mod tests {
         let r = parse_remote(json, &root, "/home/dev/litebrisk-projects/app", "/home/dev/litebrisk-projects/app").unwrap();
         assert_eq!(r.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), [root.join("b.py"), root.join("pkg").join("a.py")]);
         assert_eq!(r.file(&root.join("pkg").join("a.py")).unwrap().missed, [2]);
-        assert!(remote_json_script("/usr/bin/python3", "/h/app/.brisk-coverage.data", "/h/app").ends_with("cat /h/app/.brisk-coverage.data.json"));
+        assert!(
+            remote_json_script("/usr/bin/python3", "/h/app/.litebrisk-ide-coverage.data", "/h/app").ends_with("cat /h/app/.litebrisk-ide-coverage.data.json")
+        );
     }
 }

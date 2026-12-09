@@ -11,10 +11,6 @@ pub fn installed() -> Option<Installed> {
     None
 }
 
-pub fn installed_under_old_name() -> bool {
-    false
-}
-
 pub fn register(_: &Path, _: &str, _: &Options, _: u64) -> Result<(), String> {
     Err(NONE.into())
 }

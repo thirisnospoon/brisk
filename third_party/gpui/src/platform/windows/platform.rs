@@ -89,7 +89,7 @@ impl WindowsPlatformState {
 
 impl WindowsPlatform {
     pub(crate) fn new() -> Result<Self> {
-        // brisk: the Direct3D device and the device-independent half of DirectWrite are made on
+        // litebrisk: the Direct3D device and the device-independent half of DirectWrite are made on
         // threads of their own while this thread does OLE, the drop target helper, the icon and
         // the Windows version. They used to run one after another, about 200 ms of startup.
         struct SendDevices(Result<DirectXDevices>);

@@ -321,37 +321,37 @@ fn postgres_live() {
     assert!(test_connection(&ds, "wrong", &root).unwrap_err().contains("28P01"));
     let mut c = connect(&ds, &pw, &root).unwrap();
     let c = c.as_mut();
-    let _ = execute(c, "drop schema if exists brisk_t cascade", 10);
-    let script = "create schema brisk_t;
-        create table brisk_t.items(id serial primary key, name text not null, tags text[], meta jsonb, at timestamptz default '2026-01-02 03:04:05+00', price numeric(10,2));
-        insert into brisk_t.items(name, tags, meta, price) select 'item ' || g, array['a','b;c'], jsonb_build_object('n', g), g * 1.5 from generate_series(1, 1200) g;
-        insert into brisk_t.items(name) values ('кот');
-        create view brisk_t.cheap as select id, name from brisk_t.items where price < 10;
+    let _ = execute(c, "drop schema if exists litebrisk_t cascade", 10);
+    let script = "create schema litebrisk_t;
+        create table litebrisk_t.items(id serial primary key, name text not null, tags text[], meta jsonb, at timestamptz default '2026-01-02 03:04:05+00', price numeric(10,2));
+        insert into litebrisk_t.items(name, tags, meta, price) select 'item ' || g, array['a','b;c'], jsonb_build_object('n', g), g * 1.5 from generate_series(1, 1200) g;
+        insert into litebrisk_t.items(name) values ('кот');
+        create view litebrisk_t.cheap as select id, name from litebrisk_t.items where price < 10;
         do $$ begin perform 1; raise notice 'x;y'; end $$;";
     let (outs, err) = execute(c, script, 10);
     assert!(err.is_none(), "{err:?}");
     assert_eq!(outs.len(), 6);
     assert_eq!(outs[2].affected, Some(1200));
     // Big read is capped on the server; truncated flag set.
-    let o = run1(c, "select * from brisk_t.items order by id");
+    let o = run1(c, "select * from litebrisk_t.items order by id");
     assert_eq!(o.rows.len(), DEFAULT_LIMIT);
     assert!(o.truncated);
     assert_eq!(o.columns, ["id", "name", "tags", "meta", "at", "price"]);
     assert_eq!(o.rows[0][2].as_deref(), Some("{a,b;c}"));
     assert_eq!(o.rows[0][3].as_deref(), Some("{\"n\": 1}"));
     assert_eq!(o.rows[0][5].as_deref(), Some("1.50"));
-    let o = run1(c, "select name, price from brisk_t.items where price is null");
+    let o = run1(c, "select name, price from litebrisk_t.items where price is null");
     assert_eq!((o.rows.len(), o.rows[0][0].as_deref(), o.rows[0][1].clone()), (1, Some("кот"), None));
     // Not wrapped (locking clause), still works.
-    let o = run1(c, "select id from brisk_t.items where id = 1 for update");
+    let o = run1(c, "select id from litebrisk_t.items where id = 1 for update");
     assert_eq!(o.rows, vec![vec![Some("1".to_string())]]);
-    let o = run1(c, "update brisk_t.items set name = name where id <= 7");
+    let o = run1(c, "update litebrisk_t.items set name = name where id <= 7");
     assert_eq!((o.affected, o.has_rows()), (Some(7), false));
-    let e = execute(c, "select * from brisk_t.nope", 10).1.unwrap();
-    assert!(e.starts_with("[42P01] ERROR: relation \"brisk_t.nope\" does not exist"), "{e}");
+    let e = execute(c, "select * from litebrisk_t.nope", 10).1.unwrap();
+    assert!(e.starts_with("[42P01] ERROR: relation \"litebrisk_t.nope\" does not exist"), "{e}");
     // Introspection.
     let schemas = introspect(c).unwrap();
-    let s = schemas.iter().find(|s| s.name == "brisk_t").unwrap();
+    let s = schemas.iter().find(|s| s.name == "litebrisk_t").unwrap();
     assert_eq!(s.tables.iter().map(|t| (t.name.as_str(), t.kind)).collect::<Vec<_>>(), [("items", TableKind::Table), ("cheap", TableKind::View)]);
     let cols = &s.tables[0].columns;
     assert!(cols[0].primary_key && !cols[0].nullable && cols[2].nullable);
@@ -370,7 +370,7 @@ fn postgres_live() {
     assert!(t0.elapsed() < std::time::Duration::from_secs(5));
     // The connection is still usable after a cancel.
     assert_eq!(run1(c, "select 1 as x").rows, vec![vec![Some("1".to_string())]]);
-    run1(c, "drop schema brisk_t cascade");
+    run1(c, "drop schema litebrisk_t cascade");
     // SSL modes against a server without TLS.
     ds.ssl = Ssl::Disable;
     assert!(test_connection(&ds, &pw, &root).is_ok());
@@ -387,13 +387,13 @@ fn mysql_live() {
     assert!(v.starts_with("MySQL ") || v.starts_with("MariaDB "), "{v}");
     let mut c = connect(&ds, &pw, &root).unwrap();
     let c = c.as_mut();
-    let script = "drop table if exists brisk_items;
-        create table brisk_items(id int auto_increment primary key, name varchar(50) not null, at datetime, price decimal(10,2), data blob);
-        insert into brisk_items(name, at, price) values ('a', '2026-01-02 03:04:05', 1.5), ('кот', null, null);";
+    let script = "drop table if exists litebrisk_items;
+        create table litebrisk_items(id int auto_increment primary key, name varchar(50) not null, at datetime, price decimal(10,2), data blob);
+        insert into litebrisk_items(name, at, price) values ('a', '2026-01-02 03:04:05', 1.5), ('кот', null, null);";
     let (outs, err) = execute(c, script, 10);
     assert!(err.is_none(), "{err:?}");
     assert_eq!(outs[2].affected, Some(2));
-    let o = run1(c, "select * from brisk_items order by id");
+    let o = run1(c, "select * from litebrisk_items order by id");
     assert_eq!(o.columns, ["id", "name", "at", "price", "data"]);
     assert_eq!(o.rows[0][..4], [Some("1".into()), Some("a".into()), Some("2026-01-02 03:04:05".into()), Some("1.50".into())]);
     assert_eq!(o.rows[1][1].as_deref(), Some("кот"));
@@ -401,7 +401,7 @@ fn mysql_live() {
     let e = execute(c, "select * from nope", 10).1.unwrap();
     assert!(e.starts_with("[42S02]"), "{e}");
     let schemas = introspect(c).unwrap();
-    let t = schemas.iter().flat_map(|s| &s.tables).find(|t| t.name == "brisk_items").unwrap();
+    let t = schemas.iter().flat_map(|s| &s.tables).find(|t| t.name == "litebrisk_items").unwrap();
     assert!(t.columns[0].primary_key && !t.columns[1].nullable);
     assert_eq!(t.columns[1].type_name, "varchar(50)");
     let cancel = c.canceller();
@@ -413,7 +413,7 @@ fn mysql_live() {
     let _ = c.run("select sleep(20)", 10);
     th.join().unwrap();
     assert!(t0.elapsed() < std::time::Duration::from_secs(5));
-    run1(c, "drop table brisk_items");
+    run1(c, "drop table litebrisk_items");
 }
 
 fn memory() -> Box<dyn Connection> {
@@ -675,7 +675,7 @@ fn edits_in_one_transaction() {
     // Results of a console statement, filtered and sorted around it.
     let v = TableView { base: Some("select * from t where n > 0;".into()), filter: "n < 50".into(), sort: Some(("n".into(), false)), ..Default::default() };
     let q = v.query(Driver::Sqlite);
-    assert_eq!(q, "SELECT * FROM (\nselect * from t where n > 0\n) brisk_q WHERE n < 50 ORDER BY \"n\" DESC");
+    assert_eq!(q, "SELECT * FROM (\nselect * from t where n > 0\n) litebrisk_q WHERE n < 50 ORDER BY \"n\" DESC");
     assert_eq!(run1(c, &q).rows.iter().map(|r| r[0].clone().unwrap()).collect::<Vec<_>>(), ["3"]);
 }
 
@@ -697,37 +697,38 @@ fn postgres_live_tree_and_edits() {
     let Some((ds, pw)) = live("LITEBRISK_IDE_TEST_PG_URL") else { return eprintln!("LITEBRISK_IDE_TEST_PG_URL not set") };
     let mut c = connect(&ds, &pw, &std::env::temp_dir()).unwrap();
     let c = c.as_mut();
-    let _ = execute(c, "drop schema if exists brisk_e cascade", 10);
-    let script = "create schema brisk_e;
-        create table brisk_e.customers(id int primary key, email text unique);
-        create table brisk_e.orders(id serial primary key, customer_id int not null references brisk_e.customers(id), total numeric(10,2) not null, status text);
-        create index orders_status on brisk_e.orders(status, lower(status));
-        create function brisk_e.touch() returns trigger language plpgsql as $$ begin return new; end $$;
-        create trigger orders_touch before insert or update on brisk_e.orders for each row execute function brisk_e.touch();
-        insert into brisk_e.customers values (1, 'a@x'), (2, 'b@x');
-        insert into brisk_e.orders(customer_id, total, status) select 1 + g % 2, g, 'new' from generate_series(1, 1200) g;";
+    let _ = execute(c, "drop schema if exists litebrisk_e cascade", 10);
+    let script = "create schema litebrisk_e;
+        create table litebrisk_e.customers(id int primary key, email text unique);
+        create table litebrisk_e.orders(id serial primary key, customer_id int not null references litebrisk_e.customers(id), total numeric(10,2) not null, status text);
+        create index orders_status on litebrisk_e.orders(status, lower(status));
+        create function litebrisk_e.touch() returns trigger language plpgsql as $$ begin return new; end $$;
+        create trigger orders_touch before insert or update on litebrisk_e.orders for each row execute function litebrisk_e.touch();
+        insert into litebrisk_e.customers values (1, 'a@x'), (2, 'b@x');
+        insert into litebrisk_e.orders(customer_id, total, status) select 1 + g % 2, g, 'new' from generate_series(1, 1200) g;";
     let (_, e) = execute(c, script, 10);
     assert!(e.is_none(), "{e:?}");
-    let d = table_details(c, "brisk_e", "orders").unwrap();
+    let d = table_details(c, "litebrisk_e", "orders").unwrap();
     let kinds: Vec<(KeyKind, String)> = d.keys.iter().map(|k| (k.kind, k.columns.join(","))).collect();
     assert_eq!(kinds, [(KeyKind::Primary, "id".to_string()), (KeyKind::Foreign, "customer_id".to_string())]);
-    assert_eq!(d.keys[1].references, Some(("brisk_e.customers".into(), vec!["id".into()])));
+    assert_eq!(d.keys[1].references, Some(("litebrisk_e.customers".into(), vec!["id".into()])));
     let ix = d.indexes.iter().find(|i| i.name == "orders_status").unwrap();
     assert_eq!((ix.unique, ix.columns.clone()), (false, vec!["status".to_string(), "lower(status)".to_string()]));
     assert_eq!(d.triggers.len(), 1);
     assert_eq!((d.triggers[0].name.as_str(), d.triggers[0].when.as_str()), ("orders_touch", "BEFORE INSERT OR UPDATE"));
-    assert_eq!(table_details(c, "brisk_e", "customers").unwrap().keys[1].kind, KeyKind::Unique);
-    let ddl = table_ddl(c, "brisk_e", "orders").unwrap();
-    assert!(ddl.starts_with("CREATE TABLE \"brisk_e\".\"orders\" (\n    id integer DEFAULT nextval("), "{ddl}");
-    assert!(ddl.contains("total numeric(10,2) NOT NULL") && ddl.contains("FOREIGN KEY (customer_id) REFERENCES brisk_e.customers(id)"), "{ddl}");
-    assert!(ddl.contains("CREATE INDEX orders_status ON brisk_e.orders") && ddl.contains("CREATE TRIGGER orders_touch BEFORE INSERT OR UPDATE"), "{ddl}");
+    assert_eq!(table_details(c, "litebrisk_e", "customers").unwrap().keys[1].kind, KeyKind::Unique);
+    let ddl = table_ddl(c, "litebrisk_e", "orders").unwrap();
+    assert!(ddl.starts_with("CREATE TABLE \"litebrisk_e\".\"orders\" (\n    id integer DEFAULT nextval("), "{ddl}");
+    assert!(ddl.contains("total numeric(10,2) NOT NULL") && ddl.contains("FOREIGN KEY (customer_id) REFERENCES litebrisk_e.customers(id)"), "{ddl}");
+    assert!(ddl.contains("CREATE INDEX orders_status ON litebrisk_e.orders") && ddl.contains("CREATE TRIGGER orders_touch BEFORE INSERT OR UPDATE"), "{ddl}");
     // Pages, sort and filter on the server.
-    let v = TableView { schema: "brisk_e".into(), table: "orders".into(), filter: "customer_id = 2".into(), sort: Some(("total".into(), false)), base: None };
+    let v =
+        TableView { schema: "litebrisk_e".into(), table: "orders".into(), filter: "customer_id = 2".into(), sort: Some(("total".into(), false)), base: None };
     let p2 = run_page(c, &v.query(Driver::Postgres), 500, 500).unwrap();
     assert_eq!((p2.rows.len(), p2.truncated, p2.offset), (100, false, 500));
     assert_eq!(p2.rows[0][2].as_deref(), Some("199.00"));
     // Edits in one transaction; a failure rolls back.
-    let t = table_name(Driver::Postgres, "brisk_e", "orders");
+    let t = table_name(Driver::Postgres, "litebrisk_e", "orders");
     let key = |id: &str| vec![("id".to_string(), Some(id.to_string()))];
     let ok = vec![
         change_sql(Driver::Postgres, &t, &RowChange::Update { key: key("1"), set: vec![("total".into(), Some("9.99".into())), ("status".into(), None)] }),
@@ -735,25 +736,25 @@ fn postgres_live_tree_and_edits() {
         change_sql(Driver::Postgres, &t, &RowChange::Insert(vec![("customer_id".into(), Some("2".into())), ("total".into(), Some("1".into()))])),
     ];
     assert_eq!(apply_changes(c, &ok).unwrap(), 3);
-    let o = run1(c, "select total, status from brisk_e.orders where id = 1");
+    let o = run1(c, "select total, status from litebrisk_e.orders where id = 1");
     assert_eq!(o.rows, vec![vec![Some("9.99".to_string()), None]]);
     let bad = vec![
         change_sql(Driver::Postgres, &t, &RowChange::Delete { key: key("3") }),
         change_sql(Driver::Postgres, &t, &RowChange::Update { key: key("4"), set: vec![("customer_id".into(), Some("77".into()))] }),
     ];
     assert!(apply_changes(c, &bad).unwrap_err().contains("23503"));
-    assert_eq!(run1(c, "select count(*) from brisk_e.orders").rows[0][0].as_deref(), Some("1200"));
+    assert_eq!(run1(c, "select count(*) from litebrisk_e.orders").rows[0][0].as_deref(), Some("1200"));
     // An error's position counts from the script's start.
-    let script = "select 1;\nselect id from from brisk_e.orders";
+    let script = "select 1;\nselect id from from litebrisk_e.orders";
     let e = execute(c, script, 10).1.unwrap();
-    assert_eq!(error_position(&e), Some(script.rfind("from brisk_e").unwrap() + 1), "{e}");
+    assert_eq!(error_position(&e), Some(script.rfind("from litebrisk_e").unwrap() + 1), "{e}");
     // Console results, filtered around the statement.
     let v = TableView {
-        base: Some("select id, status from brisk_e.orders where id < 10".into()),
+        base: Some("select id, status from litebrisk_e.orders where id < 10".into()),
         filter: "id > 5".into(),
         sort: Some(("id".into(), false)),
         ..Default::default()
     };
     assert_eq!(run1(c, &v.query(Driver::Postgres)).rows.len(), 4);
-    run1(c, "drop schema brisk_e cascade");
+    run1(c, "drop schema litebrisk_e cascade");
 }

@@ -27,7 +27,6 @@ members = [
     "crates/update",
     "crates/litebrisk-ide",
     "crates/setup",
-    "crates/old-name-launcher",
     "xtask",
 ]
 exclude = ["third_party"]

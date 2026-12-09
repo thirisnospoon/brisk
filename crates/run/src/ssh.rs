@@ -400,7 +400,7 @@ const MAX_FILE: u64 = 50 << 20;
 
 #[derive(Serialize, Deserialize, Default)]
 struct Manifest {
-    /// Written to `<remote root>/.brisk-sync` by the last sync; when the host's copy differs
+    /// Written to `<remote root>/.litebrisk-ide-sync` by the last sync; when the host's copy differs
     /// (the folder was deleted or another machine synced), everything is uploaded again.
     id: String,
     files: HashMap<String, (u64, u64)>,
@@ -429,7 +429,7 @@ pub fn sync(host: &str, root: &Path, remote_root: &str) -> Result<SyncStats, Str
     let mpath = manifest_path(host, root, remote_root);
     let old: Manifest = std::fs::read(&mpath).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let rr = quote(remote_root);
-    let remote_id = run_script(host, &format!("cat {rr}/.brisk-sync 2>/dev/null; true"), None)?.trim().to_string();
+    let remote_id = run_script(host, &format!("cat {rr}/.litebrisk-ide-sync 2>/dev/null; true"), None)?.trim().to_string();
     let fresh = old.id.is_empty() || remote_id != old.id;
     let mut changed: Vec<&String> = now.iter().filter(|(k, v)| fresh || old.files.get(*k) != Some(v)).map(|(k, _)| k).collect();
     changed.sort();
@@ -447,7 +447,7 @@ pub fn sync(host: &str, root: &Path, remote_root: &str) -> Result<SyncStats, Str
     for d in &deleted {
         script.push_str(&format!("rm -f -- {}\n", quote(d)));
     }
-    script.push_str(&format!("tar -xmf - 2>/dev/null || tar -xf -\necho {id} > .brisk-sync\n"));
+    script.push_str(&format!("tar -xmf - 2>/dev/null || tar -xf -\necho {id} > .litebrisk-ide-sync\n"));
     run_script(host, &script, Some(&tar))?;
     let m = Manifest { id, files: now };
     if let Some(dir) = mpath.parent() {

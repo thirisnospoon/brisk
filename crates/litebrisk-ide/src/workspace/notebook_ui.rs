@@ -35,7 +35,7 @@ impl Workspace {
             let f = t.focus(cx);
             window.focus(&f);
         }
-        window.set_window_title(&format!("{} – {}", self.project_name(), path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
+        window.set_window_title(&format!("{} – {} - Litebrisk IDE", self.project_name(), path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
         cx.notify();
     }
 

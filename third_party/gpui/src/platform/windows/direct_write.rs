@@ -69,7 +69,7 @@ struct FontIdentifier {
     style: i32,
 }
 
-/// brisk: the parts of the text system that need no GPU device. They are made on a thread of
+/// litebrisk: the parts of the text system that need no GPU device. They are made on a thread of
 /// their own while the Direct3D device is created, which takes about 40 ms off startup.
 pub(crate) struct DirectWritePrep {
     locale: String,
@@ -211,7 +211,7 @@ impl DirectWriteTextSystem {
         Self::from_prep(DirectWritePrep::new()?, directx_devices)
     }
 
-    /// brisk: the text system from its device-independent part (made on another thread) and
+    /// litebrisk: the text system from its device-independent part (made on another thread) and
     /// the Direct3D device.
     pub(crate) fn from_prep(prep: DirectWritePrep, directx_devices: &DirectXDevices) -> Result<Self> {
         let gpu_state = GPUState::new(directx_devices)?;
