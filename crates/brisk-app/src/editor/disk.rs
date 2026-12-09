@@ -8,7 +8,7 @@ use brisk_text::encoding::{self, Decoded, TextEncoding};
 use gpui::prelude::*;
 use gpui::{div, px, Context};
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// What we last saw on disk: modification time and size.
 pub type Stamp = Option<(SystemTime, u64)>;
@@ -21,8 +21,10 @@ pub enum Conflict {
     Deleted,
     /// Changed on disk, and the new contents cannot be read as text (too large, binary, locked
     /// by another program). The editor keeps the text it had and does not save over the file.
-    /// `at` is the version that failed: the poll does not read it again.
-    Unreadable { at: Stamp, reason: String },
+    /// `at` is the version that failed. The poll reads it again at `next_try`, waiting longer
+    /// after each failure (`tries`): a lock is often gone a moment later, while a database
+    /// file being written should not be re-read on every poll.
+    Unreadable { at: Stamp, reason: String, tries: u32, next_try: Instant },
     /// Save Again (or Keep Mine) failed with this error.
     SaveFailed(String),
 }
@@ -39,6 +41,23 @@ enum Step {
     ConflictChanged,
     /// Read the file again.
     Reload,
+    /// Read again the version that could not be read last time.
+    Retry,
+}
+
+/// How long to wait before reading a file that could not be read again: 2 s, doubling after
+/// each failure, at most a minute.
+fn retry_delay(tries: u32) -> Duration {
+    Duration::from_secs(2u64 << tries.min(5)).min(Duration::from_secs(60))
+}
+
+/// The conflict for a failed read of version `at`; failures of the same version wait longer.
+fn unreadable(prev: Option<&Conflict>, at: Stamp, reason: String, clock: Instant) -> Conflict {
+    let tries = match prev {
+        Some(Conflict::Unreadable { at: a, tries, .. }) if *a == at => tries + 1,
+        _ => 0,
+    };
+    Conflict::Unreadable { at, reason, tries, next_try: clock + retry_delay(tries) }
 }
 
 /// The stamp to compare with: the poll's, unless it differs from the one the editor knows.
@@ -52,13 +71,15 @@ fn current_stamp(polled: Stamp, known: Stamp, stat: impl FnOnce() -> Stamp) -> S
     }
 }
 
-fn step(now: Stamp, known: Stamp, dirty: bool, read_only: bool, conflict: Option<&Conflict>) -> Step {
+fn step(now: Stamp, known: Stamp, dirty: bool, read_only: bool, conflict: Option<&Conflict>, clock: Instant) -> Step {
     if now == known {
         return Step::Same;
     }
-    // The version that could not be read last time: wait for another one, or for Retry.
-    if matches!(conflict, Some(Conflict::Unreadable { at, .. }) if *at == now) {
-        return Step::Same;
+    // The version that could not be read last time: read again when its wait is over.
+    if let Some(Conflict::Unreadable { at, next_try, .. }) = conflict {
+        if *at == now {
+            return if clock < *next_try { Step::Same } else { Step::Retry };
+        }
     }
     match (now, dirty) {
         (None, false) => Step::Close,
@@ -180,7 +201,7 @@ impl Editor {
         let at = stamp(&p);
         let (raw, enc, err) = load(&p);
         if let Some(reason) = err.clone().filter(|_| self.read_error.is_none()) {
-            self.disk_conflict = Some(Conflict::Unreadable { at, reason });
+            self.disk_conflict = Some(unreadable(self.disk_conflict.as_ref(), at, reason, Instant::now()));
             return false;
         }
         // The text of a tab that could not be read is a placeholder ("" or U+FFFD text), not
@@ -231,8 +252,32 @@ impl Editor {
     pub fn disk_check_at(&mut self, now: Stamp) -> DiskCheck {
         let Some(p) = self.path.clone() else { return DiskCheck::Same };
         let now = current_stamp(now, self.disk_stamp, || stamp(&p));
-        match step(now, self.disk_stamp, self.buffer.is_dirty(), self.read_error.is_some(), self.disk_conflict.as_ref()) {
+        let dirty = self.buffer.is_dirty();
+        match step(now, self.disk_stamp, dirty, self.read_error.is_some(), self.disk_conflict.as_ref(), Instant::now()) {
             Step::Same => DiskCheck::Same,
+            // Unsaved edits: the file is not loaded over them. Readable now, it is an ordinary
+            // change on disk (Reload or Keep Mine); still unreadable, the next try waits longer.
+            Step::Retry if dirty => {
+                let at = stamp(&p);
+                match load(&p).2 {
+                    Some(reason) => {
+                        self.disk_conflict = Some(unreadable(self.disk_conflict.as_ref(), at, reason, Instant::now()));
+                        DiskCheck::Same
+                    }
+                    None => {
+                        self.disk_conflict = Some(Conflict::Changed);
+                        DiskCheck::Conflict
+                    }
+                }
+            }
+            Step::Retry => {
+                self.load_from_disk();
+                match self.disk_conflict {
+                    Some(Conflict::Unreadable { .. }) => DiskCheck::Same,
+                    // The banner goes: the editor shows the file again.
+                    _ => DiskCheck::Reloaded,
+                }
+            }
             Step::Close => DiskCheck::Deleted,
             Step::ConflictDeleted => {
                 self.disk_conflict = Some(Conflict::Deleted);
@@ -385,7 +430,12 @@ impl Editor {
 mod tests {
     use super::*;
     use brisk_text::LineEnding;
-    use std::time::Duration;
+
+    fn t0() -> Instant {
+        // One fixed instant per test run, so `next_try` comparisons are exact.
+        static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        *T0.get_or_init(Instant::now)
+    }
 
     fn at(secs: u64, len: u64) -> Stamp {
         Some((SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len))
@@ -396,9 +446,9 @@ mod tests {
         // The poll read the stamp before a save; the editor knows the newer one.
         let (old, saved) = (at(1, 10), at(2, 12));
         assert_eq!(current_stamp(old, saved, || saved), saved);
-        assert_eq!(step(current_stamp(old, saved, || saved), saved, true, false, None), Step::Same);
+        assert_eq!(step(current_stamp(old, saved, || saved), saved, true, false, None, t0()), Step::Same);
         // A file briefly missing to the poll (replaced through a temporary file) is not closed.
-        assert_eq!(step(current_stamp(None, saved, || saved), saved, false, false, None), Step::Same);
+        assert_eq!(step(current_stamp(None, saved, || saved), saved, false, false, None, t0()), Step::Same);
         // Equal stamps need no second look.
         assert_eq!(current_stamp(saved, saved, || panic!("no stat")), saved);
     }
@@ -406,18 +456,40 @@ mod tests {
     #[test]
     fn steps() {
         let (known, newer) = (at(1, 10), at(2, 10));
-        assert_eq!(step(newer, known, false, false, None), Step::Reload);
-        assert_eq!(step(newer, known, true, false, None), Step::ConflictChanged);
-        assert_eq!(step(None, known, false, false, None), Step::Close);
-        assert_eq!(step(None, known, true, false, None), Step::ConflictDeleted);
+        assert_eq!(step(newer, known, false, false, None, t0()), Step::Reload);
+        assert_eq!(step(newer, known, true, false, None, t0()), Step::ConflictChanged);
+        assert_eq!(step(None, known, false, false, None, t0()), Step::Close);
+        assert_eq!(step(None, known, true, false, None, t0()), Step::ConflictDeleted);
         // A read-only tab (binary, too large, locked when opened) waits for Retry, and closes
         // when the file is deleted.
-        assert_eq!(step(newer, known, false, true, None), Step::Same);
-        assert_eq!(step(None, known, true, true, None), Step::Close);
-        // The version that failed to load is not read again on every poll; a newer one is.
-        let failed = Conflict::Unreadable { at: newer, reason: "locked".into() };
-        assert_eq!(step(newer, known, false, false, Some(&failed)), Step::Same);
-        assert_eq!(step(at(3, 10), known, false, false, Some(&failed)), Step::Reload);
+        assert_eq!(step(newer, known, false, true, None, t0()), Step::Same);
+        assert_eq!(step(None, known, true, true, None, t0()), Step::Close);
+        // The version that failed to load is not read again on every poll, only when its wait
+        // is over (then also under unsaved edits); a newer version is read at once.
+        let failed = unreadable(None, newer, "locked".into(), t0());
+        assert_eq!(step(newer, known, false, false, Some(&failed), t0()), Step::Same);
+        assert_eq!(step(newer, known, false, false, Some(&failed), t0() + Duration::from_secs(2)), Step::Retry);
+        assert_eq!(step(newer, known, true, false, Some(&failed), t0() + Duration::from_secs(2)), Step::Retry);
+        assert_eq!(step(at(3, 10), known, false, false, Some(&failed), t0()), Step::Reload);
+    }
+
+    #[test]
+    fn an_unreadable_version_is_tried_again_later_and_later() {
+        let v = at(2, 10);
+        let first = unreadable(None, v, "locked".into(), t0());
+        let Conflict::Unreadable { tries: 0, next_try, .. } = first else { panic!("{first:?}") };
+        assert_eq!(next_try, t0() + Duration::from_secs(2));
+        // The same version failing again waits longer, up to a minute.
+        let mut c = first;
+        for _ in 0..10 {
+            c = unreadable(Some(&c), v, "locked".into(), t0());
+        }
+        let Conflict::Unreadable { tries: 10, next_try, .. } = c else { panic!("{c:?}") };
+        assert_eq!(next_try, t0() + Duration::from_secs(60));
+        // Another version starts over.
+        let other = unreadable(Some(&c), at(3, 10), "locked".into(), t0());
+        assert!(matches!(other, Conflict::Unreadable { tries: 0, .. }));
+        assert_eq!(retry_delay(1), Duration::from_secs(4));
     }
 
     #[test]
