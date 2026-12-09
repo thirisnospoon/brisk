@@ -858,6 +858,7 @@ dependencies = [
 name = "brisk-project"
 version = "0.7.2"
 dependencies = [
+ "brisk-platform",
  "ignore",
  "nucleo-matcher",
  "serde",

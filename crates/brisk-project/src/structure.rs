@@ -41,14 +41,26 @@ impl Structure {
 
     /// The saved marks, else PyCharm's, else none.
     pub fn load(root: &Path) -> Self {
-        match std::fs::read_to_string(Self::file(root)) {
+        let mut s: Self = match std::fs::read_to_string(Self::file(root)) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
                 // Broken by a hand edit: keep it before the next save replaces the marks.
                 let _ = std::fs::copy(Self::file(root), Self::file(root).with_extension("json.bak"));
                 Self::default()
             }),
             Err(_) => Self::from_idea(root).unwrap_or_default(),
-        }
+        };
+        s.keep_relative();
+        s
+    }
+
+    /// Drops marks that are not relative to the project: joined to the root, an absolute or
+    /// network path (`//host/share`) would replace it, and the tools that read the source
+    /// roots would connect to that host with the user's credentials.
+    fn keep_relative(&mut self) {
+        let relative = |p: &String| !brisk_platform::fs::remote_or_device(p) && !Path::new(p).has_root() && !p.contains(':');
+        self.sources.retain(relative);
+        self.tests.retain(relative);
+        self.excluded.retain(relative);
     }
 
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
@@ -151,6 +163,19 @@ mod tests {
         assert!(!s.is_excluded("database") && !s.is_excluded("src"));
         s.set("data", None);
         assert!(!s.is_excluded("data"));
+    }
+
+    #[test]
+    fn only_relative_marks_are_loaded() {
+        let mut s = Structure {
+            sources: vec!["src".into(), "//attacker/share".into(), r"\\attacker\share".into(), r"\??\UNC\attacker\share".into()],
+            tests: vec!["tests".into(), "/etc".into(), "C:/x".into(), "C:x".into()],
+            excluded: vec!["build/out".into()],
+        };
+        s.keep_relative();
+        assert_eq!(s.sources, vec!["src".to_string()]);
+        assert_eq!(s.tests, vec!["tests".to_string()]);
+        assert_eq!(s.excluded, vec!["build/out".to_string()]);
     }
 
     #[test]

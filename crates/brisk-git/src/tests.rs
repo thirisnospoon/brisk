@@ -810,6 +810,31 @@ fn log_bench() {
     }
 }
 
+/// A `.git` file, `commondir` or `alternates` naming a network path is never followed: git
+/// would connect to the host on any command.
+#[test]
+fn network_git_dirs_are_not_followed() {
+    let d = std::env::temp_dir().join(format!("brisk-git-unc-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(d.join("sub")).unwrap();
+    for target in [r"\\attacker\share\repo.git", "//attacker/share/repo.git", r"\??\UNC\attacker\share\repo.git"] {
+        fs::write(d.join(".git"), format!("gitdir: {target}\n")).unwrap();
+        assert!(locate::git_dir_of(&d).is_none(), "{target}");
+        assert!(locate::points_to_network(&d.join("sub")), "{target}");
+        assert!(Repo::discover(&d).is_none(), "{target}");
+    }
+    fs::remove_file(d.join(".git")).unwrap();
+    let (_, repo) = temp_repo("unc-alternates");
+    assert!(!locate::points_to_network(repo.root()));
+    let info = repo.git_dir.as_ref().unwrap().join("objects").join("info");
+    fs::create_dir_all(&info).unwrap();
+    fs::write(info.join("alternates"), "\\\\attacker\\share\\objects\n").unwrap();
+    assert!(locate::points_to_network(repo.root()));
+    assert!(repo.status().is_err());
+    let _ = fs::remove_dir_all(repo.root());
+    let _ = fs::remove_dir_all(&d);
+}
+
 /// Restricted mode reads which programs a repository's own configuration (and what it
 /// includes, and its submodules') names, without running them.
 #[test]

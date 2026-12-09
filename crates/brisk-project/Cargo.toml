@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+brisk-platform.workspace = true
 ignore.workspace = true
 nucleo-matcher.workspace = true
 serde = { version = "1", features = ["derive"] }

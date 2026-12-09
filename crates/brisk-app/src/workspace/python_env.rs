@@ -40,6 +40,12 @@ pub enum EnvEvent {
     Toast(String, bool),
 }
 
+/// Whether `p`, a path written in a project file, is a network or device path while the
+/// project itself is local.
+pub(super) fn remote_in_local(root: &Path, p: &str) -> bool {
+    brisk_platform::fs::remote_or_device(p) && !brisk_platform::fs::is_remote_path(root)
+}
+
 /// The choice (`selected`, `ssh`) is private: it changes only through the methods, which
 /// send the events. The other fields are read directly.
 pub struct PythonEnv {
@@ -105,7 +111,9 @@ impl PythonEnv {
     /// console and the debugger use ([`Self::ssh`] is what runs use).
     pub fn interpreter(&self) -> Option<Interpreter> {
         match &self.selected {
-            Some(p) if !ssh::is_uri(p) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
+            // A network path from the project's run.json is not looked at: that alone
+            // connects to the host with the user's Windows credentials.
+            Some(p) if !ssh::is_uri(p) && !remote_in_local(&self.root, p) => Some(self.lookup(&brisk_run::resolve(&self.root, p))),
             _ => self.venvs.first().or_else(|| self.all.as_ref().and_then(|a| a.first())).cloned(),
         }
     }

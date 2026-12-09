@@ -213,6 +213,9 @@ fn canonical_prefix(path: &Path) -> Option<PathBuf> {
 impl Repo {
     /// Find the repository containing `path`.
     pub fn discover(path: &Path) -> Option<Repo> {
+        if locate::points_to_network(path) {
+            return None;
+        }
         let out = git_cmd().arg("-C").arg(path).args(["rev-parse", "--show-toplevel"]).output().ok()?;
         if !out.status.success() {
             return None;
@@ -248,9 +251,12 @@ impl Repo {
         self.root.join(rel)
     }
 
-    /// Errs when `args` must not run: the project is not trusted and the command could
-    /// start a program (see `restrict`).
+    /// Errs when `args` must not run: the repository points git at a network path, or the
+    /// project is not trusted and the command could start a program (see `restrict`).
     fn allowed(&self, args: &[&str]) -> Result<()> {
+        if locate::points_to_network(&self.root) {
+            return Err(GitError("Git is off: this repository points to a network path".into()));
+        }
         restrict::check(&self.root, self.git_dir.as_deref(), args)
     }
 
