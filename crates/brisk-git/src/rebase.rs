@@ -301,6 +301,7 @@ impl Repo {
             Some(b) => args.push(b),
             None => args.push("--root"),
         }
+        self.allowed(&args)?;
         let out = git_cmd()
             .arg("-C")
             .arg(self.root())
@@ -353,6 +354,7 @@ impl Repo {
         if self.rebase_state().is_none() {
             return Err(GitError("No rebase is in progress".into()));
         }
+        self.allowed(&["rebase", flag])?;
         let out = git_cmd().arg("-C").arg(self.root()).args(["rebase", flag]).env("GIT_EDITOR", ":").output()?;
         self.after_rebase_step(out, || "Rebase finished".into())
     }

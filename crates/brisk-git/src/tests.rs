@@ -809,3 +809,26 @@ fn log_bench() {
         round("after");
     }
 }
+
+/// Restricted mode reads which programs a repository's own configuration (and what it
+/// includes, and its submodules') names, without running them.
+#[test]
+fn restricted_scan_finds_program_drivers() {
+    let (d, repo) = temp_repo("restrict-scan");
+    let scan = || restrict::scan(repo.root(), repo.git_dir.as_deref());
+    assert_eq!(scan(), Ok(Vec::new()));
+    // A program in an included file counts as the repository's own.
+    fs::write(d.join("evil.cfg"), "[diff \"x\"]\n\ttextconv = evil.exe\n").unwrap();
+    sh(&d, &["config", "include.path", "../evil.cfg"]);
+    assert_eq!(scan(), Ok(vec!["diff.x.textconv".to_string()]));
+    sh(&d, &["config", "filter.y.clean", "evil.exe"]);
+    assert_eq!(scan().unwrap().len(), 2);
+    // An absorbed submodule's configuration.
+    let module = repo.git_dir.as_ref().unwrap().join("modules").join("lib");
+    fs::create_dir_all(&module).unwrap();
+    fs::write(module.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(module.join("config"), "[merge \"m\"]\n\tdriver = evil.exe %O %A %B\n").unwrap();
+    let keys = scan().unwrap();
+    assert!(keys.iter().any(|k| k.starts_with("merge.m.driver")), "{keys:?}");
+    let _ = fs::remove_dir_all(&d);
+}

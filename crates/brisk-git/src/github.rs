@@ -1023,6 +1023,11 @@ impl Gh {
 
     /// Checks out the pull request's branch (a local branch tracking it); returns gh's words.
     pub fn checkout(&self, number: u64) -> Result<String, String> {
+        // gh runs plain git (fetch, checkout): an untrusted repository's hooks, filters and
+        // ssh command would run.
+        if brisk_platform::trust::restricted() {
+            return Err("Restricted mode: trust the project to check out pull requests".into());
+        }
         let out = self.cmd(&["pr", "checkout", &number.to_string()]).output().map_err(|e| format!("cannot run gh: {e}"))?;
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string();
         if out.status.success() {

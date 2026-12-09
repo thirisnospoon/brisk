@@ -797,8 +797,17 @@ impl Workspace {
                 self.refresh_git(cx);
             }
             A::Push => self.open_push_dialog(cx),
-            A::Fetch => self.git_op("Fetch", |r| r.fetch_summary(), |_, _| {}, cx),
+            // Fetch, pull and push run what the repository's configuration names for its
+            // remotes (ssh commands, credential helpers, upload-pack).
+            A::Fetch => {
+                if self.require_trust(cx) {
+                    self.git_op("Fetch", |r| r.fetch_summary(), |_, _| {}, cx);
+                }
+            }
             A::UpdateProject => {
+                if !self.require_trust(cx) {
+                    return;
+                }
                 self.save_all(cx);
                 self.git_op("Update Project", |r| r.update_project(), |_, _| {}, cx);
             }

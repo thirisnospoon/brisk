@@ -17,6 +17,7 @@ mod merge;
 mod partial;
 mod rebase;
 mod remote;
+mod restrict;
 mod stash;
 
 pub use blame::{parse_blame, BlameLine};
@@ -160,12 +161,21 @@ fn git_cmd() -> Command {
         .stdin(Stdio::null());
     if brisk_platform::trust::restricted() {
         // An untrusted repository's own .git/config must not run programs: no hooks, no
-        // fsmonitor, no external diff. (A clone never carries these; a copied or
-        // downloaded .git folder can.)
+        // fsmonitor, no external diff, no signature checks (`gpg.program`), no ssh command
+        // (empty: git cannot start it) and no `ext::` transport, no editor, and no
+        // recursion into submodules for their changes. (A clone never carries these; a
+        // copied or downloaded .git folder can.) Filters and textconv have no switch: see
+        // `restrict`.
         let no_hooks = brisk_platform::dirs::config_dir().join("no-hooks");
         c.arg("-c").arg("core.fsmonitor=false");
         c.arg("-c").arg(format!("core.hooksPath={}", no_hooks.display()));
         c.arg("-c").arg("diff.external=");
+        c.arg("-c").arg("log.showSignature=false");
+        c.arg("-c").arg("core.sshCommand=");
+        c.arg("-c").arg("protocol.ext.allow=never");
+        c.arg("-c").arg("diff.ignoreSubmodules=dirty");
+        c.arg("-c").arg("submodule.recurse=false");
+        c.env("GIT_EDITOR", ":").env("GIT_SEQUENCE_EDITOR", ":");
     }
     brisk_platform::process::no_window(&mut c);
     c
@@ -238,7 +248,14 @@ impl Repo {
         self.root.join(rel)
     }
 
+    /// Errs when `args` must not run: the project is not trusted and the command could
+    /// start a program (see `restrict`).
+    fn allowed(&self, args: &[&str]) -> Result<()> {
+        restrict::check(&self.root, self.git_dir.as_deref(), args)
+    }
+
     fn run(&self, args: &[&str]) -> Result<Output> {
+        self.allowed(args)?;
         Ok(git_cmd().arg("-C").arg(&self.root).args(args).output()?)
     }
 
@@ -254,6 +271,7 @@ impl Repo {
 
     /// git with input on stdin and, if given, its own index file (`GIT_INDEX_FILE`).
     fn git_with(&self, args: &[&str], stdin: Option<&[u8]>, index: Option<&Path>) -> Result<String> {
+        self.allowed(args)?;
         let mut c = git_cmd();
         c.arg("-C").arg(&self.root).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(index) = index {
