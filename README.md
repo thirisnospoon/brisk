@@ -73,19 +73,19 @@ behaviour and shortcuts; the code, icons and artwork are its own.
 
 ## Performance and memory usage
 
-Measured with `cargo xtask budget` on Brisk 0.7.2 (release build), Windows 11 Pro,
+Measured with `cargo xtask budget` on Brisk 0.7.3 (release build), Windows 11 Pro,
 AMD Ryzen 7 7735HS, 28 GB RAM, opening the bundled `examples\demo_project`. Every
 launch uses a fresh settings folder. Numbers are working sets unless noted.
 
-| Metric | Brisk 0.7.2 | Limit checked before each release |
+| Metric | Brisk 0.7.3 | Limit checked before each release |
 |---|---|---|
-| `brisk.exe` size | 26.8 MB | 27 MB |
+| `brisk.exe` size | 27.4 MB | 27 MB |
 | Portable zip (with ty, ruff, debugpy) | 39.5 MB | 40 MB |
-| Startup, process start to first frame with the project open | 0.19 s | 0.4 s |
-| IDE process, idle, 5 s after start | 70 MB (76 MB private) | 110 MB |
-| IDE process after opening and closing 50 tabs | 99 MB | 200 MB |
-| ty language server, peak during that session (separate process) | 95 MB | not checked |
-| ruff, peak during that session (separate process) | 5 MB | not checked |
+| Startup, process start to first frame with the project open | 0.26 s | 0.4 s |
+| IDE process, idle, 5 s after start | 66 MB (78 MB private) | 110 MB |
+| IDE process after opening and closing 50 tabs | 96 MB | 200 MB |
+| ty language server, peak during that session (separate process) | 94 MB | not checked |
+| ruff, peak during that session (separate process) | 10 MB | not checked |
 | Medium project with ty and TypeScript's server, everything together | about 300 MB | 400 MB |
 | Typing in a 5,000-line file with the language servers busy, key to frame (p95) | about 8 ms | 16 ms |
 
@@ -95,9 +95,10 @@ What these numbers do and do not say:
   navigation), ruff (inspections, formatting) and TypeScript's server run as child
   processes. Their memory grows with the size of your project; most figures above are
   for a small project. Language servers stop when idle and start again when needed.
-- Startup still misses its own 0.4 s limit, by 44 ms in this run. Most of it is GPUI
-  bringing up the window and the GPU (`app_run`, about 290 ms); Brisk's own work before
-  the first frame takes about 110 ms. Yes, we are that petty about milliseconds.
+- `brisk.exe` is 0.4 MB over its own limit in this release: the signed-update check,
+  archive extraction and the audit fixes added to it. Trimming it back is next.
+- Of the 0.26 s to the first frame, most is GPUI bringing up the window and the GPU
+  (`app_run`, about 115 ms). Yes, we are that petty about milliseconds.
 - A key is drawn right after it is handled instead of on the next refresh tick, so it
   reaches the screen at the next refresh.
 - A 10-minute session of opening files, running, searching and Git shows no growth in
@@ -384,7 +385,7 @@ far less mature.
 
 - **Released:** everything in [docs/features.md](docs/features.md) that is in the
   latest release.
-- **New in 0.7.2:** partial commit by line and checks before commit; interactive
+- **New in 0.7.3:** partial commit by line and checks before commit; interactive
   rebase; Get from Version Control; Markdown preview; an HTTP client for `.http` files;
   Compare Files and Compare with Clipboard; usages counts above definitions; Auto-test;
   export and import of settings; Distraction Free and Zen modes; pictures, PDF, office
