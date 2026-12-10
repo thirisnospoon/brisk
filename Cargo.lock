@@ -1358,7 +1358,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "dap"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "futures",
  "platform",
@@ -1374,7 +1374,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "db"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "bytes",
  "mysql",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "docker"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "run",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "format"
-version = "0.7.3"
+version = "0.7.4"
 
 [[package]]
 name = "freetype-sys"
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "git"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "serde_json",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "history"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "flate2",
  "git",
@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "http-client"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "flate2",
  "native-tls",
@@ -2973,7 +2973,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "index"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "futures",
  "lint",
@@ -3133,7 +3133,7 @@ dependencies = [
 
 [[package]]
 name = "keymap"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "roxmltree",
@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "lint"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "run",
@@ -3277,7 +3277,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "litebrisk-ide"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "dap",
  "db",
@@ -3365,7 +3365,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "futures",
  "lint",
@@ -3443,7 +3443,7 @@ dependencies = [
 
 [[package]]
 name = "markdown"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -3807,7 +3807,7 @@ checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
 name = "notebook"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "base64 0.22.1",
  "platform",
@@ -4361,7 +4361,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "serde_json",
  "windows-sys 0.59.0",
@@ -4574,7 +4574,7 @@ dependencies = [
 
 [[package]]
 name = "project"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "ignore",
  "nucleo-matcher",
@@ -5034,7 +5034,7 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "run"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "flate2",
  "platform",
@@ -5349,7 +5349,7 @@ checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
 name = "search"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "globset",
  "memchr",
@@ -5513,7 +5513,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "flate2",
  "platform",
@@ -5523,7 +5523,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "embed-resource",
  "gpui",
@@ -6034,7 +6034,7 @@ dependencies = [
 
 [[package]]
 name = "syntax"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "memchr",
  "streaming-iterator",
@@ -6166,7 +6166,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "alacritty_terminal",
  "platform",
@@ -6175,7 +6175,7 @@ dependencies = [
 
 [[package]]
 name = "text"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "encoding_rs",
  "ropey",
@@ -6799,7 +6799,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "update"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "ring",
@@ -6942,7 +6942,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vm"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "windows-sys 0.59.0",
 ]
@@ -7205,7 +7205,7 @@ dependencies = [
 
 [[package]]
 name = "web"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "aho-corasick",
  "project",
@@ -7895,7 +7895,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "platform",
  "serde_json",
