@@ -74,6 +74,35 @@ impl ShapedLine {
         }
     }
 
+    /// litebrisk: a piece of a long line, shaped alone, placed in the whole line: its glyphs
+    /// move right by `x` and their indices by `at`; `width` and `len` are the whole line's.
+    /// Only the part of a very long line that is in view is shaped.
+    pub fn placed(&self, at: usize, x: Pixels, width: Pixels, len: usize) -> ShapedLine {
+        let layout = self.layout.as_ref();
+        let runs = layout
+            .runs
+            .iter()
+            .map(|run| crate::ShapedRun {
+                font_id: run.font_id,
+                glyphs: run
+                    .glyphs
+                    .iter()
+                    .map(|g| crate::ShapedGlyph { position: point(g.position.x + x, g.position.y), index: g.index + at, ..g.clone() })
+                    .collect(),
+            })
+            .collect();
+        let mut decoration_runs = SmallVec::new();
+        if at > 0 {
+            decoration_runs.push(DecorationRun { len: at as u32, color: black(), background_color: None, underline: None, strikethrough: None });
+        }
+        decoration_runs.extend(self.decoration_runs.iter().cloned());
+        ShapedLine {
+            layout: Arc::new(LineLayout { font_size: layout.font_size, width, ascent: layout.ascent, descent: layout.descent, runs, len }),
+            text: self.text.clone(),
+            decoration_runs,
+        }
+    }
+
     /// Override the len, useful if you're rendering text a
     /// as text b (e.g. rendering invisibles).
     pub fn with_len(mut self, len: usize) -> Self {

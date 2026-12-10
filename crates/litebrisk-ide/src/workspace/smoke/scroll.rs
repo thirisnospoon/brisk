@@ -1,5 +1,5 @@
 //! `LITEBRISK_IDE_SMOKE_SCROLL=1` (on an empty scratch folder; it writes a 20k-file folder, a 2000-commit
-//! git history, 1000 pytest tests and a 5000-definition file there): fills the long lists with
+//! git history, 1000 pytest tests, a 5000-definition file and a 15 MB SQL dump with 700 KB lines there): fills the long lists with
 //! large data, then scrolls each one for ~2 s with real WM_MOUSEWHEEL messages and prints the
 //! frame times (p50 / p95 / max, from `stall::frame_*`) and the worst main-thread stall. Exits
 //! with code 1 when a list goes over p95 16 ms or max 50 ms in 3 runs (debug build). `=hold` leaves the
@@ -27,6 +27,8 @@ enum At {
     Bottom(f32),
     /// The middle of a list's laid-out bounds (from its scroll handle).
     List(UniformListScrollHandle),
+    /// The middle of the editor area.
+    Editor,
 }
 
 struct Stats {
@@ -74,6 +76,7 @@ fn generate(root: &Path) {
             .push_str(&format!("class C{i}:\n    def a(self):\n        return {i}\n\n    def b(self):\n        pass\n\n    def c(self):\n        pass\n\n\n"));
     }
     let _ = std::fs::write(root.join("outline.py"), outline);
+    let _ = std::fs::write(root.join("dump.sql"), sql_dump());
     let _ = std::fs::write(
         root.join("test_scroll.py"),
         format!("import pytest\n\n\n@pytest.mark.parametrize(\"i\", range({TESTS}))\ndef test_n(i):\n    assert i >= 0\n"),
@@ -98,6 +101,58 @@ fn generate(root: &Path) {
     }
 }
 
+/// A mysqldump-style file of about 15 MB: per table a `CREATE TABLE` and a few `INSERT` lines
+/// of about 600 KB each, as `--extended-insert` writes them.
+fn sql_dump() -> String {
+    let mut s = String::from(
+        "-- MySQL dump 10.13
+
+/*!40101 SET NAMES utf8 */;
+
+",
+    );
+    for t in 0..20 {
+        s.push_str(&format!(
+            "--
+-- Table structure for table `t{t}`
+--
+
+DROP TABLE IF EXISTS `t{t}`;
+CREATE TABLE `t{t}` (
+  `id` int NOT NULL,
+  `name` varchar(255) DEFAULT NULL,
+  `note` text,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB;
+
+LOCK TABLES `t{t}` WRITE;
+"
+        ));
+        for chunk in 0..1 {
+            s.push_str(&format!("INSERT INTO `t{t}` VALUES "));
+            for r in 0..6000 {
+                let id = chunk * 6000 + r;
+                if r > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!(
+                    "({id},'name {id}','Привет, it''s row {id} of table {t} -- not a comment /* nor this */',NULL,3.25,'2026-01-02 03:04:05')"
+                ));
+            }
+            s.push_str(
+                ";
+",
+            );
+        }
+        s.push_str(
+            "UNLOCK TABLES;
+
+",
+        );
+    }
+    s
+}
+
 fn wait(cx: &AsyncWindowContext, ms: u64) -> gpui::Task<()> {
     cx.background_executor().timer(Duration::from_millis(ms))
 }
@@ -112,6 +167,7 @@ async fn scroll(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext, at: A
         let (x, y) = match &at {
             At::Left => (190., h / 2.),
             At::Bottom(fx) => (w * fx, h - 30. - bottom_h / 2.),
+            At::Editor => (w * 0.6, h / 2.),
             At::List(l) => {
                 let b = l.0.borrow().base_handle.bounds();
                 (f32::from(b.center().x), f32::from(b.center().y))
@@ -405,6 +461,34 @@ impl Workspace {
                     }
                 }
                 results.push(("test-tree (1000 tests)", best(&this, cx, At::Bottom(0.15)).await));
+            }
+
+            if want("sql-dump") {
+                let f = root.join("dump.sql");
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.bottom = None;
+                    this.left = None;
+                    this.open_file(&f, window, cx);
+                });
+                // A big file is read off the UI thread.
+                for _ in 0..300 {
+                    wait(cx, 100).await;
+                    if this.update(cx, |this, cx| this.active_editor().is_some_and(|e| e.read(cx).buffer.len_lines() > 100)).unwrap_or(true) {
+                        break;
+                    }
+                }
+                for (name, at_end) in [("sql-dump top (700 KB lines)", false), ("sql-dump end (700 KB lines)", true)] {
+                    let _ = this.update_in(cx, |this, _window, cx| {
+                        if let Some(ed) = this.active_editor().cloned() {
+                            ed.update(cx, |e, cx| {
+                                let n = e.buffer.len_lines();
+                                e.go_to_line(if at_end { n.saturating_sub(60) } else { 0 }, cx)
+                            });
+                        }
+                        cx.notify();
+                    });
+                    results.push((name, best(&this, cx, At::Editor).await));
+                }
             }
 
             if want("main-menu") {

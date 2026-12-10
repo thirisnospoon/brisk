@@ -146,6 +146,8 @@ This page lists what works today. Litebrisk IDE follows PyCharm's layout, keymap
 - In files over 2,000 lines, the reparse after an edit runs on a background thread. Until it lands, the previous highlighting is kept and shifted with the text.
 - In files from 2,000 lines, folding regions are recomputed in the background 300 ms after the last edit instead of every frame. Fold commands always use fresh regions.
 - The outline behind the breadcrumbs, sticky lines and Structure is recomputed in the background after an edit; until then the previous one is shown, shifted by the lines added or removed.
+- Lines over 4 KB (a SQL dump's `INSERT`, minified JavaScript) are highlighted and drawn only in the part that is on screen, plus 200 columns on each side. Scrolling a SQL dump with 700 KB lines stays under 10 ms a frame.
+- SQL highlighting starts from the nearest known token start before the screen (one every 64 KB, kept until an edit above it), not from the top of the file.
 
 ### Markdown preview
 

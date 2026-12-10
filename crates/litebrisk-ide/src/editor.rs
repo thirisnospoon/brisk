@@ -19,6 +19,7 @@ mod bookmarks;
 pub mod breakpoints;
 mod centered;
 pub mod coverage;
+mod long_line;
 pub mod run_marks;
 mod scope;
 mod select;
@@ -89,13 +90,13 @@ struct LayoutCache {
     text_x: Pixels,
     /// Buffer lines shown, one per display row from the top (folds skip lines).
     rows: Vec<usize>,
-    lines: Vec<ShapedLine>,
+    lines: Vec<long_line::RowLine>,
     char_w: Pixels,
 }
 
 impl LayoutCache {
     /// The shaped text of a buffer line, if it is on screen.
-    fn shaped(&self, line: usize) -> Option<&ShapedLine> {
+    fn shaped(&self, line: usize) -> Option<&long_line::RowLine> {
         self.rows.binary_search(&line).ok().map(|i| &self.lines[i])
     }
 }
@@ -108,6 +109,8 @@ pub struct Editor {
     /// The text as one string for `version`, shared: background jobs (occurrences, the
     /// gutter diff, find) take it without a copy.
     text_cache: (u64, std::sync::Arc<str>),
+    /// Where the SQL highlighter may start lexing (big SQL files).
+    sql_sync: std::cell::RefCell<syntax::SqlSync>,
     focus: FocusHandle,
     scroll_y: f32,
     scroll_x: f32,
@@ -378,6 +381,46 @@ fn recolor(runs: Vec<TextRun>, range: Range<usize>, color: gpui::Hsla) -> Vec<Te
 /// A wrapped row to paint: (row index, wrapped row, the whole line's origin, the row's origin, clip).
 type Piece = (usize, usize, Point<Pixels>, Point<Pixels>, Bounds<Pixels>);
 
+/// How many bytes `a` and `b` start with in common (compared a block at a time).
+fn common_prefix(a: &[u8], b: &[u8]) -> usize {
+    const BLOCK: usize = 4096;
+    let n = a.len().min(b.len());
+    let mut i = 0;
+    while i + BLOCK <= n && a[i..i + BLOCK] == b[i..i + BLOCK] {
+        i += BLOCK;
+    }
+    i + a[i..n].iter().zip(&b[i..n]).take_while(|(x, y)| x == y).count()
+}
+
+/// Colour runs for the absolute bytes `range` from the highlight `spans` (sorted; `si`
+/// moves past the spans that end before it).
+fn color_runs(spans: &[syntax::Span], si: &mut usize, range: Range<usize>, run: impl Fn(usize, gpui::Hsla) -> TextRun) -> Vec<TextRun> {
+    let (lb, le) = (range.start, range.end);
+    let mut runs = Vec::new();
+    let mut cur = lb;
+    while *si < spans.len() && spans[*si].range.end <= lb {
+        *si += 1;
+    }
+    let mut j = *si;
+    while j < spans.len() && spans[j].range.start < le {
+        let sp = &spans[j];
+        let s = sp.range.start.max(lb);
+        let e = sp.range.end.min(le);
+        if s > cur {
+            runs.push(run(s - cur, Theme::text()));
+        }
+        if e > s {
+            runs.push(run(e - s, Theme::syntax(sp.kind)));
+        }
+        cur = e.max(cur);
+        j += 1;
+    }
+    if le > cur {
+        runs.push(run(le - cur, Theme::text()));
+    }
+    runs
+}
+
 fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -452,6 +495,7 @@ impl Editor {
             syntax: lang.map(SyntaxTree::new),
             parsed_version: u64::MAX,
             text_cache: (u64::MAX, "".into()),
+            sql_sync: Default::default(),
             focus: cx.focus_handle(),
             scroll_y: 0.0,
             scroll_x: 0.0,
@@ -561,6 +605,7 @@ impl Editor {
             syntax: None,
             parsed_version: u64::MAX,
             text_cache: (u64::MAX, "".into()),
+            sql_sync: Default::default(),
             focus: cx.focus_handle(),
             scroll_y: 0.0,
             scroll_x: 0.0,
@@ -773,7 +818,12 @@ impl Editor {
     fn text(&mut self) -> &str {
         let v = self.buffer.version();
         if self.text_cache.0 != v {
-            self.text_cache = (v, self.buffer.text().into());
+            let new: std::sync::Arc<str> = self.buffer.text().into();
+            let sync = self.sql_sync.get_mut();
+            if !sync.is_empty() {
+                sync.changed_from(common_prefix(self.text_cache.1.as_bytes(), new.as_bytes()));
+            }
+            self.text_cache = (v, new);
         }
         &self.text_cache.1
     }
@@ -2059,7 +2109,7 @@ struct EditorElement {
 }
 
 struct Prepaint {
-    lines: Vec<ShapedLine>,
+    lines: Vec<long_line::RowLine>,
     /// Soft wraps: each row of a line that wraps, shaped on its own (by row index), so a
     /// frame paints the glyphs of the rows on screen, not the whole line once per row.
     row_lines: std::collections::HashMap<usize, Vec<ShapedLine>>,
@@ -2265,20 +2315,33 @@ impl Element for EditorElement {
         let rope = b.rope();
         let line_bytes = |l: usize| rope.char_to_byte(b.line_start(l));
         let end_bytes = |l: usize| if l + 1 < n_lines { line_bytes(l + 1) } else { rope.len_bytes() };
+        // Very long lines: only the part in view (absolute bytes) is highlighted and shaped.
+        let view_x = ed.scroll_x..ed.scroll_x + f32::from(bounds.size.width);
+        let long: Vec<Option<std::ops::Range<usize>>> = rows
+            .iter()
+            .map(|&l| {
+                let len = b.line_len_bytes(l);
+                (len > long_line::LONG_LINE_BYTES && !(wrapping && !ed.wrap_breaks(l).is_empty())).then(|| {
+                    let r = long_line::shown_bytes(rope, l, len, view_x.clone(), f32::from(char_w).max(1.0));
+                    let lb = line_bytes(l);
+                    lb + r.start..lb + r.end
+                })
+            })
+            .collect();
         let mut spans = Vec::new();
         let mut i = 0;
         while i < rows.len() {
             let mut j = i;
-            while j + 1 < rows.len() && rows[j + 1] == rows[j] + 1 {
+            while long[j].is_none() && j + 1 < rows.len() && rows[j + 1] == rows[j] + 1 && long[j + 1].is_none() {
                 j += 1;
             }
-            let range = line_bytes(rows[i])..end_bytes(rows[j]);
+            let range = long[i].clone().unwrap_or_else(|| line_bytes(rows[i])..end_bytes(rows[j]));
             spans.extend(match &ed.syntax {
                 Some(s) => {
                     let _s = crate::stall::span("editor.highlights");
                     s.highlights(&ed.text_cache.1, range)
                 }
-                None if ed.is_sql() => syntax::highlight_sql(&ed.text_cache.1, range),
+                None if ed.is_sql() => ed.sql_sync.borrow_mut().highlight(&ed.text_cache.1, range),
                 None if ed.path.as_deref().is_some_and(http_client::is_http_path) => http_client::highlight::highlight(&ed.text_cache.1, range),
                 None => Vec::new(),
             });
@@ -2305,75 +2368,62 @@ impl Element for EditorElement {
             if folded || (ed.gutter_hover && headers.binary_search(&l).is_ok()) {
                 fold_marks.push((ri, folded));
             }
-            let text = b.line(l);
-            let lb = rope.char_to_byte(b.line_start(l));
-            let le = lb + text.len();
-            let mut runs = Vec::new();
-            let mut cur = lb;
-            while si < spans.len() && spans[si].range.end <= lb {
-                si += 1;
-            }
-            let mut j = si;
-            while j < spans.len() && spans[j].range.start < le {
-                let sp = &spans[j];
-                let s = sp.range.start.max(lb);
-                let e = sp.range.end.min(le);
-                if s > cur {
-                    runs.push(run(s - cur, Theme::text()));
-                }
-                if e > s {
-                    runs.push(run(e - s, Theme::syntax(sp.kind)));
-                }
-                cur = e.max(cur);
-                j += 1;
-            }
-            if le > cur {
-                runs.push(run(le - cur, Theme::text()));
-            }
-            for d in ed.diagnostics.iter().filter(|d| d.severity == Severity::Unused && d.start.line <= l && l <= d.end.line) {
-                let c0 = if d.start.line == l { d.start.col } else { 0 };
-                let c1 = if d.end.line == l { d.end.col } else { usize::MAX };
-                let (b0, b1) = (char_to_byte(&text, c0), char_to_byte(&text, c1));
-                if b1 > b0 {
-                    runs = recolor(runs, b0..b1, severity_color(Severity::Unused));
-                }
-            }
-            for d in ed.diagnostics.iter().filter(|d| squiggle::is_deprecated(d) && d.start.line <= l && l <= d.end.line) {
-                let c0 = if d.start.line == l { d.start.col } else { 0 };
-                let c1 = if d.end.line == l { d.end.col } else { usize::MAX };
-                let (b0, b1) = (char_to_byte(&text, c0), char_to_byte(&text, c1));
-                if b1 > b0 {
-                    runs = squiggle::strike(runs, b0..b1);
-                }
-            }
-            // Hints in the UI font, so they do not read as code; their chips are painted under the text.
-            // The typed-colon ghost is code to be: the code font, dimmed, no chip.
-            let (text, runs, hint_chips) = ed.line_with_inlays(l, text, runs, |len, ghost| match ghost {
-                true => run(len, Theme::text_dim()),
-                false => TextRun { font: gpui::Font { style: gpui::FontStyle::Italic, ..font(crate::theme::ui_font()) }, ..run(len, Theme::inlay_fg()) },
-            });
-            chips.extend(hint_chips.into_iter().map(|r| (ri, r)));
-            if wrapping && !ed.wrap_breaks(l).is_empty() {
-                let raw = b.line(l);
-                let bounds = {
-                    let _s = crate::stall::span("editor.rows.bounds");
-                    ed.row_bytes(l, &raw, &text)
-                };
-                let _s = crate::stall::span("editor.rows.shape");
-                let segs = bounds
-                    .windows(2)
-                    .map(|w| {
-                        let (b0, b1) = (w[0], w[1].max(w[0]));
-                        let seg = slice_runs(&runs, b0..b1);
-                        (b0, window.text_system().shape_line(SharedString::from(text[b0..b1].to_string()), font_size, &seg, None))
-                    })
-                    .collect::<Vec<_>>();
-                // The whole line, for positions, is put together from its rows: shaping
-                // 15,000 characters again on every keystroke takes tens of milliseconds.
-                lines.push(ShapedLine::join(&segs, SharedString::from(text)));
-                row_lines.insert(ri, segs.into_iter().map(|s| s.1).collect());
+            if let Some(shown) = long[ri].clone() {
+                let lb = line_bytes(l);
+                let piece = rope.byte_slice(shown.clone()).to_string();
+                let runs = color_runs(&spans, &mut si, shown.clone(), run);
+                let len = b.line_len_bytes(l);
+                lines.push(long_line::shape(window, rope, l, len, shown.start - lb..shown.end - lb, piece, &runs, font_size, char_w));
             } else {
-                lines.push(window.text_system().shape_line(SharedString::from(text), font_size, &runs, None));
+                let text = b.line(l);
+                let lb = rope.char_to_byte(b.line_start(l));
+                let le = lb + text.len();
+                let mut runs = color_runs(&spans, &mut si, lb..le, run);
+                for d in ed.diagnostics.iter().filter(|d| d.severity == Severity::Unused && d.start.line <= l && l <= d.end.line) {
+                    let c0 = if d.start.line == l { d.start.col } else { 0 };
+                    let c1 = if d.end.line == l { d.end.col } else { usize::MAX };
+                    let (b0, b1) = (char_to_byte(&text, c0), char_to_byte(&text, c1));
+                    if b1 > b0 {
+                        runs = recolor(runs, b0..b1, severity_color(Severity::Unused));
+                    }
+                }
+                for d in ed.diagnostics.iter().filter(|d| squiggle::is_deprecated(d) && d.start.line <= l && l <= d.end.line) {
+                    let c0 = if d.start.line == l { d.start.col } else { 0 };
+                    let c1 = if d.end.line == l { d.end.col } else { usize::MAX };
+                    let (b0, b1) = (char_to_byte(&text, c0), char_to_byte(&text, c1));
+                    if b1 > b0 {
+                        runs = squiggle::strike(runs, b0..b1);
+                    }
+                }
+                // Hints in the UI font, so they do not read as code; their chips are painted under the text.
+                // The typed-colon ghost is code to be: the code font, dimmed, no chip.
+                let (text, runs, hint_chips) = ed.line_with_inlays(l, text, runs, |len, ghost| match ghost {
+                    true => run(len, Theme::text_dim()),
+                    false => TextRun { font: gpui::Font { style: gpui::FontStyle::Italic, ..font(crate::theme::ui_font()) }, ..run(len, Theme::inlay_fg()) },
+                });
+                chips.extend(hint_chips.into_iter().map(|r| (ri, r)));
+                if wrapping && !ed.wrap_breaks(l).is_empty() {
+                    let raw = b.line(l);
+                    let bounds = {
+                        let _s = crate::stall::span("editor.rows.bounds");
+                        ed.row_bytes(l, &raw, &text)
+                    };
+                    let _s = crate::stall::span("editor.rows.shape");
+                    let segs = bounds
+                        .windows(2)
+                        .map(|w| {
+                            let (b0, b1) = (w[0], w[1].max(w[0]));
+                            let seg = slice_runs(&runs, b0..b1);
+                            (b0, window.text_system().shape_line(SharedString::from(text[b0..b1].to_string()), font_size, &seg, None))
+                        })
+                        .collect::<Vec<_>>();
+                    // The whole line, for positions, is put together from its rows: shaping
+                    // 15,000 characters again on every keystroke takes tens of milliseconds.
+                    lines.push(ShapedLine::join(&segs, SharedString::from(text)).into());
+                    row_lines.insert(ri, segs.into_iter().map(|s| s.1).collect());
+                } else {
+                    lines.push(window.text_system().shape_line(SharedString::from(text), font_size, &runs, None).into());
+                }
             }
             if let Some(v) = ed.inline_value(l) {
                 let r = TextRun { font: gpui::Font { style: gpui::FontStyle::Italic, ..run(0, Theme::text_dim()).font }, ..run(v.len(), Theme::text_dim()) };

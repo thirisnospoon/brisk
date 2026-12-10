@@ -142,7 +142,8 @@ The full list, including the places where Litebrisk IDE deliberately differs fro
   in a kernel of the project interpreter with Shift+Enter or Run All.
 - Distraction Free and Zen modes; export and import of settings as one zip.
 - Typing stays smooth in big files while language servers are busy: outline, reparse
-  and folding of large files run in the background.
+  and folding of large files run in the background. Very long lines, such as those in a
+  SQL dump, are drawn only where they are on screen, so scrolling stays smooth.
 
 **Code insight** (through [ty](https://github.com/astral-sh/ty) and [ruff](https://github.com/astral-sh/ruff))
 - Completion with auto-import, Go to Declaration (Ctrl+B), Go to Type Declaration,

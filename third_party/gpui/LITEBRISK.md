@@ -34,4 +34,8 @@ character. `src/platform/windows/keyboard.rs` now asks the layout (does some key
 give a character with Ctrl+Alt held?) and keeps the answer per layout, and
 `events.rs` uses that. The changed lines are marked `litebrisk:`.
 
+Very long lines: `ShapedLine::placed` in `src/text_system/line.rs` puts a piece of a
+line, shaped alone, where it sits in the whole line, so the editor shapes only the
+part of a 600 KB line that is in view. Marked `litebrisk:`.
+
 This copy goes once a GPUI release has these fixes.

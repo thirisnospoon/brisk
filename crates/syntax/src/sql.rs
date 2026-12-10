@@ -211,18 +211,62 @@ fn is_keyword(w: &str) -> bool {
 }
 
 /// Spans intersecting `bytes`. Lexes from the start of `text` so multi-line strings and
-/// comments above the visible range are handled; SQL consoles are small.
+/// comments above the visible range are handled; for big files, [`SqlSync`] starts closer.
 pub fn highlight_sql(text: &str, bytes: Range<usize>) -> Vec<Span> {
+    lex(text, 0, bytes, |_| {})
+}
+
+/// Where the SQL lexer may start in a big file: token starts (outside strings and comments)
+/// about every [`SqlSync::STEP`] bytes, found while lexing and kept until an edit before them.
+/// Without them every frame lexed a dump from its first byte to the screen.
+#[derive(Default)]
+pub struct SqlSync {
+    /// Ascending; each lies in text that has not changed since it was found.
+    points: Vec<usize>,
+}
+
+impl SqlSync {
+    const STEP: usize = 64 * 1024;
+
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    /// The text changed from byte `at` on: points past it may no longer start a token.
+    pub fn changed_from(&mut self, at: usize) {
+        let keep = self.points.partition_point(|&p| p <= at);
+        self.points.truncate(keep);
+    }
+
+    /// [`highlight_sql`], lexing from the last point before `bytes`.
+    pub fn highlight(&mut self, text: &str, bytes: Range<usize>) -> Vec<Span> {
+        let at = self.points.partition_point(|&p| p <= bytes.start);
+        let from = if at == 0 { 0 } else { self.points[at - 1] };
+        let mut last = self.points.last().copied().unwrap_or(0);
+        let points = &mut self.points;
+        lex(text, from, bytes, |i| {
+            if i >= last + Self::STEP {
+                points.push(i);
+                last = i;
+            }
+        })
+    }
+}
+
+/// Lexes `text` from `from` (a token start) and returns the spans intersecting `bytes`;
+/// `token` hears each token start.
+fn lex(text: &str, from: usize, bytes: Range<usize>, mut token: impl FnMut(usize)) -> Vec<Span> {
     let b = text.as_bytes();
     let hi = bytes.end.min(b.len());
     let mut out = Vec::new();
-    let mut i = 0;
+    let mut i = from;
     let push = |r: Range<usize>, k: Highlight, out: &mut Vec<Span>| {
         if r.end > bytes.start && r.start < hi {
             out.push(Span { range: r, kind: k });
         }
     };
     while i < hi {
+        token(i);
         let c = b[i];
         let start = i;
         if c == b'-' && b.get(i + 1) == Some(&b'-') {
@@ -302,6 +346,28 @@ pub fn highlight_sql(text: &str, bytes: Range<usize>) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Starting from a sync point gives the same spans as lexing from the start, also after
+    /// an edit that opens a string above the points.
+    #[test]
+    fn sync_points_match_lexing_from_the_start() {
+        let mut t = String::new();
+        for i in 0..20_000 {
+            t.push_str(&format!("INSERT INTO t VALUES ({i}, 'it''s -- {i}', /* c */ 1.5);\n"));
+        }
+        let mut sync = SqlSync::default();
+        for at in [0, 300_000, 900_000, 600_000, 1_200_000] {
+            let r = at..at + 4000;
+            assert_eq!(sync.highlight(&t, r.clone()), highlight_sql(&t, r.clone()), "at {at}");
+        }
+        assert!(sync.points.len() > 10);
+        t.insert(500_000, '\'');
+        sync.changed_from(500_000);
+        for at in [100_000, 600_000, 1_200_000] {
+            let r = at..at + 4000;
+            assert_eq!(sync.highlight(&t, r.clone()), highlight_sql(&t, r), "after the edit, at {at}");
+        }
+    }
 
     #[test]
     fn lexes() {

@@ -339,6 +339,16 @@ impl Buffer {
         }
         s
     }
+    /// Bytes of `line` without its line break.
+    pub fn line_len_bytes(&self, line: usize) -> usize {
+        let l = self.rope.line(line);
+        let n = l.len_bytes();
+        if n > 0 && l.byte(n - 1) == b'\n' {
+            n - 1
+        } else {
+            n
+        }
+    }
     pub fn line_start(&self, line: usize) -> usize {
         self.rope.line_to_char(line)
     }
